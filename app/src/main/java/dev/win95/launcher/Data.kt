@@ -12,6 +12,8 @@ import android.os.StatFs
 import android.provider.MediaStore
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import dev.win95.launcher.ui.Art
+import dev.win95.launcher.ui.PixelArt
 import java.text.NumberFormat
 
 /** Rasterises an app icon at a small size; it is scaled back up without smoothing for the chunky look. */
@@ -53,3 +55,27 @@ fun diskInfo(): DiskInfo {
 fun Long.asBytes(): String = NumberFormat.getIntegerInstance().format(this) + " bytes"
 
 fun Long.asGb(): String = String.format("%.1fGB", this / 1_073_741_824.0)
+
+/**
+ * Apps whose icon is swapped for a Windows 95 one (package -> art): the phone's default dialer,
+ * texting and camera apps plus the usual Google/Samsung/AOSP versions of them, Gmail and the Play Store.
+ * Only *default* handlers are matched, so e.g. WhatsApp (which can also send texts) keeps its own icon.
+ */
+fun appIconOverrides(ctx: Context): Map<String, PixelArt> {
+    val pm = ctx.packageManager
+    fun default(intent: Intent): List<String> =
+        listOfNotNull(pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName)
+            .filter { it != "android" } // "android" = the chooser, i.e. no default set
+    val map = HashMap<String, PixelArt>()
+    fun put(art: PixelArt, pkgs: List<String>) = pkgs.forEach { map[it] = art }
+
+    put(Art.appPhone, default(Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))) +
+        listOf("com.google.android.dialer", "com.samsung.android.dialer", "com.android.dialer"))
+    put(Art.appMessages, default(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))) +
+        listOf("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging"))
+    put(Art.appCamera, default(Intent(MediaStore.ACTION_IMAGE_CAPTURE)) +
+        listOf("com.sec.android.app.camera", "com.google.android.GoogleCamera", "com.android.camera2", "com.android.camera"))
+    put(Art.appGmail, listOf("com.google.android.gm"))
+    put(Art.appStore, listOf("com.android.vending"))
+    return map
+}

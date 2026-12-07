@@ -104,8 +104,10 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
 
         // ---- submenu, placed beside the item that opened it and clamped to the screen. On a narrow
         // screen it keeps its full width and slides left over the main menu, as Windows 95 did at the
-        // screen edge, rather than squeezing its labels.
+        // screen edge, rather than squeezing its labels. Display Properties can switch back to the
+        // classic narrow menu that always sits beside the Start menu.
         val sub = vm.startSub
+        val narrow = vm.narrowSubmenus
         if (sub != null) {
             Box(
                 Modifier.layout { measurable, c ->
@@ -113,12 +115,13 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
                         c.copy(
                             minWidth = 0,
                             minHeight = 0,
+                            maxWidth = if (narrow) (c.maxWidth - mainWidth).coerceAtLeast(0) else c.maxWidth,
                             maxHeight = (c.maxHeight - topLimitPx).coerceAtLeast(0),
                         )
                     )
                     val itemTop = (itemTops[sub] ?: 0f).roundToInt()
                     val y = minOf(itemTop, c.maxHeight - placeable.height).coerceAtLeast(topLimitPx)
-                    val x = minOf(mainWidth, c.maxWidth - placeable.width).coerceAtLeast(0)
+                    val x = if (narrow) mainWidth else minOf(mainWidth, c.maxWidth - placeable.width).coerceAtLeast(0)
                     layout(c.maxWidth, c.maxHeight) { placeable.place(x, y) }
                 }
             ) {

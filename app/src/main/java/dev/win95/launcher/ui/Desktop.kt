@@ -55,9 +55,6 @@ const val CELL_W_DP = 84
 const val CELL_H_DP = 100
 const val TASKBAR_DP = 50
 
-private val CELL_W = CELL_W_DP.dp
-private val CELL_H = CELL_H_DP.dp
-private val ICON_SIZE = 48.dp
 private val SELECTED_TINT = Color(0x990000A8)
 
 @Composable
@@ -67,6 +64,11 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topPad = statusTop + 6.dp
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // Display Properties > Icon size scales the cells, the icons and their labels together.
+    val scale = vm.iconScale
+    val cellW = (CELL_W_DP * scale).dp
+    val cellH = (CELL_H_DP * scale).dp
 
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
@@ -88,24 +90,25 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                 )
             }
     ) {
-        val cols = floor(maxWidth / CELL_W).toInt().coerceAtLeast(1)
-        val rows = floor((maxHeight - topPad) / CELL_H).toInt().coerceAtLeast(1)
-        val cellWpx = with(density) { CELL_W.toPx() }
+        val cols = floor(maxWidth / cellW).toInt().coerceAtLeast(1)
+        val rows = floor((maxHeight - topPad) / cellH).toInt().coerceAtLeast(1)
+        val cellWpx = with(density) { cellW.toPx() }
         // Stretch the rows to use the full height, so the bottom row sits right above the taskbar
         // instead of leaving a gap of up to one row there.
-        val cellHpx = maxOf(with(density) { CELL_H.toPx() }, with(density) { (maxHeight - topPad).toPx() } / rows)
+        val cellHpx = maxOf(with(density) { cellH.toPx() }, with(density) { (maxHeight - topPad).toPx() } / rows)
         val topPx = with(density) { topPad.toPx() }
         // spread leftover width evenly so the grid is centred
         val padX = ((with(density) { maxWidth.toPx() } - cols * cellWpx) / 2f).coerceAtLeast(0f)
 
         LaunchedEffect(cols, rows, vm.desktop.size) { vm.fitToGrid(cols, rows) }
-        LaunchedEffect(cols, rows, maxWidth, maxHeight, navBottom) {
+        LaunchedEffect(cols, rows, maxWidth, maxHeight, navBottom, scale) {
             vm.reportLayout(
                 widthDp = maxWidth.value,
                 heightDp = maxHeight.value,
                 topDp = topPad.value,
                 navDp = navBottom.value,
                 padXDp = with(density) { padX.toDp().value },
+                cellWDp = cellW.value,
                 cellHDp = with(density) { cellHpx.toDp().value },
                 cols = cols,
                 rows = rows,
@@ -127,6 +130,7 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     label = label,
                     visual = visual,
                     selected = vm.selectedId == slot.id,
+                    scale = scale,
                     modifier = Modifier
                         .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                         .zIndex(if (dragging) 10f else 0f)
@@ -172,17 +176,18 @@ private fun DesktopIcon(
     label: String,
     visual: Visual,
     selected: Boolean,
+    scale: Float,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalW95Theme.current
     Column(
         modifier
-            .width(CELL_W)
-            .height(CELL_H)
+            .width((CELL_W_DP * scale).dp)
+            .height((CELL_H_DP * scale).dp)
             .padding(top = 6.dp, start = 2.dp, end = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        VisualIcon(visual, ICON_SIZE, tint = if (selected) SELECTED_TINT else null)
+        VisualIcon(visual, (48 * scale).dp, tint = if (selected) SELECTED_TINT else null)
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier
@@ -192,7 +197,7 @@ private fun DesktopIcon(
             W95Text(
                 label,
                 color = theme.label,
-                size = 12.sp,
+                size = (12 * scale).sp,
                 maxLines = 2,
                 align = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),

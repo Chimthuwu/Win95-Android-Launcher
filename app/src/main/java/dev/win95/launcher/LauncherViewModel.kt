@@ -33,7 +33,7 @@ import dev.win95.launcher.bridge.BridgeItem
 import dev.win95.launcher.bridge.MdnsResponder
 import dev.win95.launcher.bridge.MiniWebSocketServer
 import dev.win95.launcher.ui.Art
-import dev.win95.launcher.ui.CELL_W_DP
+import dev.win95.launcher.ui.IconRes
 import dev.win95.launcher.ui.PixelArt
 import dev.win95.launcher.ui.TASKBAR_DP
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +49,11 @@ private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
 private const val KEY_BRIDGE_ALIAS = "bridge_alias"
 private const val SITE_URL = "https://windows-95.pages.dev"
+private const val KEY_ICON_SCALE = "icon_scale"
+private const val KEY_NARROW_SUBMENUS = "narrow_submenus"
+
+/** Desktop icon sizes offered in Display Properties: label to scale factor. */
+val ICON_SCALES = listOf("Small" to 0.8f, "Normal" to 1f, "Large" to 1.25f)
 
 // Pre-config keys, only read once to migrate an older install.
 private const val LEGACY_WALLPAPER = "wallpaper"
@@ -112,6 +117,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var bridgeError by mutableStateOf<String?>(null)
         private set
+
+    /** Size of desktop icons and their grid cells (1 = normal). Smaller fits more icons. */
+    var iconScale by mutableStateOf(1f)
+        private set
+
+    /** Classic Start submenus: squeezed beside the Start menu instead of full width over it. */
+    var narrowSubmenus by mutableStateOf(false)
+        private set
+
+    fun setIconScale(scale: Float) {
+        iconScale = scale
+        prefs.edit().putFloat(KEY_ICON_SCALE, scale).apply()
+    }
+
+    fun setNarrowSubmenus(on: Boolean) {
+        narrowSubmenus = on
+        prefs.edit().putBoolean(KEY_NARROW_SUBMENUS, on).apply()
+    }
     /** The name the user picked for this phone on the network (without ".local"); empty = none. Private to this phone. */
     var aliasName by mutableStateOf("")
         private set
@@ -154,6 +177,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        IconRes.resources = ctx.resources // app icon overrides decode bundled art while loading apps
         loadConfig()
         if (!prefs.getBoolean(KEY_SEEDED, false)) {
             SYSTEM_IDS.forEach { addShortcut(it) }
@@ -163,6 +187,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
         bridgeToken = tokenRaw
         aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
+        iconScale = prefs.getFloat(KEY_ICON_SCALE, 1f)
+        narrowSubmenus = prefs.getBoolean(KEY_NARROW_SUBMENUS, false)
         refreshApps()
         launcherApps.registerCallback(packageCallback)
         if (prefs.getBoolean(KEY_BRIDGE_ON, false)) startBridge()
@@ -274,6 +300,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadApps(): List<AppEntry> {
         val fallbackIcon = ctx.packageManager.defaultActivityIcon
+        val overrides = appIconOverrides(ctx)
         return launcherApps.getActivityList(null, Process.myUserHandle())
             .filter { it.componentName.packageName != ctx.packageName }
             .map { info ->
@@ -281,7 +308,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     id = "app:" + info.componentName.flattenToString(),
                     label = info.label?.toString() ?: info.componentName.shortClassName,
                     component = info.componentName,
-                    icon = (info.getIcon(0) ?: fallbackIcon).toPixelBitmap(ICON_PX),
+                    icon = overrides[info.componentName.packageName]?.image
+                        ?: (info.getIcon(0) ?: fallbackIcon).toPixelBitmap(ICON_PX),
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -397,7 +425,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Tell connected PCs how the desktop is laid out, so their preview matches. */
-    fun reportLayout(widthDp: Float, heightDp: Float, topDp: Float, navDp: Float, padXDp: Float, cellHDp: Float, cols: Int, rows: Int) {
+    fun reportLayout(widthDp: Float, heightDp: Float, topDp: Float, navDp: Float, padXDp: Float, cellWDp: Float, cellHDp: Float, cols: Int, rows: Int) {
         val j = JSONObject()
             .put("type", "layout")
             .put("desktopW", widthDp.toDouble())
@@ -405,7 +433,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             .put("top", topDp.toDouble())
             .put("nav", navDp.toDouble())
             .put("padX", padXDp.toDouble())
-            .put("cellW", CELL_W_DP)
+            .put("cellW", cellWDp.toDouble())
             .put("cellH", cellHDp.toDouble())
             .put("taskbar", TASKBAR_DP)
             .put("cols", cols)

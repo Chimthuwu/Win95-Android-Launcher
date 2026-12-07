@@ -39,6 +39,17 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.win95.launcher.LauncherViewModel
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.zIndex
+import dev.win95.launcher.AppEntry
+import dev.win95.launcher.ICON_SCALES
+import dev.win95.launcher.MenuItem
 import dev.win95.launcher.MsgIcon
 import dev.win95.launcher.WALLPAPERS
 import dev.win95.launcher.WinKind
@@ -191,34 +202,131 @@ private fun UpdateContent(vm: LauncherViewModel, close: () -> Unit) {
 
 @Composable
 private fun MyComputerContent(vm: LauncherViewModel) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        W95Text("File", size = 13.sp)
-        W95Text("Edit", size = 13.sp)
-        W95Text("View", size = 13.sp)
-        W95Text("Help", size = 13.sp)
-    }
-    Row(
-        Modifier.fillMaxWidth().bevel(raised = false, fill = W95.White).padding(vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
-        ComputerItem("3½ Floppy (A:)", Art.floppy) {
-            vm.message("Exploring - A:\\", "A:\\ is not accessible.\n\nThe device is not ready.", MsgIcon.Error)
+    // My Computer doubles as the app drawer: the drives and Control Panel, then every installed app.
+    // File > Choose Desktop Icons... turns on tick boxes for putting apps on the desktop.
+    var choosing by remember { mutableStateOf(false) }
+    var fileMenu by remember { mutableStateOf(false) }
+
+    Box {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier
+                        .background(if (fileMenu) LocalW95Theme.current.highlight else Color.Transparent)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            fileMenu = !fileMenu
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) { W95Text("File", size = 13.sp, color = if (fileMenu) W95.White else W95.Black) }
+                listOf("Edit", "View", "Help").forEach {
+                    Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) { W95Text(it, size = 13.sp) }
+                }
+            }
+            if (choosing) {
+                W95Text("Tick the programs you want on the desktop.", size = 13.sp, maxLines = 2)
+                Spacer(Modifier.height(4.dp))
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(84.dp),
+                modifier = Modifier.fillMaxWidth().height(360.dp).bevel(raised = false, fill = W95.White).padding(4.dp),
+            ) {
+                if (!choosing) {
+                    item {
+                        ComputerItem("3½ Floppy (A:)", Art.floppy) {
+                            vm.message("Exploring - A:\\", "A:\\ is not accessible.\n\nThe device is not ready.", MsgIcon.Error)
+                        }
+                    }
+                    item {
+                        ComputerItem("(C:)", Art.drive) {
+                            val d = diskInfo()
+                            vm.message(
+                                "Local Disk (C:)",
+                                "Used space:  ${d.used.asBytes()}  ${d.used.asGb()}\n" +
+                                    "Free space:  ${d.free.asBytes()}  ${d.free.asGb()}\n" +
+                                    "Capacity:  ${d.total.asBytes()}  ${d.total.asGb()}",
+                                MsgIcon.Info,
+                            )
+                        }
+                    }
+                    item { ComputerItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() } }
+                }
+                items(vm.apps, key = { it.id }) { app ->
+                    val onDesktop = vm.desktop.any { it.id == app.id }
+                    AppItem(vm, app, choosing = choosing, checked = onDesktop)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true).padding(horizontal = 4.dp, vertical = 2.dp)) {
+                val onDesk = vm.apps.count { app -> vm.desktop.any { it.id == app.id } }
+                W95Text(
+                    if (choosing) "$onDesk of ${vm.apps.size} program(s) on the desktop" else "${vm.apps.size + 3} object(s)",
+                    size = 13.sp,
+                )
+            }
+            if (choosing) {
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    W95Button(onClick = { choosing = false }, isDefault = true) { W95Text("Done") }
+                }
+            }
         }
-        ComputerItem("(C:)", Art.drive) {
-            val d = diskInfo()
-            vm.message(
-                "Local Disk (C:)",
-                "Used space:  ${d.used.asBytes()}  ${d.used.asGb()}\n" +
-                    "Free space:  ${d.free.asBytes()}  ${d.free.asGb()}\n" +
-                    "Capacity:  ${d.total.asBytes()}  ${d.total.asGb()}",
-                MsgIcon.Info,
+        if (fileMenu) {
+            W95MenuList(
+                listOf(
+                    MenuItem(if (choosing) "Stop Choosing" else "Choose Desktop Icons...", Art.computer) {
+                        choosing = !choosing
+                        fileMenu = false
+                    },
+                    MenuItem("Line Up Desktop Icons") {
+                        vm.lineUp()
+                        fileMenu = false
+                    },
+                ),
+                onDismiss = { fileMenu = false },
+                modifier = Modifier.offset(y = 26.dp).zIndex(5f),
             )
         }
-        ComputerItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() }
     }
-    Spacer(Modifier.height(6.dp))
-    Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true).padding(horizontal = 4.dp, vertical = 2.dp)) {
-        W95Text("3 object(s)", size = 13.sp)
+}
+
+/** A program in My Computer: tap opens it (or ticks it when choosing desktop icons); long-press for more. */
+@Composable
+private fun AppItem(vm: LauncherViewModel, app: AppEntry, choosing: Boolean, checked: Boolean) {
+    val origin = remember { arrayOf(Offset.Zero) }
+    Column(
+        Modifier
+            .width(84.dp)
+            .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .pointerInput(app.id, choosing, checked) {
+                detectTapGestures(
+                    onTap = {
+                        when {
+                            !choosing -> vm.launch(app)
+                            checked -> vm.removeShortcut(app.id)
+                            else -> vm.addShortcut(app.id)
+                        }
+                    },
+                    onLongPress = { at -> if (!choosing) vm.showContext(origin[0] + at, vm.programMenu(app)) },
+                )
+            }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box {
+            PixelImage(app.icon, 40.dp)
+            if (choosing) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 6.dp, y = 4.dp)
+                        .size(18.dp)
+                        .bevel(raised = false, thin = true, fill = W95.White),
+                    contentAlignment = Alignment.Center,
+                ) { if (checked) W95Text("✓", size = 13.sp, bold = true) }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        W95Text(app.label, size = 12.sp, maxLines = 2, align = TextAlign.Center)
     }
 }
 
@@ -289,6 +397,21 @@ private fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
                 }
             }
         }
+    }
+    Spacer(Modifier.height(8.dp))
+    // These two apply straight away.
+    Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
+        W95Text("Desktop icon size:", size = 13.sp)
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ICON_SCALES.forEach { (name, scale) ->
+                W95Button(onClick = { vm.setIconScale(scale) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                    W95Text(name, size = 13.sp, bold = vm.iconScale == scale)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        W95Checkbox(vm.narrowSubmenus, "Classic narrow Programs menu", { vm.setNarrowSubmenus(it) })
     }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {

@@ -33,6 +33,12 @@ MAP = {
     "info": CAT / "Dialog icons" / "Info.ico",
     "error": CAT / "Dialog icons" / "Cross.ico",
     "warning": CAT / "Dialog icons" / "Warning.ico",
+    # Replacements for the icons of common Android apps (see appIconOverrides in Data.kt)
+    "app_phone": RND / "PHONE5.ICO",
+    "app_messages": RND / "MAIL7.ICO",
+    "app_gmail": RND / "MAIL10.ICO",
+    "app_camera": RND / "CAMERA1.ICO",
+    "app_store": RND / "BAG.ICO",
 }
 
 

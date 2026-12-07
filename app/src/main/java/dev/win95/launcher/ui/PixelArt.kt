@@ -110,4 +110,11 @@ object Art {
     val info = ResArt(R.drawable.w95_info)
     val error = ResArt(R.drawable.w95_error)
     val warning = ResArt(R.drawable.w95_warning)
+
+    // Stand-ins for the icons of common Android apps (see appIconOverrides)
+    val appPhone = ResArt(R.drawable.w95_app_phone)
+    val appMessages = ResArt(R.drawable.w95_app_messages)
+    val appGmail = ResArt(R.drawable.w95_app_gmail)
+    val appCamera = ResArt(R.drawable.w95_app_camera)
+    val appStore = ResArt(R.drawable.w95_app_store)
 }
