@@ -13,6 +13,12 @@
     <!-- Package visibility (Android 11+): which intents we are allowed to resolve.
          Used on first run to pick sensible default desktop shortcuts. -->
     <queries>
+        <!-- Every app with a launcher icon: without this, Android 11+ hides most installed apps
+             from the Programs list. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.DIAL" />
         </intent>
