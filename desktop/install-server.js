@@ -5,7 +5,9 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 
-const APK = path.join(__dirname, 'apk', 'win95-launcher.apk');
+// From a source checkout: desktop/apk (filled by `npm run fetch-apk`). The installed app passes its
+// own folder to start() and keeps the APK there up to date from the website (see refresh()).
+let APK = path.join(__dirname, 'apk', 'win95-launcher.apk');
 const PORT = 8096;
 
 // The address a phone on the same Wi-Fi can reach. PCs often also have VirtualBox, Hyper-V, WSL,
@@ -34,7 +36,8 @@ function lanAddress() {
 
 let server = null;
 
-function start() {
+function start(apkPath) {
+  if (apkPath) APK = apkPath;
   if (server) return;
   server = http.createServer((req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
@@ -59,4 +62,26 @@ function info() {
   return { url: `http://${ip}:${PORT}/win95-launcher.apk` };
 }
 
-module.exports = { start, info };
+/**
+ * Downloads the newest APK from the website when it's newer than the one we have, so the installed
+ * desktop app can always hand out the current build. Quietly does nothing when offline.
+ */
+async function refresh(site) {
+  const stamp = APK + '.version';
+  try {
+    const v = await (await fetch(site + '/version.json', { cache: 'no-store' })).json();
+    const have = fs.existsSync(stamp) && fs.existsSync(APK) ? Number(fs.readFileSync(stamp, 'utf8')) : 0;
+    if (!v.versionCode || v.versionCode <= have) return;
+    const res = await fetch(site + '/win95-launcher.apk', { cache: 'no-store' });
+    if (!res.ok) return;
+    const tmp = APK + '.download';
+    fs.mkdirSync(path.dirname(APK), { recursive: true });
+    fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+    fs.renameSync(tmp, APK);
+    fs.writeFileSync(stamp, String(v.versionCode));
+  } catch (e) {
+    console.error('APK refresh:', e.message);
+  }
+}
+
+module.exports = { start, info, refresh };

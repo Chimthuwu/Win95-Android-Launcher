@@ -1,17 +1,53 @@
 {
   "name": "win95-launcher-bridge",
   "version": "0.1.0",
-  "description": "Desktop editor for the Win95 Launcher Android app",
+  "description": "Desktop editor and file transfer for the Win95 Launcher Android app",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
     "mock": "node dev/mock-phone.js",
     "fetch-apk": "node ../tools/release.mjs --no-deploy",
-    "release": "node ../tools/release.mjs"
+    "release": "node ../tools/release.mjs",
+    "dist": "electron-builder --win nsis --publish never"
   },
   "devDependencies": {
     "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
     "ws": "^8.18.0"
+  },
+  "author": "Chimthuwu",
+  "build": {
+    "appId": "dev.win95.launcher.bridge",
+    "productName": "Win95 Launcher Bridge",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "install-server.js",
+      "icon.ico",
+      "icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../web",
+        "to": "web"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Win95 Launcher Bridge",
+      "artifactName": "Win95-Launcher-Bridge-Setup.exe"
+    }
   }
 }

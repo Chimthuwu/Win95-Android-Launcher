@@ -209,3 +209,34 @@ button.small { min-width: 0; padding: 3px 8px; }
 .fsmsg.err { color: #800000; }
 .bar { height: 18px; margin-top: 4px; padding: 2px; }
 .bar > div { height: 100%; width: 0; background: var(--navy); }
+
+/* ---- start-screen taskbar ---- */
+#connect { position: relative; gap: 16px; flex-wrap: wrap; padding-bottom: 52px; }
+#taskbar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 40px;
+  display: flex; align-items: center; gap: 6px; padding: 4px 6px;
+  background: var(--face); box-shadow: inset 0 1px var(--light), inset 0 2px #fff;
+}
+#taskbar button, #taskbar .button { height: 30px; display: inline-flex; align-items: center; gap: 6px; }
+#taskbar img { width: 20px; height: 20px; image-rendering: pixelated; }
+.startbtn { font-weight: bold; }
+a.button {
+  color: #000; text-decoration: none; padding: 4px 12px; background: var(--face);
+  box-shadow: inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px var(--shadow), inset 2px 2px var(--light);
+}
+a.button:active { box-shadow: inset 1px 1px #000, inset -1px -1px #fff, inset 2px 2px var(--shadow), inset -2px -2px var(--light); }
+#desktopDlSize { color: var(--shadow); }
+.tray { padding: 5px 10px; min-width: 70px; text-align: center; }
+
+/* ---- About ---- */
+.modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.25); z-index: 50; }
+.close { min-width: 0; width: 22px; height: 20px; padding: 0; line-height: 1; font-weight: bold; }
+.about p { margin: 8px 0; user-select: text; }
+.about hr { border: 0; border-top: 1px solid var(--shadow); border-bottom: 1px solid #fff; margin: 10px 0; }
+.aboutHead { display: flex; gap: 14px; align-items: center; }
+.aboutLogo { width: 48px; height: 48px; image-rendering: pixelated; }
+.aboutName { font-size: 18px; font-weight: bold; }
+.facts { border-collapse: collapse; width: 100%; user-select: text; }
+.facts th { text-align: left; vertical-align: top; padding: 3px 10px 3px 0; white-space: nowrap; }
+.facts td { padding: 3px 0; }
+.about a, .facts a { color: var(--navy); }

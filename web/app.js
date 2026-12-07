@@ -666,7 +666,11 @@ async function setupInstall() {
   let where = '';
   const desk = window.win95Desktop;
   if (desk && typeof desk.installInfo === 'function') {
-    const info = await desk.installInfo().catch(() => null);
+    let info = null;
+    for (let i = 0; i < 20 && !(info && info.url); i++) {
+      if (i) await new Promise((r) => setTimeout(r, 3000)); // first start: the APK is still downloading
+      info = await desk.installInfo().catch(() => null);
+    }
     if (info && info.url) {
       url = info.url;
       where = 'Phone and PC must be on the same Wi-Fi.';
@@ -940,9 +944,44 @@ function setupFiles() {
   window.addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); });
 }
 
+// ---------------------------------------------------------------------------------------------
+// Start-screen taskbar: About, and the desktop app download (download.json, written by
+// tools/release-desktop.mjs, says where the installer lives)
+// ---------------------------------------------------------------------------------------------
+
+async function setupTaskbar() {
+  const about = $('#about');
+  const open = () => about.classList.remove('hidden');
+  const close = () => about.classList.add('hidden');
+  $('#aboutBtn').addEventListener('click', open);
+  $('#aboutOk').addEventListener('click', close);
+  $('#aboutClose').addEventListener('click', close);
+  about.addEventListener('click', (e) => { if (e.target === about) close(); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+
+  const tick = () => { $('#tray').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+  tick();
+  setInterval(tick, 15000);
+
+  const get = (name) => fetch(name, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const v = await get('version.json');
+  if (v && v.versionName) $('#aboutVersion').textContent = 'Phone app version ' + v.versionName;
+
+  // The installer is offered on the website only, not inside the desktop app itself.
+  if (window.win95Desktop) return;
+  const dl = await get('download.json');
+  if (!dl || !/^https:\/\//.test(dl.url || '')) return;
+  const a = $('#desktopDl');
+  a.href = dl.url;
+  if (dl.size) $('#desktopDlSize').textContent = '(' + Math.round(dl.size / 1048576) + ' MB)';
+  a.title = 'Win95 Launcher Bridge for Windows' + (dl.version ? ' ' + dl.version : '') + ': edit your phone and send files from your PC';
+  a.classList.remove('hidden');
+}
+
 function init() {
   buildThemeTab();
   setupInstall();
+  setupTaskbar();
 
   // Opened from the phone itself (http://<phone-ip>:8095)? Then the address is already known.
   const hosted = location.protocol === 'http:' && !!location.host;

@@ -52,3 +52,6 @@ desktop/apk/
 
 # Permanent app signing key (tools/signing-key.mjs): back it up, never commit it
 signing/
+
+# Packaged desktop app
+desktop/dist/

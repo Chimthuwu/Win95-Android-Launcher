@@ -57,6 +57,51 @@
            <b>Win95 Launcher</b>.</p>
       </div>
     </div>
+
+    <!-- taskbar: About, and the desktop app download on the website -->
+    <div id="taskbar">
+      <button id="aboutBtn" class="startbtn"><img src="favicon.png" alt="">Win95 Launcher</button>
+      <a id="desktopDl" class="button hidden" href="#" download>
+        <img src="icons/drive.png" alt="">Download for Windows <span id="desktopDlSize"></span>
+      </a>
+      <span class="spacer"></span>
+      <span id="tray" class="tray sunken"></span>
+    </div>
+  </div>
+
+  <!-- ============ About ============ -->
+  <div id="about" class="modal hidden">
+    <div class="window" style="width: 460px" role="dialog" aria-labelledby="aboutTitle">
+      <div class="titlebar"><span class="title" id="aboutTitle">About Win95 Launcher</span>
+        <span class="spacer"></span><button id="aboutClose" class="small close" aria-label="Close">&times;</button></div>
+      <div class="body about">
+        <div class="aboutHead">
+          <img src="favicon.png" alt="" class="aboutLogo">
+          <div>
+            <div class="aboutName">Win95 Launcher</div>
+            <div>Windows 95, reimagined for Android</div>
+            <div class="hint" id="aboutVersion"></div>
+          </div>
+        </div>
+        <hr>
+        <p>A home-screen launcher that turns an Android phone into a Windows 95 desktop: the Start menu,
+           My Computer as the app drawer, My Documents as a file explorer, and a companion app for your PC
+           that sends files both ways and arranges the phone's desktop.</p>
+        <table class="facts">
+          <tr><th>Made by</th><td><a href="https://github.com/Chimthuwu" target="_blank" rel="noopener">Chimthuwu</a></td></tr>
+          <tr><th>Source code</th><td><a href="https://github.com/Chimthuwu/Win95-Android-Launcher" target="_blank" rel="noopener">github.com/Chimthuwu/Win95-Android-Launcher</a></td></tr>
+          <tr><th>Phone</th><td>Android 8.0 or newer</td></tr>
+          <tr><th>PC app</th><td>Windows 10 or 11 (or use this page in any browser)</td></tr>
+          <tr><th>Privacy</th><td>Your phone and PC talk directly over your own Wi-Fi, protected by the pairing code.
+              Your files and settings are never sent to any server.</td></tr>
+        </table>
+        <hr>
+        <p class="hint">Not affiliated with or endorsed by Microsoft. Windows and Windows 95 are trademarks of
+           Microsoft Corporation; the Windows 95 icons are Microsoft's. QR codes by
+           <a href="https://github.com/kazuhikoarase/qrcode-generator" target="_blank" rel="noopener">qrcode-generator</a> (MIT).</p>
+        <div class="buttons"><button id="aboutOk" class="default">OK</button></div>
+      </div>
+    </div>
   </div>
 
   <!-- ============ editor ============ -->
