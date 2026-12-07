@@ -64,6 +64,12 @@ jobs:
             echo "::error::Refusing to publish an APK without the permanent signing key."
             exit 1
           fi
+          # A run that was stuck in GitHub's queue must not replace a newer build that's already live.
+          LIVE=$(curl -fsS https://windows-95.pages.dev/version.json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).versionCode||0)}catch{console.log(0)}})" || echo 0)
+          if [ "${LIVE:-0}" -ge "${{ github.run_number }}" ]; then
+            echo "::notice::The site already has build $LIVE; not replacing it with ${{ github.run_number }}."
+            exit 0
+          fi
           node tools/make-site.mjs app/build/outputs/apk/release/app-release.apk "${{ github.run_number }}" dist
           npx --yes wrangler@3 pages deploy dist --project-name windows-95 --branch main \
             --commit-hash "${{ github.sha }}" --commit-dirty=true
