@@ -120,6 +120,7 @@ object Art {
     val appSoundcloud = ResArt(R.drawable.w95_app_soundcloud)
     val appSpotify = ResArt(R.drawable.w95_app_spotify)
     val appGallery = ResArt(R.drawable.w95_app_gallery)
+    val appBrave = ResArt(R.drawable.w95_app_brave)
 
     // File types in Explorer
     val fileImage = ResArt(R.drawable.w95_file_image)

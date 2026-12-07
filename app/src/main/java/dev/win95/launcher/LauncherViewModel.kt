@@ -74,6 +74,9 @@ private const val KEY_APP_ICON_STYLES = "app_icon_styles"
 
 private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_BIN)
 
+/** Row marker for "the bottom row, whichever that turns out to be" (resolved in fitToGrid). */
+private const val ROW_BOTTOM = -2
+
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ctx: Context = app.applicationContext
@@ -114,6 +117,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var nextWinId = 1
     private var gridCols = 4
     private var gridRows = 7
+    private var layoutKnown = false
 
     // PC bridge
     var bridgeEnabled by mutableStateOf(false)
@@ -370,8 +374,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun onAppsLoaded() {
         if (apps.isEmpty()) return
         if (!prefs.getBoolean(KEY_SEEDED, false)) {
-            val wanted = defaultPackages(ctx)
-            wanted.forEach { pkg -> apps.firstOrNull { it.pkg == pkg }?.let { addShortcut(it.id) } }
+            // First run: Phone, Messages, browser, Camera along the bottom row, like a dock.
+            val wanted = defaultPackages(ctx).mapNotNull { pkg -> apps.firstOrNull { it.pkg == pkg } }
+            wanted.forEachIndexed { col, app ->
+                if (desktop.none { it.id == app.id }) desktop.add(DesktopSlot(app.id, col, ROW_BOTTOM))
+            }
+            if (layoutKnown) fitToGrid(gridCols, gridRows)
             prefs.edit().putBoolean(KEY_SEEDED, true).apply()
         } else {
             // Drop shortcuts to apps that have been uninstalled.
@@ -447,9 +455,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Called by the desktop whenever its size (and so its grid) changes. */
-    fun fitToGrid(cols: Int, rows: Int) {
+    /** fromScreen: called by the desktop with its real grid size (otherwise it may be a guess). */
+    fun fitToGrid(cols: Int, rows: Int, fromScreen: Boolean = false) {
         gridCols = cols
         gridRows = rows
+        if (fromScreen) layoutKnown = true
+        // First-run "bottom row" shortcuts wait for the real grid, then go to its last row.
+        if (!layoutKnown && desktop.any { it.row == ROW_BOTTOM }) return
+        var pinned = false
+        for (i in desktop.indices) {
+            val s = desktop[i]
+            if (s.row == ROW_BOTTOM) {
+                desktop[i] = s.copy(row = rows - 1)
+                pinned = true
+            }
+        }
         val taken = HashSet<Long>()
         val keep = HashMap<String, DesktopSlot>()
         for (s in desktop) {
@@ -472,8 +492,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (changed) {
             desktop.clear()
             desktop.addAll(result)
-            persist()
         }
+        if (changed || pinned) persist()
     }
 
     /** Tell connected PCs how the desktop is laid out, so their preview matches. */

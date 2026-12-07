@@ -26,16 +26,16 @@ fun Drawable.toPixelBitmap(px: Int): ImageBitmap {
 }
 
 /**
- * Packages of the apps the user already uses for calls, browsing, camera and texting.
- * Used once, on first run, to put a few sensible shortcuts on the desktop.
+ * Packages of the apps the user already uses for calls, texting, browsing and camera, in that order.
+ * Used once, on first run, to fill the bottom row of the desktop.
  */
 fun defaultPackages(ctx: Context): List<String> {
     val pm = ctx.packageManager
     val probes = listOf(
         Intent(Intent.ACTION_DIAL, Uri.parse("tel:")),
+        Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
         Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
         Intent(MediaStore.ACTION_IMAGE_CAPTURE),
-        Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
     )
     return probes
         .mapNotNull { pm.resolveActivity(it, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName }
@@ -79,6 +79,7 @@ fun appIconOverrides(ctx: Context): Map<String, PixelArt> {
     put(Art.appStore, listOf("com.android.vending"))
     put(Art.appSoundcloud, listOf("com.soundcloud.android"))
     put(Art.appSpotify, listOf("com.spotify.music"))
+    put(Art.appBrave, listOf("com.brave.browser", "com.brave.browser_beta", "com.brave.browser_nightly"))
     put(Art.appGallery, listOf("com.sec.android.gallery3d", "com.google.android.apps.photos", "com.google.android.apps.photosgo", "com.android.gallery3d"))
     return map
 }

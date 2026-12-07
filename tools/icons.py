@@ -42,6 +42,7 @@ MAP = {
     "app_soundcloud": RND / "MUSIC8.ICO",
     "app_spotify": RND / "MUSIC11.ICO",
     "app_gallery": RND / "FRAME.ICO",
+    "app_brave": ROOT / "Icons" / "Internet-explorer-brave.png",
     # File types in Explorer
     "file_image": CAT / "Sheets" / "Color triangle sheet (white).ico",
     "file_video": CAT / "Sheets" / "Movie sheet.ico",
@@ -54,6 +55,13 @@ MAP = {
 
 
 def best_frame(path: Path) -> Image.Image:
+    if path.suffix.lower() == ".png":
+        # An upscaled pixel icon: pad to a square, then sample it back down to 32x32.
+        img = Image.open(path).convert("RGBA")
+        side = max(img.size)
+        square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        square.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
+        return square.resize((32, 32), Image.NEAREST)
     ico = Image.open(path)
     sizes = sorted(ico.info.get("sizes", {ico.size}), key=lambda s: (s != (32, 32), -s[0]))
     ico.size = sizes[0]

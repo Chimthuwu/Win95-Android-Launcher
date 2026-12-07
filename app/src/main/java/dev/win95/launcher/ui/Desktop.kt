@@ -100,7 +100,7 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         // spread leftover width evenly so the grid is centred
         val padX = ((with(density) { maxWidth.toPx() } - cols * cellWpx) / 2f).coerceAtLeast(0f)
 
-        LaunchedEffect(cols, rows, vm.desktop.size) { vm.fitToGrid(cols, rows) }
+        LaunchedEffect(cols, rows, vm.desktop.size) { vm.fitToGrid(cols, rows, fromScreen = true) }
         LaunchedEffect(cols, rows, maxWidth, maxHeight, navBottom, scale) {
             vm.reportLayout(
                 widthDp = maxWidth.value,
