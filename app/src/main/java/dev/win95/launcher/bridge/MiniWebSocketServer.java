@@ -239,10 +239,13 @@ public final class MiniWebSocketServer {
      * Only IP literals, localhost and our own mDNS name (see MdnsResponder): any other hostname here means
      * DNS rebinding or a proxy, neither wanted. A *.local name is only answered on the local network.
      */
+    /** The user's chosen mDNS name (e.g. "myphone.local"), or null when none is set. */
+    public static volatile String aliasHost = null;
+
     static boolean hostAllowed(String host) {
         if (host == null) return false;
         String name = host.startsWith("[") ? host : host.replaceFirst(":\\d+$", "");
-        return name.equals("localhost") || name.equalsIgnoreCase(MdnsResponder.HOST_NAME) || name.startsWith("[") || name.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+        return name.equals("localhost") || (aliasHost != null && name.equalsIgnoreCase(aliasHost)) || name.startsWith("[") || name.matches("\\d{1,3}(\\.\\d{1,3}){3}");
     }
 
     /**

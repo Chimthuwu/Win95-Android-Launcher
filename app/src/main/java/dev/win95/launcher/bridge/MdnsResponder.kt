@@ -11,12 +11,12 @@ import java.net.MulticastSocket
 import java.net.NetworkInterface
 
 /**
- * Answers multicast DNS (mDNS) questions for [HOST_NAME] with the phone's Wi-Fi address, so the PC can
- * open http://myphone.local:8095 instead of an IP address that changes. Windows 10+, macOS, iOS and most
+ * Answers multicast DNS (mDNS) questions for [hostName] (a name the user picks, e.g. "myphone.local")
+ * with the phone's Wi-Fi address, so the PC can open http://myphone.local:8095 instead of an IP that changes. Windows 10+, macOS, iOS and most
  * Linux desktops look up *.local names this way. Only IPv4 ("A") questions for that exact name are
  * answered; everything else on the network is ignored.
  */
-class MdnsResponder(context: Context) {
+class MdnsResponder(context: Context, private val hostName: String) {
     private val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private var lock: WifiManager.MulticastLock? = null
     @Volatile private var socket: MulticastSocket? = null
@@ -98,7 +98,7 @@ class MdnsResponder(context: Context) {
             val type = u16(b, next)
             val cls = u16(b, next + 2)
             off = next + 4
-            if (name.equals(HOST_NAME, ignoreCase = true) && (type == TYPE_A || type == TYPE_ANY)) {
+            if (name.equals(hostName, ignoreCase = true) && (type == TYPE_A || type == TYPE_ANY)) {
                 return Query(id, cls and 0x8000 != 0)
             }
         }
@@ -141,7 +141,7 @@ class MdnsResponder(context: Context) {
             out.write(v and 0xFF)
         }
         val name = ByteArrayOutputStream().apply {
-            HOST_NAME.split('.').forEach { label ->
+            hostName.split('.').forEach { label ->
                 val bytes = label.toByteArray(Charsets.UTF_8)
                 write(bytes.size)
                 write(bytes, 0, bytes.size)
@@ -174,7 +174,12 @@ class MdnsResponder(context: Context) {
     private fun u16(b: ByteArray, at: Int) = ((b[at].toInt() and 0xFF) shl 8) or (b[at + 1].toInt() and 0xFF)
 
     companion object {
-        const val HOST_NAME = "myphone.local"
+        /** Turns what the user typed into a valid single-label name (without ".local"), or null. */
+        fun cleanName(raw: String): String? {
+            val n = raw.trim().lowercase().removeSuffix(".local").filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.trim('-')
+            return n.take(63).ifEmpty { null }
+        }
+
         private const val PORT = 5353
         private val GROUP: InetAddress = InetAddress.getByName("224.0.0.251")
         private const val TYPE_A = 1

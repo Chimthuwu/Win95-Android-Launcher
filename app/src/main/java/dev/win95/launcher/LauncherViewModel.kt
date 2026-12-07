@@ -31,6 +31,7 @@ import dev.win95.launcher.bridge.Bridge
 import dev.win95.launcher.bridge.BridgeHost
 import dev.win95.launcher.bridge.BridgeItem
 import dev.win95.launcher.bridge.MdnsResponder
+import dev.win95.launcher.bridge.MiniWebSocketServer
 import dev.win95.launcher.ui.Art
 import dev.win95.launcher.ui.CELL_H_DP
 import dev.win95.launcher.ui.CELL_W_DP
@@ -47,6 +48,7 @@ private const val KEY_CONFIG = "config"
 private const val KEY_SEEDED = "seeded"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
+private const val KEY_BRIDGE_ALIAS = "bridge_alias"
 
 // Pre-config keys, only read once to migrate an older install.
 private const val LEGACY_WALLPAPER = "wallpaper"
@@ -156,6 +158,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().putString(KEY_BRIDGE_TOKEN, it).apply()
         }
         bridgeToken = tokenRaw
+        aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
         refreshApps()
         launcherApps.registerCallback(packageCallback)
         if (prefs.getBoolean(KEY_BRIDGE_ON, false)) startBridge()
@@ -460,7 +463,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val b = Bridge(bridgeHost, ctx.assets) { tokenRaw }
         if (b.start(Bridge.DEFAULT_PORT)) {
             bridge = b
-            bridgeAlias = if (MdnsResponder(ctx).also { mdns = it }.start()) MdnsResponder.HOST_NAME else null
+            startAlias()
             bridgeEnabled = true
             bridgeError = null
             refreshBridgeAddress()
@@ -474,12 +477,39 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopBridge() {
         bridge?.stop()
         bridge = null
-        mdns?.stop()
-        mdns = null
-        bridgeAlias = null
+        stopAlias()
         bridgeEnabled = false
         bridgeClients = 0
         bridgeAddress = ""
+    }
+
+    /** The name the user picked for this phone on the network (without ".local"); empty = none. Private to this phone. */
+    var aliasName by mutableStateOf("")
+        private set
+
+    fun setAlias(raw: String) {
+        aliasName = MdnsResponder.cleanName(raw) ?: ""
+        prefs.edit().putString(KEY_BRIDGE_ALIAS, aliasName).apply()
+        if (bridge != null) startAlias()
+    }
+
+    private fun startAlias() {
+        stopAlias()
+        if (aliasName.isEmpty()) return
+        val host = "$aliasName.local"
+        val m = MdnsResponder(ctx, host)
+        if (m.start()) {
+            mdns = m
+            bridgeAlias = host
+            MiniWebSocketServer.aliasHost = host
+        }
+    }
+
+    private fun stopAlias() {
+        mdns?.stop()
+        mdns = null
+        bridgeAlias = null
+        MiniWebSocketServer.aliasHost = null
     }
 
     /** Re-reads the phone's Wi-Fi address (it changes when you switch networks). */

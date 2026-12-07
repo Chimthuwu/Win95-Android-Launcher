@@ -76,7 +76,7 @@ function normalizeAddr(raw) {
   let a = raw.trim().replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
   if (!a) return '';
   if (!a.includes(':')) a += ':8095';
-  // host:port with a plain host name or IPv4 address, e.g. myphone.local:8095 or 192.168.1.23:8095
+  // host:port with a plain host name or IPv4 address, e.g. 192.168.1.23:8095
   return /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:\d{1,5}$/.test(a) ? a : '';
 }
 
@@ -100,7 +100,7 @@ function connectFromForm() {
   const addr = normalizeAddr($('#addr').value);
   const code = $('#code').value.trim();
   if ($('#addr').value.trim() && !addr) {
-    setConnectStatus('That address does not look right. Use what the phone shows, e.g. myphone.local or 192.168.1.23:8095.');
+    setConnectStatus('That address does not look right. Use what the phone shows, e.g. 192.168.1.23:8095.');
     return;
   }
   if (!addr || !code) {

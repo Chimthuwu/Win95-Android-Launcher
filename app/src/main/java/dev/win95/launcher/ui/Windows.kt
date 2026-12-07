@@ -447,6 +447,17 @@ private fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
             )
         }
         Spacer(Modifier.height(8.dp))
+        W95Text("Name for this phone (optional; only you see it)", size = 12.sp, maxLines = 2)
+        Spacer(Modifier.height(4.dp))
+        var name by remember { mutableStateOf(vm.aliasName) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            W95TextField(name, { name = it }, Modifier.weight(1f), onDone = { vm.setAlias(name) })
+            Spacer(Modifier.width(4.dp))
+            W95Text(".local")
+            Spacer(Modifier.width(6.dp))
+            W95Button(onClick = { vm.setAlias(name) }) { W95Text("Set") }
+        }
+        Spacer(Modifier.height(8.dp))
         W95Text(
             "Only use this on a network you trust. The connection is not encrypted.",
             size = 12.sp,
