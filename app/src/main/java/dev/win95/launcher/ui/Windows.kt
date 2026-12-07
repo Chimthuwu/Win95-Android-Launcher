@@ -79,6 +79,8 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Icons -> Art.controlPanel
     WinKind.Explorer -> Art.folder
     is WinKind.Message -> icon.art()
+    is WinKind.Rename -> fileArt(File(path))
+    is WinKind.Delete -> Art.warning
 }
 
 fun MsgIcon.art(): PixelArt = when (this) {
