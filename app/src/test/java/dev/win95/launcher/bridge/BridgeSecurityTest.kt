@@ -46,7 +46,7 @@ class BridgeSecurityTest {
 
     @Test(expected = IOException::class)
     fun backslashDotDotIsRefused() {
-        ft.resolve(tmp.root, "Download\..\..\outside")
+        ft.resolve(tmp.root, "Download\\..\\..\\outside")
     }
 
     @Test fun subnets() {
