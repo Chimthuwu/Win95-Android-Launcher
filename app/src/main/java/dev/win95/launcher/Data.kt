@@ -79,5 +79,6 @@ fun appIconOverrides(ctx: Context): Map<String, PixelArt> {
     put(Art.appStore, listOf("com.android.vending"))
     put(Art.appSoundcloud, listOf("com.soundcloud.android"))
     put(Art.appSpotify, listOf("com.spotify.music"))
+    put(Art.appGallery, listOf("com.sec.android.gallery3d", "com.google.android.apps.photos", "com.google.android.apps.photosgo", "com.android.gallery3d"))
     return map
 }

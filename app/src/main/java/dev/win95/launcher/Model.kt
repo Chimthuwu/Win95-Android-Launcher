@@ -56,6 +56,7 @@ sealed class WinKind(val title: String) {
     data object SetHome : WinKind("Win95 Launcher Setup")
     data object Update : WinKind("Windows Update")
     data object Icons : WinKind("Icons")
+    data object Explorer : WinKind("Exploring")
     data class Message(val caption: String, val text: String, val icon: MsgIcon) : WinKind(caption)
 }
 

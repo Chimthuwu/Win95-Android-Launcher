@@ -3,6 +3,12 @@ package dev.win95.launcher
 import android.app.ActivityManager
 import android.app.Application
 import android.app.DownloadManager
+import android.Manifest
+import android.os.Environment
+import android.webkit.MimeTypeMap
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -678,7 +684,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         closeMenus()
         when (id) {
             SYS_COMPUTER -> openWindow(WinKind.MyComputer)
-            SYS_DOCS -> openDownloads()
+            SYS_DOCS -> openExplorer()
             SYS_BIN -> message(
                 "Recycle Bin",
                 "The Recycle Bin is empty.\n\nDrag a shortcut onto it to remove the shortcut from the desktop.",
@@ -701,6 +707,99 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         closeMenus()
         start(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS), "My Documents")
     }
+
+    // ------------------------------------------------------------------ Explorer (My Documents)
+
+    /** The phone's shared storage, shown as C:\ */
+    val storageRoot: File get() = Environment.getExternalStorageDirectory()
+
+    var fileAccess by mutableStateOf(false)
+        private set
+    var explorerDir by mutableStateOf<File?>(null)
+        private set
+    var explorerEntries by mutableStateOf<List<File>>(emptyList())
+        private set
+
+    /** Re-checked whenever we come back to the front, e.g. after granting access in Settings. */
+    fun refreshFileAccess() {
+        fileAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        if (fileAccess && windows.any { it.kind == WinKind.Explorer }) browse(explorerDir ?: storageRoot)
+    }
+
+    fun openExplorer() {
+        closeMenus()
+        refreshFileAccess()
+        openWindow(WinKind.Explorer)
+        if (fileAccess) browse(explorerDir ?: storageRoot)
+    }
+
+    fun requestFileAccess() {
+        val pkg = Uri.parse("package:" + ctx.packageName)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            start(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg), "Explorer")
+        } else {
+            start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg), "Explorer")
+        }
+    }
+
+    fun browse(dir: File) {
+        explorerDir = dir
+        viewModelScope.launch {
+            explorerEntries = withContext(Dispatchers.IO) {
+                (dir.listFiles()?.toList() ?: emptyList())
+                    .filter { !it.name.startsWith(".") }
+                    .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+            }
+        }
+    }
+
+    fun explorerUp() {
+        val dir = explorerDir ?: return
+        if (dir.absolutePath != storageRoot.absolutePath) dir.parentFile?.let { browse(it) }
+    }
+
+    /** "C:\Download\Music" style path for the address bar. */
+    fun dosPath(dir: File?): String {
+        val rel = dir?.absolutePath?.removePrefix(storageRoot.absolutePath)?.trim('/') ?: ""
+        return "C:\\" + rel.replace('/', '\\')
+    }
+
+    private fun fileUri(f: File): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+
+    private fun mimeOf(f: File): String =
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+
+    fun openFile(f: File) {
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(fileUri(f), mimeOf(f))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        start(Intent.createChooser(intent, "Open With"), f.name)
+    }
+
+    fun shareFile(f: File) {
+        val intent = Intent(Intent.ACTION_SEND)
+            .setType(mimeOf(f))
+            .putExtra(Intent.EXTRA_STREAM, fileUri(f))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        start(Intent.createChooser(intent, "Send To"), f.name)
+    }
+
+    fun fileMenu(f: File): List<MenuEntry> = listOf(
+        MenuItem("Open", bold = true) { closeMenus(); if (f.isDirectory) browse(f) else openFile(f) },
+        MenuItem("Send To...") { closeMenus(); shareFile(f) },
+        MenuSeparator,
+        MenuItem("Properties") {
+            val kind = if (f.isDirectory) "File Folder" else (f.extension.uppercase().ifEmpty { "No" } + " File")
+            val size = if (f.isDirectory) "" else "Size:  ${f.length().asBytes()}\n"
+            val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(f.lastModified()))
+            message(f.name, "Type:  $kind\nLocation:  ${dosPath(f.parentFile)}\n${size}Modified:  $date", MsgIcon.Info)
+        },
+    )
 
     fun openAndroidSettings() {
         closeMenus()

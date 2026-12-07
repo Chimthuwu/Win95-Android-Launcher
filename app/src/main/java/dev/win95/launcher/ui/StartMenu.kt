@@ -191,7 +191,7 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
     when (key) {
         "programs" -> ProgramsMenu(vm)
         "documents" -> W95MenuList(
-            listOf(MenuItem("My Documents", Art.folder) { vm.openDownloads() }),
+            listOf(MenuItem("My Documents", Art.folder) { vm.openExplorer() }),
             onDismiss = {},
             rowHeight = SUB_ROW,
         )

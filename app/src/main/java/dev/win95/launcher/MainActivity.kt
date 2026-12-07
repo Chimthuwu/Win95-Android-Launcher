@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         vm.checkDefaultHome()
         vm.checkForUpdate()
+        vm.refreshFileAccess()
     }
 
     override fun onDestroy() {

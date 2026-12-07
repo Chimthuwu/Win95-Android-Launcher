@@ -75,6 +75,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.SetHome -> Art.flag
     WinKind.Update -> Art.computer
     WinKind.Icons -> Art.controlPanel
+    WinKind.Explorer -> Art.folder
     is WinKind.Message -> icon.art()
 }
 
@@ -127,6 +128,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.SetHome -> SetHomeContent(vm, close)
                             WinKind.Update -> UpdateContent(vm, close)
                             WinKind.Icons -> IconsContent(vm, close)
+                            WinKind.Explorer -> ExplorerContent(vm)
                             is WinKind.Message -> MessageContent(k, close)
                         }
                     }

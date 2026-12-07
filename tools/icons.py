@@ -41,6 +41,15 @@ MAP = {
     "app_store": RND / "BAG.ICO",
     "app_soundcloud": RND / "MUSIC8.ICO",
     "app_spotify": RND / "MUSIC11.ICO",
+    "app_gallery": RND / "FRAME.ICO",
+    # File types in Explorer
+    "file_image": CAT / "Sheets" / "Color triangle sheet (white).ico",
+    "file_video": CAT / "Sheets" / "Movie sheet.ico",
+    "file_audio": CAT / "Sheets" / "Music sheet (black).ico",
+    "file_text": CAT / "Notepads & Writing" / "Notepad document.ico",
+    "file_zip": RND / "3DZIP.ICO",
+    "file_apk": CAT / "Programs" / "Installation program.ico",
+    "file_blank": CAT / "Sheets" / "Blank sheet.ico",
 }
 
 
