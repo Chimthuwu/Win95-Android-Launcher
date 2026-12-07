@@ -1,0 +1,762 @@
+package dev.win95.launcher
+
+import android.app.ActivityManager
+import android.app.Application
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Process
+import android.os.UserHandle
+import android.provider.Settings
+import android.util.Base64
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.win95.launcher.bridge.Bridge
+import dev.win95.launcher.bridge.BridgeHost
+import dev.win95.launcher.bridge.BridgeItem
+import dev.win95.launcher.ui.Art
+import dev.win95.launcher.ui.CELL_H_DP
+import dev.win95.launcher.ui.CELL_W_DP
+import dev.win95.launcher.ui.PixelArt
+import dev.win95.launcher.ui.TASKBAR_DP
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import kotlin.math.abs
+
+private const val KEY_CONFIG = "config"
+private const val KEY_SEEDED = "seeded"
+private const val KEY_BRIDGE_ON = "bridge_enabled"
+private const val KEY_BRIDGE_TOKEN = "bridge_token"
+
+// Pre-config keys, only read once to migrate an older install.
+private const val LEGACY_WALLPAPER = "wallpaper"
+private const val LEGACY_DESKTOP = "desktop"
+
+/** Icons are rasterised at this size, then drawn bigger with no smoothing. */
+private const val ICON_PX = 24
+
+private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_BIN)
+
+class LauncherViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val ctx: Context = app.applicationContext
+    private val launcherApps: LauncherApps = ctx.getSystemService(LauncherApps::class.java)
+    private val prefs = ctx.getSharedPreferences("win95", Context.MODE_PRIVATE)
+
+    // ------------------------------------------------------------------ state
+    // (all properties are declared before `init` on purpose: initialisers run in order)
+
+    var apps by mutableStateOf<List<AppEntry>>(emptyList())
+        private set
+
+    /** Shortcuts on the desktop, in no particular order. Each carries its grid cell. */
+    val desktop = mutableStateListOf<DesktopSlot>()
+
+    var theme by mutableStateOf(Theme())
+        private set
+    var labels by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    private var iconB64: Map<String, String> = emptyMap()
+    private var iconBitmaps by mutableStateOf<Map<String, ImageBitmap>>(emptyMap())
+    private val iconCache = HashMap<String, ImageBitmap>()
+
+    val wallpaper: Color get() = Color(theme.wallpaper)
+
+    var screen by mutableStateOf(ScreenMode.Desktop)
+        private set
+
+    val windows = mutableStateListOf<Win>()
+
+    var startOpen by mutableStateOf(false)
+        private set
+    var startSub by mutableStateOf<String?>(null)
+    var contextMenu by mutableStateOf<ContextMenu?>(null)
+        private set
+    var selectedId by mutableStateOf<String?>(null)
+
+    private var nextWinId = 1
+    private var gridCols = 4
+    private var gridRows = 7
+
+    // PC bridge
+    var bridgeEnabled by mutableStateOf(false)
+        private set
+    var bridgeClients by mutableStateOf(0)
+        private set
+    var bridgeAddress by mutableStateOf("")
+        private set
+    var bridgeError by mutableStateOf<String?>(null)
+        private set
+    var bridgeToken by mutableStateOf("")
+        private set
+    @Volatile private var tokenRaw: String = ""
+    private var bridge: Bridge? = null
+    private var layoutJson: JSONObject? = null
+
+    val focusedId: Int? get() = windows.lastOrNull { !it.minimized }?.id
+
+    private val packageCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = refreshApps()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = refreshApps()
+        override fun onPackageChanged(packageName: String, user: UserHandle) = refreshApps()
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
+            refreshApps()
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
+            refreshApps()
+    }
+
+    private val bridgeHost = object : BridgeHost {
+        override fun welcome(): JSONObject = JSONObject()
+            .put("type", "welcome")
+            .put("protocol", 1)
+            .put("app", "win95-launcher")
+            .put("version", "0.1")
+            .put("device", JSONObject().put("name", Build.MODEL).put("sdk", Build.VERSION.SDK_INT))
+
+        override fun layout(): JSONObject? = layoutJson
+        override fun items(): List<BridgeItem> = bridgeItems()
+        override fun config(): LauncherConfig = currentConfig()
+        override fun applyRemote(config: LauncherConfig) = applyRemoteConfig(config)
+        override fun launch(id: String) = openShortcut(id)
+        override fun onClientCount(count: Int) {
+            bridgeClients = count
+        }
+    }
+
+    init {
+        loadConfig()
+        if (!prefs.getBoolean(KEY_SEEDED, false)) {
+            SYSTEM_IDS.forEach { addShortcut(it) }
+        }
+        tokenRaw = prefs.getString(KEY_BRIDGE_TOKEN, null) ?: Bridge.newToken().also {
+            prefs.edit().putString(KEY_BRIDGE_TOKEN, it).apply()
+        }
+        bridgeToken = tokenRaw
+        refreshApps()
+        launcherApps.registerCallback(packageCallback)
+        if (prefs.getBoolean(KEY_BRIDGE_ON, false)) startBridge()
+    }
+
+    override fun onCleared() {
+        launcherApps.unregisterCallback(packageCallback)
+        bridge?.stop()
+        bridge = null
+    }
+
+    // ------------------------------------------------------------------ config (single source of truth)
+
+    fun currentConfig(): LauncherConfig = LauncherConfig(theme, desktop.toList(), labels, iconB64)
+
+    private fun loadConfig() {
+        val saved = prefs.getString(KEY_CONFIG, null)?.let { LauncherConfig.parse(it) }
+        val cfg = saved ?: migrateLegacy()
+        theme = cfg.theme
+        labels = cfg.labels
+        setIcons(cfg.icons)
+        desktop.clear()
+        desktop.addAll(cfg.desktop)
+    }
+
+    private fun migrateLegacy(): LauncherConfig {
+        val wallpaper = prefs.getInt(LEGACY_WALLPAPER, Theme().wallpaper)
+        val slots = ArrayList<DesktopSlot>()
+        prefs.getString(LEGACY_DESKTOP, null)?.lineSequence()?.forEach { line ->
+            val p = line.split('\t')
+            val c = p.getOrNull(1)?.toIntOrNull()
+            val r = p.getOrNull(2)?.toIntOrNull()
+            if (p.size == 3 && c != null && r != null) slots.add(DesktopSlot(p[0], c, r))
+        }
+        return LauncherConfig(theme = Theme(wallpaper = wallpaper), desktop = slots)
+    }
+
+    /** Save to disk and tell any connected PC. Call after every change to the config. */
+    private fun persist() {
+        val cfg = currentConfig()
+        prefs.edit().putString(KEY_CONFIG, cfg.toJson().toString()).apply()
+        bridge?.broadcastConfig(cfg)
+    }
+
+    /** A config pushed from the PC: apply, normalise to the grid, save, and echo the result back. */
+    private fun applyRemoteConfig(cfg: LauncherConfig) {
+        theme = cfg.theme
+        labels = cfg.labels
+        setIcons(cfg.icons)
+        val known = knownIds()
+        val slots = cfg.desktop.filter { known == null || it.id in known }
+        desktop.clear()
+        desktop.addAll(slots)
+        fitToGrid(gridCols, gridRows)
+        persist()
+    }
+
+    /** Ids that exist right now, or null if the app list hasn't loaded yet (then accept anything). */
+    private fun knownIds(): Set<String>? {
+        if (apps.isEmpty()) return null
+        val out = HashSet<String>(SYSTEM_IDS)
+        apps.forEach { out.add(it.id) }
+        return out
+    }
+
+    fun updateTheme(change: (Theme) -> Theme) {
+        theme = change(theme)
+        persist()
+    }
+
+    fun setWallpaper(color: Color) = updateTheme { it.copy(wallpaper = color.toArgb()) }
+
+    private fun setIcons(map: Map<String, String>) {
+        iconB64 = map
+        val decoded = HashMap<String, ImageBitmap>()
+        for ((id, b64) in map) decodeIcon(b64)?.let { decoded[id] = it }
+        iconBitmaps = decoded
+        iconCache.keys.retainAll(map.values.toSet())
+    }
+
+    private fun decodeIcon(b64: String): ImageBitmap? {
+        iconCache[b64]?.let { return it }
+        return try {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth !in 1..1024 || bounds.outHeight !in 1..1024) return null
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val scaled = Bitmap.createScaledBitmap(bmp, ICON_PX, ICON_PX, true).asImageBitmap()
+            iconCache[b64] = scaled
+            scaled
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    // ------------------------------------------------------------------ apps
+
+    fun refreshApps() {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.Default) { loadApps() }
+            apps = list
+            onAppsLoaded()
+            bridge?.broadcastItems(bridgeItems())
+        }
+    }
+
+    private fun loadApps(): List<AppEntry> {
+        val fallbackIcon = ctx.packageManager.defaultActivityIcon
+        return launcherApps.getActivityList(null, Process.myUserHandle())
+            .filter { it.componentName.packageName != ctx.packageName }
+            .map { info ->
+                AppEntry(
+                    id = "app:" + info.componentName.flattenToString(),
+                    label = info.label?.toString() ?: info.componentName.shortClassName,
+                    component = info.componentName,
+                    icon = (info.getIcon(0) ?: fallbackIcon).toPixelBitmap(ICON_PX),
+                )
+            }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    private fun onAppsLoaded() {
+        if (apps.isEmpty()) return
+        if (!prefs.getBoolean(KEY_SEEDED, false)) {
+            val wanted = defaultPackages(ctx)
+            wanted.forEach { pkg -> apps.firstOrNull { it.pkg == pkg }?.let { addShortcut(it.id) } }
+            prefs.edit().putBoolean(KEY_SEEDED, true).apply()
+        } else {
+            // Drop shortcuts to apps that have been uninstalled.
+            val installed = HashSet<String>()
+            apps.forEach { installed.add(it.id) }
+            val gone = desktop.filter { it.id.startsWith("app:") && it.id !in installed }
+            if (gone.isNotEmpty()) {
+                desktop.removeAll(gone)
+                persist()
+            }
+        }
+    }
+
+    private fun baseArt(id: String): PixelArt = when (id) {
+        SYS_COMPUTER -> Art.computer
+        SYS_DOCS -> Art.folder
+        else -> Art.bin
+    }
+
+    private fun baseLabel(id: String): String? = when (id) {
+        SYS_COMPUTER -> "My Computer"
+        SYS_DOCS -> "My Documents"
+        SYS_BIN -> "Recycle Bin"
+        else -> apps.firstOrNull { it.id == id }?.label
+    }
+
+    /** What the desktop shows under an icon: the PC-set name if there is one. */
+    fun labelOf(id: String): String? = baseLabel(id)?.let { labels[id] ?: it }
+
+    fun visualOf(id: String): Visual? {
+        iconBitmaps[id]?.let { return Visual.Img(it) }
+        return when (id) {
+            SYS_COMPUTER, SYS_DOCS, SYS_BIN -> Visual.Art(baseArt(id))
+            else -> apps.firstOrNull { it.id == id }?.let { Visual.Img(it.icon) }
+        }
+    }
+
+    private fun bridgeItems(): List<BridgeItem> {
+        val sys = SYSTEM_IDS.map { id -> BridgeItem(id, baseLabel(id) ?: id, baseArt(id).image.asAndroidBitmap(), "sys") }
+        val installed = apps.map { BridgeItem(it.id, it.label, it.icon.asAndroidBitmap(), "app") }
+        return sys + installed
+    }
+
+    // ------------------------------------------------------------------ desktop grid
+
+    private fun cellKey(col: Int, row: Int): Long = (col.toLong() shl 32) or (row.toLong() and 0xFFFFFFFFL)
+
+    private fun firstFree(taken: Set<Long>): Pair<Int, Int>? {
+        for (c in 0 until gridCols) for (r in 0 until gridRows) {
+            if (cellKey(c, r) !in taken) return c to r
+        }
+        return null
+    }
+
+    private fun nearestFree(col: Int, row: Int, taken: Set<Long>): Pair<Int, Int> {
+        var best: Pair<Int, Int>? = null
+        var bestDist = Int.MAX_VALUE
+        for (c in 0 until gridCols) for (r in 0 until gridRows) {
+            if (cellKey(c, r) in taken) continue
+            val d = abs(c - col) * abs(c - col) + abs(r - row) * abs(r - row)
+            if (d < bestDist) {
+                bestDist = d
+                best = c to r
+            }
+        }
+        return best ?: (col to row)
+    }
+
+    private fun takenCells(except: String? = null): Set<Long> {
+        val out = HashSet<Long>()
+        for (s in desktop) if (s.col >= 0 && s.id != except) out.add(cellKey(s.col, s.row))
+        return out
+    }
+
+    /** Called by the desktop whenever its size (and so its grid) changes. */
+    fun fitToGrid(cols: Int, rows: Int) {
+        gridCols = cols
+        gridRows = rows
+        val taken = HashSet<Long>()
+        val keep = HashMap<String, DesktopSlot>()
+        for (s in desktop) {
+            if (s.col in 0 until cols && s.row in 0 until rows && taken.add(cellKey(s.col, s.row))) keep[s.id] = s
+        }
+        var changed = false
+        val result = desktop.toList().map { s ->
+            keep[s.id] ?: run {
+                val free = firstFree(taken)
+                if (free != null) {
+                    taken.add(cellKey(free.first, free.second))
+                    changed = true
+                    DesktopSlot(s.id, free.first, free.second)
+                } else {
+                    if (s.col != -1 || s.row != -1) changed = true
+                    DesktopSlot(s.id, -1, -1)
+                }
+            }
+        }
+        if (changed) {
+            desktop.clear()
+            desktop.addAll(result)
+            persist()
+        }
+    }
+
+    /** Tell connected PCs how the desktop is laid out, so their preview matches. */
+    fun reportLayout(widthDp: Float, heightDp: Float, topDp: Float, navDp: Float, padXDp: Float, cols: Int, rows: Int) {
+        val j = JSONObject()
+            .put("type", "layout")
+            .put("desktopW", widthDp.toDouble())
+            .put("desktopH", heightDp.toDouble())
+            .put("top", topDp.toDouble())
+            .put("nav", navDp.toDouble())
+            .put("padX", padXDp.toDouble())
+            .put("cellW", CELL_W_DP)
+            .put("cellH", CELL_H_DP)
+            .put("taskbar", TASKBAR_DP)
+            .put("cols", cols)
+            .put("rows", rows)
+        if (j.toString() != layoutJson?.toString()) {
+            layoutJson = j
+            bridge?.broadcastLayout(j)
+        }
+    }
+
+    fun addShortcut(id: String) {
+        if (desktop.any { it.id == id }) return
+        val cell = firstFree(takenCells())
+        desktop.add(DesktopSlot(id, cell?.first ?: -1, cell?.second ?: -1))
+        persist()
+    }
+
+    fun removeShortcut(id: String) {
+        desktop.removeAll { it.id == id }
+        persist()
+    }
+
+    /** Drop a dragged icon on a cell. Dropping an app on the Recycle Bin deletes the shortcut. */
+    fun dropIcon(id: String, col: Int, row: Int) {
+        val idx = desktop.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val occupant = desktop.firstOrNull { it.id != id && it.col == col && it.row == row }
+        if (occupant?.id == SYS_BIN && id.startsWith("app:")) {
+            removeShortcut(id)
+            return
+        }
+        val taken = takenCells(except = id)
+        val target = if (cellKey(col, row) !in taken) col to row else nearestFree(col, row, taken)
+        desktop[idx] = DesktopSlot(id, target.first, target.second)
+        persist()
+    }
+
+    fun lineUp() {
+        val ordered = desktop.filter { it.col >= 0 }.sortedWith(compareBy<DesktopSlot>({ it.col }, { it.row })) +
+            desktop.filter { it.col < 0 }
+        val out = ordered.mapIndexed { i, s ->
+            val c = i / gridRows
+            if (c < gridCols) DesktopSlot(s.id, c, i % gridRows) else DesktopSlot(s.id, -1, -1)
+        }
+        desktop.clear()
+        desktop.addAll(out)
+        persist()
+    }
+
+    // ------------------------------------------------------------------ PC bridge
+
+    fun setBridgeEnabled(on: Boolean) {
+        prefs.edit().putBoolean(KEY_BRIDGE_ON, on).apply()
+        if (on) startBridge() else stopBridge()
+    }
+
+    private fun startBridge() {
+        if (bridge != null) return
+        val b = Bridge(bridgeHost, ctx.assets) { tokenRaw }
+        if (b.start(Bridge.DEFAULT_PORT)) {
+            bridge = b
+            bridgeEnabled = true
+            bridgeError = null
+            refreshBridgeAddress()
+        } else {
+            bridgeEnabled = false
+            bridgeError = "Couldn't open a network port."
+            prefs.edit().putBoolean(KEY_BRIDGE_ON, false).apply()
+        }
+    }
+
+    private fun stopBridge() {
+        bridge?.stop()
+        bridge = null
+        bridgeEnabled = false
+        bridgeClients = 0
+        bridgeAddress = ""
+    }
+
+    /** Re-reads the phone's Wi-Fi address (it changes when you switch networks). */
+    fun refreshBridgeAddress() {
+        val b = bridge
+        val ip = Bridge.localAddresses().firstOrNull()
+        bridgeAddress = when {
+            b == null -> ""
+            ip == null -> "(not on Wi-Fi)"
+            else -> "$ip:${b.port}"
+        }
+    }
+
+    /** New pairing code; anyone already connected is kicked off. */
+    fun regenerateToken() {
+        val t = Bridge.newToken()
+        tokenRaw = t
+        bridgeToken = t
+        prefs.edit().putString(KEY_BRIDGE_TOKEN, t).apply()
+        bridge?.kickAll()
+    }
+
+    // ------------------------------------------------------------------ menus
+
+    fun showContext(at: Offset, entries: List<MenuEntry>) {
+        contextMenu = ContextMenu(at, entries)
+    }
+
+    fun closeContext() {
+        contextMenu = null
+    }
+
+    fun closeMenus() {
+        contextMenu = null
+        startOpen = false
+        startSub = null
+    }
+
+    fun toggleStart() {
+        contextMenu = null
+        if (startOpen) closeMenus() else {
+            startOpen = true
+            startSub = null
+        }
+    }
+
+    fun desktopMenu(): List<MenuEntry> = listOf(
+        MenuItem("Line Up Icons") { lineUp() },
+        MenuItem("Refresh") { refreshApps() },
+        MenuSeparator,
+        MenuItem("Properties", bold = true) { openWindow(WinKind.Display) },
+    )
+
+    fun iconMenu(id: String): List<MenuEntry> {
+        val open = MenuItem("Open", bold = true) { openShortcut(id) }
+        return when {
+            id == SYS_COMPUTER -> listOf(
+                open,
+                MenuSeparator,
+                MenuItem("Properties") { start(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS), "My Computer") },
+            )
+            id.startsWith("sys:") -> listOf(open)
+            else -> {
+                val app = apps.firstOrNull { it.id == id }
+                listOf(
+                    open,
+                    MenuSeparator,
+                    MenuItem("Delete") { removeShortcut(id) },
+                    MenuItem("Uninstall...") { app?.let { uninstall(it) } },
+                    MenuSeparator,
+                    MenuItem("Properties") { app?.let { appInfo(it) } },
+                )
+            }
+        }
+    }
+
+    fun programMenu(app: AppEntry): List<MenuEntry> = listOf(
+        MenuItem("Open", bold = true) { launch(app) },
+        MenuSeparator,
+        MenuItem("Create Shortcut") {
+            addShortcut(app.id)
+            closeMenus()
+        },
+        MenuItem("Uninstall...") { uninstall(app) },
+        MenuSeparator,
+        MenuItem("Properties") { appInfo(app) },
+    )
+
+    // ------------------------------------------------------------------ launching things
+
+    fun openShortcut(id: String) {
+        closeMenus()
+        when (id) {
+            SYS_COMPUTER -> openWindow(WinKind.MyComputer)
+            SYS_DOCS -> openDownloads()
+            SYS_BIN -> message(
+                "Recycle Bin",
+                "The Recycle Bin is empty.\n\nDrag a shortcut onto it to remove the shortcut from the desktop.",
+                MsgIcon.Info,
+            )
+            else -> apps.firstOrNull { it.id == id }?.let { launch(it) }
+        }
+    }
+
+    fun launch(app: AppEntry) {
+        closeMenus()
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(app.component)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        start(intent, app.label)
+    }
+
+    fun openDownloads() {
+        closeMenus()
+        start(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS), "My Documents")
+    }
+
+    fun openAndroidSettings() {
+        closeMenus()
+        start(Intent(Settings.ACTION_SETTINGS), "Control Panel")
+    }
+
+    fun openHomeSettings() {
+        closeMenus()
+        start(Intent(Settings.ACTION_HOME_SETTINGS), "Taskbar Properties")
+    }
+
+    private fun uninstall(app: AppEntry) {
+        closeMenus()
+        start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}")), app.label)
+    }
+
+    private fun appInfo(app: AppEntry) {
+        closeMenus()
+        start(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}")),
+            app.label,
+        )
+    }
+
+    private fun start(intent: Intent, name: String): Boolean = try {
+        ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (e: Exception) {
+        message(name, "Cannot start $name.\n\nThere is no program associated with this action.", MsgIcon.Error)
+        false
+    }
+
+    /** The Run box. Returns true if the command did something. */
+    fun runCommand(raw: String): Boolean {
+        val cmd = raw.trim()
+        if (cmd.isEmpty()) return false
+        when (cmd.lowercase()) {
+            "cmd", "command", "command.com", "dos" -> {
+                dosMode()
+                return true
+            }
+            "explorer", "explorer.exe", ".", "c:", "c:\\" -> {
+                openWindow(WinKind.MyComputer)
+                return true
+            }
+            "control", "control.exe" -> {
+                openAndroidSettings()
+                return true
+            }
+            "winver" -> {
+                about()
+                return true
+            }
+        }
+        val app = apps.firstOrNull { it.label.equals(cmd, ignoreCase = true) }
+            ?: apps.firstOrNull { it.label.startsWith(cmd, ignoreCase = true) }
+        if (app != null) {
+            launch(app)
+            return true
+        }
+        if (!cmd.contains(' ') && (cmd.contains("://") || cmd.contains('.'))) {
+            val url = if (cmd.contains("://")) cmd else "https://$cmd"
+            return start(Intent(Intent.ACTION_VIEW, Uri.parse(url)), cmd)
+        }
+        message(
+            cmd,
+            "Cannot find the file '$cmd' (or one of its components). Make sure the path and filename are correct and that all required libraries are available.",
+            MsgIcon.Error,
+        )
+        return false
+    }
+
+    fun about() {
+        val mi = ActivityManager.MemoryInfo()
+        (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+        val freeKb = String.format("%,d", mi.availMem / 1024)
+        message(
+            "About Windows",
+            "Win95 Launcher\nVersion 0.1 (Build 950)\n\nThis product is licensed to: you\n\nPhysical memory available to Windows: $freeKb KB",
+            MsgIcon.Info,
+        )
+    }
+
+    // ------------------------------------------------------------------ windows
+
+    fun openWindow(kind: WinKind) {
+        closeMenus()
+        val idx = windows.indexOfFirst { it.kind == kind }
+        if (idx >= 0) {
+            val w = windows.removeAt(idx)
+            windows.add(w.copy(minimized = false))
+        } else {
+            windows.add(Win(nextWinId++, kind))
+        }
+    }
+
+    fun message(caption: String, text: String, icon: MsgIcon = MsgIcon.Info) {
+        windows.add(Win(nextWinId++, WinKind.Message(caption, text, icon)))
+    }
+
+    fun closeWindow(id: Int) {
+        windows.removeAll { it.id == id }
+    }
+
+    fun minimizeWindow(id: Int) {
+        val idx = windows.indexOfFirst { it.id == id }
+        if (idx >= 0) windows[idx] = windows[idx].copy(minimized = true)
+    }
+
+    fun bringToFront(id: Int) {
+        if (focusedId == id) return
+        val idx = windows.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val w = windows.removeAt(idx)
+        windows.add(w.copy(minimized = false))
+    }
+
+    /** Taskbar button behaviour: restore, minimise the active one, or just raise. */
+    fun toggleWindow(id: Int) {
+        closeMenus()
+        val idx = windows.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val w = windows[idx]
+        when {
+            w.minimized -> bringToFront(id)
+            focusedId == id -> minimizeWindow(id)
+            else -> bringToFront(id)
+        }
+    }
+
+    // ------------------------------------------------------------------ power
+
+    fun shutDown() {
+        closeMenus()
+        windows.clear()
+        screen = ScreenMode.SafeToTurnOff
+    }
+
+    fun restart() {
+        closeMenus()
+        windows.clear()
+        screen = ScreenMode.Booting
+        viewModelScope.launch {
+            delay(2600)
+            if (screen == ScreenMode.Booting) screen = ScreenMode.Desktop
+        }
+    }
+
+    fun dosMode() {
+        closeMenus()
+        windows.clear()
+        screen = ScreenMode.Dos
+    }
+
+    fun wake() {
+        screen = ScreenMode.Desktop
+    }
+
+    // ------------------------------------------------------------------ navigation
+
+    fun onBack() {
+        when {
+            contextMenu != null -> contextMenu = null
+            startOpen -> closeMenus()
+            screen == ScreenMode.Booting -> Unit
+            screen != ScreenMode.Desktop -> wake()
+            else -> focusedId?.let { closeWindow(it) }
+        }
+    }
+
+    fun onHomePressed() {
+        closeMenus()
+        selectedId = null
+    }
+}

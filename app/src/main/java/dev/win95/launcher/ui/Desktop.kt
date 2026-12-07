@@ -1,0 +1,294 @@
+package dev.win95.launcher.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.fillMaxWidth
+import dev.win95.launcher.LauncherViewModel
+import dev.win95.launcher.SYS_BIN
+import dev.win95.launcher.Visual
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/** Grid geometry, shared with the PC editor via the bridge so its preview matches. */
+const val CELL_W_DP = 84
+const val CELL_H_DP = 100
+const val TASKBAR_DP = 50
+
+private val CELL_W = CELL_W_DP.dp
+private val CELL_H = CELL_H_DP.dp
+private val ICON_SIZE = 48.dp
+private val SELECTED_TINT = Color(0x990000A8)
+
+@Composable
+fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val topPad = statusTop + 6.dp
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragDelta by remember { mutableStateOf(Offset.Zero) }
+
+    BoxWithConstraints(
+        modifier
+            .background(vm.wallpaper)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        vm.selectedId = null
+                        vm.closeMenus()
+                    },
+                    onLongPress = { at ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        vm.selectedId = null
+                        vm.showContext(at, vm.desktopMenu())
+                    },
+                )
+            }
+    ) {
+        val cols = floor(maxWidth / CELL_W).toInt().coerceAtLeast(1)
+        val rows = floor((maxHeight - topPad) / CELL_H).toInt().coerceAtLeast(1)
+        val cellWpx = with(density) { CELL_W.toPx() }
+        val cellHpx = with(density) { CELL_H.toPx() }
+        val topPx = with(density) { topPad.toPx() }
+        // spread leftover width evenly so the grid is centred
+        val padX = ((with(density) { maxWidth.toPx() } - cols * cellWpx) / 2f).coerceAtLeast(0f)
+
+        LaunchedEffect(cols, rows, vm.desktop.size) { vm.fitToGrid(cols, rows) }
+        LaunchedEffect(cols, rows, maxWidth, maxHeight, navBottom) {
+            vm.reportLayout(
+                widthDp = maxWidth.value,
+                heightDp = maxHeight.value,
+                topDp = topPad.value,
+                navDp = navBottom.value,
+                padXDp = with(density) { padX.toDp().value },
+                cols = cols,
+                rows = rows,
+            )
+        }
+
+        for (slot in vm.desktop.toList()) {
+            if (slot.col < 0 || slot.col >= cols || slot.row < 0 || slot.row >= rows) continue
+            val label = vm.labelOf(slot.id) ?: continue
+            val visual = vm.visualOf(slot.id) ?: continue
+            key(slot.id) {
+                val dragging = dragId == slot.id
+                val baseX = padX + slot.col * cellWpx
+                val baseY = topPx + slot.row * cellHpx
+                val x = baseX + if (dragging) dragDelta.x else 0f
+                val y = baseY + if (dragging) dragDelta.y else 0f
+
+                DesktopIcon(
+                    label = label,
+                    visual = visual,
+                    selected = vm.selectedId == slot.id,
+                    modifier = Modifier
+                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                        .zIndex(if (dragging) 10f else 0f)
+                        .iconGestures(
+                            onDown = {
+                                vm.closeMenus()
+                                vm.selectedId = slot.id
+                            },
+                            onTap = { vm.openShortcut(slot.id) },
+                            onLongPress = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                dragId = slot.id
+                                dragDelta = Offset.Zero
+                            },
+                            onDrag = { dragDelta += it },
+                            onDragEnd = { total ->
+                                val moved = total.getDistance() > with(density) { 12.dp.toPx() }
+                                if (moved) {
+                                    val cx = baseX + dragDelta.x + cellWpx / 2f - padX
+                                    val cy = baseY + dragDelta.y + cellHpx / 2f - topPx
+                                    val col = floor(cx / cellWpx).toInt().coerceIn(0, cols - 1)
+                                    val row = floor(cy / cellHpx).toInt().coerceIn(0, rows - 1)
+                                    vm.dropIcon(slot.id, col, row)
+                                } else {
+                                    // long-press without dragging -> context menu
+                                    vm.showContext(
+                                        Offset(baseX + cellWpx * 0.55f, baseY + cellHpx * 0.55f),
+                                        vm.iconMenu(slot.id),
+                                    )
+                                }
+                                dragId = null
+                                dragDelta = Offset.Zero
+                            },
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopIcon(
+    label: String,
+    visual: Visual,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val theme = LocalW95Theme.current
+    Column(
+        modifier
+            .width(CELL_W)
+            .height(CELL_H)
+            .padding(top = 6.dp, start = 2.dp, end = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        VisualIcon(visual, ICON_SIZE, tint = if (selected) SELECTED_TINT else null)
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier
+                .background(if (selected) theme.highlight else Color.Transparent)
+                .padding(horizontal = 3.dp, vertical = 1.dp)
+        ) {
+            W95Text(
+                label,
+                color = theme.label,
+                size = 12.sp,
+                maxLines = 2,
+                align = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+fun VisualIcon(visual: Visual, iconSize: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
+    when (visual) {
+        is Visual.Art -> PixelIcon(visual.art, iconSize, modifier, tint)
+        is Visual.Img -> PixelImage(visual.image, iconSize, modifier, tint)
+    }
+}
+
+/**
+ * Tap = open. Press-and-hold = pick up the icon; drag to move it, or release in place for its menu.
+ * (A single pointerInput handles all of it so taps, long-presses and drags never fight each other.)
+ */
+@Composable
+private fun Modifier.iconGestures(
+    onDown: () -> Unit,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: (total: Offset) -> Unit,
+): Modifier {
+    val cDown = rememberUpdatedState(onDown)
+    val cTap = rememberUpdatedState(onTap)
+    val cLong = rememberUpdatedState(onLongPress)
+    val cDrag = rememberUpdatedState(onDrag)
+    val cEnd = rememberUpdatedState(onDragEnd)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume() // keep the desktop background from also seeing this touch
+            cDown.value()
+
+            var outcome = 0 // 0 = long press, 1 = tap, 2 = cancelled
+            withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val c = event.changes.firstOrNull { it.id == down.id }
+                    if (c == null) {
+                        outcome = 2
+                        break
+                    }
+                    if (c.changedToUpIgnoreConsumed()) {
+                        c.consume()
+                        outcome = 1
+                        break
+                    }
+                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                        outcome = 2
+                        break
+                    }
+                }
+            }
+
+            when (outcome) {
+                1 -> cTap.value()
+                0 -> {
+                    cLong.value()
+                    var total = Offset.Zero
+                    drag(down.id) { change ->
+                        val d = change.positionChange()
+                        total += d
+                        change.consume()
+                        cDrag.value(d)
+                    }
+                    cEnd.value(total)
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+/** Overlay that shows a context menu at a point and dismisses on any outside tap. */
+@Composable
+fun ContextMenuLayer(vm: LauncherViewModel, modifier: Modifier = Modifier) {
+    val menu = vm.contextMenu ?: return
+    Box(
+        modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { vm.closeContext() }, onLongPress = { vm.closeContext() })
+            }
+    ) {
+        Box(
+            Modifier.layout { measurable, c ->
+                val p = measurable.measure(c.copy(minWidth = 0, minHeight = 0))
+                val x = menu.at.x.roundToInt().coerceIn(0, (c.maxWidth - p.width).coerceAtLeast(0))
+                val y = menu.at.y.roundToInt().coerceIn(0, (c.maxHeight - p.height).coerceAtLeast(0))
+                layout(c.maxWidth, c.maxHeight) { p.place(x, y) }
+            }
+        ) {
+            W95MenuList(menu.entries, onDismiss = { vm.closeContext() })
+        }
+    }
+}

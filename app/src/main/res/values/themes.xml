@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Win95" parent="android:Theme.Material.NoActionBar">
+        <!-- Teal from the first frame, so there's no white flash while Compose spins up -->
+        <item name="android:windowBackground">@color/w95_teal</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

@@ -1,0 +1,437 @@
+package dev.win95.launcher.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.win95.launcher.MenuEntry
+import dev.win95.launcher.MenuItem
+import dev.win95.launcher.MenuSeparator
+
+/** The Windows 95 system colours. */
+object W95 {
+    val Face = Color(0xFFC0C0C0)
+    val Light = Color(0xFFDFDFDF)
+    val Shadow = Color(0xFF808080)
+    val White = Color(0xFFFFFFFF)
+    val Black = Color(0xFF000000)
+    val Navy = Color(0xFF000080)
+    val NavyBright = Color(0xFF1084D0)
+
+    /**
+     * Swap this for a real bitmap-style font to get closer to the original, e.g. drop a TTF in
+     * res/font/ and use FontFamily(Font(R.font.w95fa)).
+     */
+    val Font: FontFamily = FontFamily.SansSerif
+}
+
+/** The colours the PC editor can change. Provided once at the root. */
+data class W95Theme(
+    val titleStart: Color = W95.Navy,
+    val titleEnd: Color = W95.NavyBright,
+    val label: Color = W95.White,
+    val highlight: Color = W95.Navy,
+)
+
+val LocalW95Theme = compositionLocalOf { W95Theme() }
+
+// ---------------------------------------------------------------------------------------------
+// Bevels
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The classic 3D border. [raised] = buttons and windows, otherwise sunken = text fields and wells.
+ * Each line is 1dp, so on a phone the 2-pixel Win95 border comes out as a chunky 2dp.
+ */
+fun DrawScope.drawBevel(raised: Boolean, thin: Boolean = false) {
+    val t = 1.dp.toPx()
+    val w = size.width
+    val h = size.height
+    if (thin) {
+        val tl = if (raised) W95.White else W95.Shadow
+        val br = if (raised) W95.Shadow else W95.White
+        drawRect(tl, Offset.Zero, Size(w - t, t))
+        drawRect(tl, Offset.Zero, Size(t, h - t))
+        drawRect(br, Offset(0f, h - t), Size(w, t))
+        drawRect(br, Offset(w - t, 0f), Size(t, h))
+        return
+    }
+    val outerTl = if (raised) W95.White else W95.Shadow
+    val outerBr = if (raised) W95.Black else W95.White
+    val innerTl = if (raised) W95.Light else W95.Black
+    val innerBr = if (raised) W95.Shadow else W95.Light
+    // outer ring
+    drawRect(outerTl, Offset.Zero, Size(w - t, t))
+    drawRect(outerTl, Offset.Zero, Size(t, h - t))
+    drawRect(outerBr, Offset(0f, h - t), Size(w, t))
+    drawRect(outerBr, Offset(w - t, 0f), Size(t, h))
+    // inner ring
+    drawRect(innerTl, Offset(t, t), Size(w - 3 * t, t))
+    drawRect(innerTl, Offset(t, t), Size(t, h - 3 * t))
+    drawRect(innerBr, Offset(t, h - 2 * t), Size(w - 2 * t, t))
+    drawRect(innerBr, Offset(w - 2 * t, t), Size(t, h - 2 * t))
+}
+
+/** Fills with [fill] (if not null), draws a bevel, and insets content so it doesn't overlap the border. */
+fun Modifier.bevel(raised: Boolean = true, thin: Boolean = false, fill: Color? = W95.Face): Modifier =
+    this
+        .drawBehind {
+            if (fill != null) drawRect(fill)
+            drawBevel(raised, thin)
+        }
+        .padding(if (thin) 1.dp else 2.dp)
+
+/** A dotted focus rectangle. */
+fun Modifier.focusDots(color: Color = W95.Black): Modifier = drawBehind {
+    val t = 1.dp.toPx()
+    val inset = 3.dp.toPx()
+    val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(t, t))
+    drawRect(
+        color = color,
+        topLeft = Offset(inset, inset),
+        size = Size(size.width - 2 * inset, size.height - 2 * inset),
+        style = androidx.compose.ui.graphics.drawscope.Stroke(width = t, pathEffect = dash),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+fun W95Text(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = W95.Black,
+    size: TextUnit = 14.sp,
+    bold: Boolean = false,
+    maxLines: Int = 1,
+    align: TextAlign = TextAlign.Start,
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = TextStyle(
+            color = color,
+            fontSize = size,
+            fontFamily = W95.Font,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            textAlign = align,
+        ),
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Buttons & inputs
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+fun W95Button(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isDefault: Boolean = false,
+    minWidth: Dp = 84.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val down = pressed && enabled
+    Box(
+        modifier
+            .defaultMinSize(minWidth = minWidth, minHeight = 34.dp)
+            .then(if (isDefault) Modifier.border(1.dp, W95.Black) else Modifier)
+            .padding(1.dp)
+            .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+            .bevel(raised = !down)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.offset(x = if (down) 1.dp else 0.dp, y = if (down) 1.dp else 0.dp),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun W95TextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onDone: (() -> Unit)? = null,
+) {
+    Box(modifier.bevel(raised = false, fill = W95.White).padding(horizontal = 4.dp, vertical = 7.dp)) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(color = W95.Black, fontSize = 15.sp, fontFamily = W95.Font),
+            cursorBrush = SolidColor(W95.Black),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+fun W95Radio(selected: Boolean, label: String, onSelect: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect() }
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(16.dp)) {
+            val r = size.minDimension / 2f
+            drawCircle(W95.White, radius = r)
+            drawCircle(W95.Shadow, radius = r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx() * 1.5f))
+            if (selected) drawCircle(W95.Black, radius = r * 0.42f)
+        }
+        Spacer(Modifier.width(8.dp))
+        W95Text(label, size = 14.sp)
+    }
+}
+
+@Composable
+fun W95Checkbox(checked: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                onChange(!checked)
+            }
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(20.dp).bevel(raised = false, fill = W95.White), contentAlignment = Alignment.Center) {
+            if (checked) {
+                Canvas(Modifier.size(10.dp)) {
+                    val s = 2.dp.toPx()
+                    drawLine(W95.Black, Offset(0f, size.height * 0.5f), Offset(size.width * 0.4f, size.height), s)
+                    drawLine(W95.Black, Offset(size.width * 0.4f, size.height), Offset(size.width, 0f), s)
+                }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        W95Text(label, size = 14.sp, maxLines = 3, modifier = Modifier.weight(1f))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Window frame
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+fun W95Window(
+    title: String,
+    icon: PixelArt,
+    active: Boolean,
+    onClose: () -> Unit,
+    onMinimize: () -> Unit,
+    onTitleDrag: (Offset) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val currentDrag by rememberUpdatedState(onTitleDrag)
+    val theme = LocalW95Theme.current
+    Column(modifier.bevel(raised = true).padding(1.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        if (active) listOf(theme.titleStart, theme.titleEnd) else listOf(W95.Shadow, Color(0xFFB5B5B5))
+                    )
+                )
+                .pointerInput(Unit) {
+                    detectDragGestures { change, drag ->
+                        change.consume()
+                        currentDrag(drag)
+                    }
+                }
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PixelIcon(icon, 20.dp)
+            Spacer(Modifier.width(6.dp))
+            W95Text(title, color = W95.White, bold = true, modifier = Modifier.weight(1f))
+            TitleButton(onMinimize) {
+                Box(Modifier.offset(y = 4.dp).size(width = 10.dp, height = 3.dp).background(W95.Black))
+            }
+            Spacer(Modifier.width(2.dp))
+            TitleButton(onClose) {
+                Canvas(Modifier.size(10.dp)) {
+                    val s = 2.dp.toPx()
+                    drawLine(W95.Black, Offset(0f, 0f), Offset(size.width, size.height), s)
+                    drawLine(W95.Black, Offset(size.width, 0f), Offset(0f, size.height), s)
+                }
+            }
+        }
+        Column(Modifier.padding(8.dp), content = content)
+    }
+}
+
+@Composable
+private fun TitleButton(onClick: () -> Unit, glyph: @Composable () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Box(
+        Modifier
+            .size(width = 30.dp, height = 26.dp)
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .bevel(raised = !pressed),
+        contentAlignment = Alignment.Center,
+    ) { glyph() }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Menus
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+fun SubmenuArrow(color: Color) {
+    Canvas(Modifier.size(width = 7.dp, height = 11.dp)) {
+        val p = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(size.width, size.height / 2f)
+            lineTo(0f, size.height)
+            close()
+        }
+        drawPath(p, color)
+    }
+}
+
+@Composable
+fun MenuSeparatorLine() {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 3.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(W95.Shadow))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(W95.White))
+    }
+}
+
+/** One selectable row in a menu: navy highlight while pressed (or [highlighted]). */
+@Composable
+fun MenuRow(
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: PixelArt? = null,
+    iconSize: Dp = 20.dp,
+    rowHeight: Dp = 38.dp,
+    textSize: TextUnit = 15.sp,
+    bold: Boolean = false,
+    enabled: Boolean = true,
+    hasArrow: Boolean = false,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val hot = (pressed || highlighted) && enabled
+    val highlightColor = LocalW95Theme.current.highlight
+    val fg = when {
+        !enabled -> W95.Shadow
+        hot -> W95.White
+        else -> W95.Black
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(rowHeight)
+            .background(if (hot) highlightColor else W95.Face)
+            .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            PixelIcon(icon, iconSize)
+            Spacer(Modifier.width(10.dp))
+        }
+        W95Text(label, color = fg, size = textSize, bold = bold, modifier = Modifier.weight(1f))
+        if (hasArrow) {
+            Spacer(Modifier.width(12.dp))
+            SubmenuArrow(fg)
+        }
+    }
+}
+
+/** A standard drop-down / context menu. [onDismiss] is called before an item's action runs. */
+@Composable
+fun W95MenuList(
+    entries: List<MenuEntry>,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    rowHeight: Dp = 40.dp,
+) {
+    Column(modifier.width(IntrinsicSize.Max).defaultMinSize(minWidth = 190.dp).bevel(raised = true)) {
+        for (e in entries) {
+            when (e) {
+                is MenuItem -> MenuRow(
+                    label = e.label,
+                    icon = e.icon,
+                    rowHeight = rowHeight,
+                    bold = e.bold,
+                    enabled = e.enabled,
+                    onClick = {
+                        onDismiss()
+                        e.onClick()
+                    },
+                )
+                MenuSeparator -> MenuSeparatorLine()
+            }
+        }
+    }
+}

@@ -1,0 +1,41 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+
+node_modules/
+
+# Build outputs
+build/
+*.aab
+*.ap_
+*.dex
+*.class
+out/
+release/
+
+# Local / IDE
+local.properties
+.idea/
+.vscode/
+*.log
+
+# Signing keys and secrets
+*.jks
+*.keystore
+keystore.properties
+*.pem
+.env
+.env.*
+google-services.json
+
+# Node / Electron
+npm-debug.log*
+dist/

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ws:;">
+  <title>Win95 Launcher Bridge</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- ============ connect ============ -->
+  <div id="connect" class="screen">
+    <div class="window" style="width: 420px">
+      <div class="titlebar"><span class="title">Connect to Phone</span></div>
+      <div class="body">
+        <p>On the phone: <b>Start &rarr; Settings &rarr; Network&hellip;</b>, tick
+           <i>Allow my PC to connect</i>, then enter what it shows here.</p>
+        <label id="addrRow">Address
+          <input id="addr" class="field" placeholder="192.168.1.23:8095" autocomplete="off" spellcheck="false">
+        </label>
+        <label>Pairing code
+          <input id="code" class="field" placeholder="ABCD-EFGH" autocomplete="off" spellcheck="false">
+        </label>
+        <div id="connectStatus" class="status"></div>
+        <div class="buttons">
+          <button id="connectBtn" class="default">Connect</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ editor ============ -->
+  <div id="editor" class="screen hidden">
+    <div id="topbar">
+      <span id="deviceName">Phone</span>
+      <span id="live" class="live" title="connection"></span>
+      <span class="spacer"></span>
+      <button id="disconnectBtn">Disconnect</button>
+    </div>
+
+    <div id="main">
+      <section id="stage"><div id="phoneBox"><div id="phone"></div></div></section>
+
+      <aside id="panel" class="window">
+        <div class="tabs" id="tabs">
+          <button data-tab="desktop" class="tab active">Desktop</button>
+          <button data-tab="theme" class="tab">Theme</button>
+          <button data-tab="apps" class="tab">Apps</button>
+        </div>
+
+        <div id="tab-desktop" class="tabpage">
+          <div id="selected"></div>
+          <h4>On the desktop</h4>
+          <div id="deskList" class="list sunken"></div>
+        </div>
+
+        <div id="tab-theme" class="tabpage hidden">
+          <h4>Colours</h4>
+          <div id="colors"></div>
+          <h4>Presets</h4>
+          <div id="presets"></div>
+        </div>
+
+        <div id="tab-apps" class="tabpage hidden">
+          <input id="appSearch" class="field" placeholder="Search apps…" autocomplete="off">
+          <div id="appList" class="list sunken tall"></div>
+          <p class="hint">Click <b>Add</b>, or drag a row onto the phone.</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

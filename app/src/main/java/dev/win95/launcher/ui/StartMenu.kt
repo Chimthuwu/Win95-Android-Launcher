@@ -1,0 +1,260 @@
+package dev.win95.launcher.ui
+
+import android.graphics.Typeface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.win95.launcher.AppEntry
+import dev.win95.launcher.LauncherViewModel
+import dev.win95.launcher.MenuItem
+import dev.win95.launcher.MenuSeparator
+import dev.win95.launcher.MsgIcon
+import dev.win95.launcher.WinKind
+import kotlin.math.roundToInt
+
+private val MAIN_WIDTH = 230.dp
+private val MAIN_ROW = 54.dp
+private val SUB_ROW = 46.dp
+
+const val HELP_TEXT = "Tap an icon to open it.\n\n" +
+    "Press and hold an icon, then drag it to move it. Let go without dragging to get its menu.\n\n" +
+    "Drop a shortcut on the Recycle Bin to remove it from the desktop.\n\n" +
+    "Start > Programs lists every app. Press and hold one to make a shortcut.\n\n" +
+    "Press and hold the desktop for Properties."
+
+/**
+ * The Start menu and its cascading submenus. Lives inside the "screen" area (everything above the
+ * taskbar), so the area's bottom edge is the top of the taskbar.
+ */
+@Composable
+fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val topLimitPx = with(density) { statusTop.toPx() }.roundToInt()
+    val itemTops = remember { mutableStateMapOf<String, Float>() }
+    var mainWidth by remember { mutableIntStateOf(0) }
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures(onTap = { vm.closeMenus() }) }
+    ) {
+        // ---- main column
+        Row(
+            Modifier
+                .align(Alignment.BottomStart)
+                .onSizeChanged { mainWidth = it.width }
+                .bevel(raised = true)
+                .height(IntrinsicSize.Min)
+                .pointerInput(Unit) { detectTapGestures { /* swallow taps on the menu chrome */ } }
+        ) {
+            StartBanner(Modifier.width(34.dp).fillMaxHeight())
+            Column(Modifier.width(MAIN_WIDTH)) {
+                StartRow(vm, itemTops, "programs", "Programs", Art.programs, hasSub = true)
+                StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = true)
+                StartRow(vm, itemTops, "settings", "Settings", Art.controlPanel, hasSub = true)
+                StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = true)
+                StartRow(vm, itemTops, "help", "Help", Art.help, hasSub = false) {
+                    vm.message("Windows Help", HELP_TEXT, MsgIcon.Question)
+                }
+                StartRow(vm, itemTops, "run", "Run...", Art.run, hasSub = false) {
+                    vm.openWindow(WinKind.Run)
+                }
+                MenuSeparatorLine()
+                StartRow(vm, itemTops, "shutdown", "Shut Down...", Art.shutdown, hasSub = false) {
+                    vm.openWindow(WinKind.ShutDown)
+                }
+            }
+        }
+
+        // ---- submenu, placed beside the item that opened it and clamped to the screen
+        val sub = vm.startSub
+        if (sub != null) {
+            Box(
+                Modifier.layout { measurable, c ->
+                    val placeable = measurable.measure(
+                        c.copy(
+                            minWidth = 0,
+                            minHeight = 0,
+                            maxWidth = (c.maxWidth - mainWidth).coerceAtLeast(0),
+                            maxHeight = (c.maxHeight - topLimitPx).coerceAtLeast(0),
+                        )
+                    )
+                    val itemTop = (itemTops[sub] ?: 0f).roundToInt()
+                    val y = minOf(itemTop, c.maxHeight - placeable.height).coerceAtLeast(topLimitPx)
+                    layout(c.maxWidth, c.maxHeight) { placeable.place(mainWidth, y) }
+                }
+            ) {
+                SubMenu(vm, sub)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartRow(
+    vm: LauncherViewModel,
+    tops: MutableMap<String, Float>,
+    key: String,
+    label: String,
+    icon: PixelArt,
+    hasSub: Boolean,
+    onClick: () -> Unit = {},
+) {
+    MenuRow(
+        label = label,
+        icon = icon,
+        iconSize = 32.dp,
+        rowHeight = MAIN_ROW,
+        textSize = 17.sp,
+        hasArrow = hasSub,
+        highlighted = vm.startSub == key,
+        modifier = Modifier.onGloballyPositioned { tops[key] = it.positionInRoot().y },
+        onClick = {
+            if (hasSub) {
+                vm.startSub = if (vm.startSub == key) null else key
+            } else {
+                vm.startSub = null
+                onClick()
+            }
+        },
+    )
+}
+
+@Composable
+private fun StartBanner(modifier: Modifier) {
+    Canvas(modifier) {
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF808080))))
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            val paint = android.graphics.Paint().apply {
+                isAntiAlias = true
+                color = android.graphics.Color.WHITE
+                textSize = 25.sp.toPx()
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            native.save()
+            native.translate(size.width - 8.dp.toPx(), size.height - 12.dp.toPx())
+            native.rotate(-90f)
+            native.drawText("Windows", 0f, 0f, paint)
+            val w = paint.measureText("Windows")
+            paint.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            paint.color = 0xFFDFDFDF.toInt()
+            native.drawText("95", w + 6.dp.toPx(), 0f, paint)
+            native.restore()
+        }
+    }
+}
+
+@Composable
+private fun SubMenu(vm: LauncherViewModel, key: String) {
+    when (key) {
+        "programs" -> ProgramsMenu(vm)
+        "documents" -> W95MenuList(
+            listOf(MenuItem("My Documents", Art.folder) { vm.openDownloads() }),
+            onDismiss = {},
+            rowHeight = SUB_ROW,
+        )
+        "settings" -> W95MenuList(
+            listOf(
+                MenuItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() },
+                MenuItem("Display...", Art.computer) { vm.openWindow(WinKind.Display) },
+                MenuItem("Network...", Art.network) { vm.openWindow(WinKind.Network) },
+                MenuItem("Default Home App...", Art.flag) { vm.openHomeSettings() },
+                MenuSeparator,
+                MenuItem("About Windows...", Art.info) { vm.about() },
+            ),
+            onDismiss = {},
+            rowHeight = SUB_ROW,
+        )
+        "find" -> W95MenuList(
+            listOf(MenuItem("Programs...", Art.find) { vm.openWindow(WinKind.Find) }),
+            onDismiss = {},
+            rowHeight = SUB_ROW,
+        )
+    }
+}
+
+@Composable
+private fun ProgramsMenu(vm: LauncherViewModel) {
+    Column(Modifier.bevel(raised = true).width(272.dp)) {
+        MenuRow("Windows Explorer", icon = Art.computer, iconSize = 28.dp, rowHeight = SUB_ROW) {
+            vm.openWindow(WinKind.MyComputer)
+        }
+        MenuRow("MS-DOS Prompt", icon = Art.dos, iconSize = 28.dp, rowHeight = SUB_ROW) { vm.dosMode() }
+        MenuSeparatorLine()
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            items(vm.apps, key = { it.id }) { app -> ProgramRow(vm, app) }
+        }
+    }
+}
+
+@Composable
+private fun ProgramRow(vm: LauncherViewModel, app: AppEntry) {
+    var pressed by remember { mutableStateOf(false) }
+    val origin = remember { arrayOf(Offset.Zero) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(SUB_ROW)
+            .background(if (pressed) LocalW95Theme.current.highlight else W95.Face)
+            .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .pointerInput(app.id) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { vm.launch(app) },
+                    onLongPress = { at -> vm.showContext(origin[0] + at, vm.programMenu(app)) },
+                )
+            }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PixelImage(app.icon, 30.dp)
+        Spacer(Modifier.width(10.dp))
+        W95Text(
+            app.label,
+            color = if (pressed) W95.White else W95.Black,
+            size = 15.sp,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

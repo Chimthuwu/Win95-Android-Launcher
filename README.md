@@ -1,0 +1,96 @@
+# Win95 Launcher
+
+An Android home-screen launcher themed as Windows 95. Kotlin + Jetpack Compose, no Material dependency —
+every bevel, button and title bar is drawn by hand in `ui/Win95.kt`.
+
+> **Status:** the Android code has never been compiled (no SDK was available when it was written), so
+> expect to fix a few compile errors on the first build. The WebSocket server and the PC editor *were*
+> run: the server on a plain JVM, the editor in Chromium against a mock phone.
+
+Also in this repo: **`web/`**, a PC editor for the desktop layout, icons, labels and colours with a live
+preview. The phone serves it itself: turn on Start -> Settings -> Network..., then open
+`http://<phone-ip>:8095` in any browser on your PC - nothing to install. **`desktop/`** is an optional
+Electron wrapper around the same files. See `desktop/README.md`.
+
+## Build & run
+
+**Android Studio (easiest):** open this folder, let Gradle sync, press Run on a device or emulator
+(API 26+). Then press Home and choose *Win95 Launcher* → *Always*. Switch back any time in
+Settings → Apps → Default apps → Home app.
+
+**No Android Studio:** push this folder to GitHub. `.github/workflows/build.yml` builds a debug APK on
+every push; download it from the run's *Artifacts* and sideload it.
+
+**Command line:** `gradle assembleDebug` (Gradle 8.9+, JDK 17, Android SDK with platform 35).
+
+## What's in it
+
+| Windows 95 thing | What it does here |
+|---|---|
+| Desktop icons | Tap to open. Press-and-hold then drag to move (snaps to a grid). Hold without dragging for a menu (Open / Delete / Uninstall / Properties). |
+| Recycle Bin | Drop an app shortcut on it to remove the shortcut from the desktop. |
+| My Computer | Window with a disk-usage readout, a floppy that errors out, and Control Panel (= Android Settings). |
+| My Documents | Opens Downloads. |
+| Taskbar | Start button, a task button per open window (tap = restore / minimise), tray with battery and clock. |
+| Start menu | Programs (every installed app; hold one for *Create Shortcut*), Documents, Settings, Find, Help, Run, Shut Down. |
+| Run… | Type an app name, a URL, or `cmd`, `explorer`, `control`, `winver`. |
+| Find | Live-filtered app search. |
+| Display Properties | Pick the desktop colour (desktop long-press → Properties). |
+| Date/Time | Tap the clock for a calendar. |
+| Shut Down | "It's now safe to turn off your computer", restart (boot screen), or restart in MS-DOS mode. |
+| MS-DOS Prompt | Tiny fake shell: `dir`, `start <app>`, `ver`, `cls`, `exit`. |
+| Network | Start -> Settings -> Network...: opt-in switch for the PC bridge, shows the address and pairing code. |
+
+First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
+messages apps on the desktop.
+
+## Layout of the code
+
+```
+app/src/main/java/dev/win95/launcher/
+  MainActivity.kt          edge-to-edge activity, HOME intent handling
+  LauncherViewModel.kt     all state: apps, desktop grid, windows, menus, launching, shutdown
+  Config.kt                the single JSON config (theme, desktop slots, labels, custom icons)
+  bridge/Bridge.kt         pairing, protocol and snapshots for the PC editor
+  bridge/MiniWebSocketServer.java   small dependency-free HTTP + WebSocket server (hardened, JVM-tested)
+  Model.kt / Data.kt       data classes, app-icon rasterising, disk info
+  ui/Win95.kt              bevels, buttons, window frame, menu rows  <- the theme lives here
+  ui/PixelArt.kt           16x16 icons drawn as text grids + nearest-neighbour renderer
+  ui/Desktop.kt            icon grid, tap / long-press / drag gesture, context menu layer
+  ui/Taskbar.kt            Start button, task buttons, tray
+  ui/StartMenu.kt          Start menu + cascading submenus
+  ui/Windows.kt            window host and each window's contents
+  ui/Screens.kt            root composable, shutdown / boot / DOS screens
+```
+
+## Easy things to change
+
+* **Font:** `W95.Font` in `ui/Win95.kt` is the system sans. Drop a bitmap-style TTF (e.g. W95FA) in
+  `res/font/` and point it at that for a much more authentic look.
+* **Icons:** edit the text grids in `ui/PixelArt.kt` (`k` black, `w` white, `g` gray, `u` blue, …).
+* **App icon pixelation:** `ICON_PX` in `LauncherViewModel.kt` (smaller = chunkier).
+* **Wallpaper colours:** `WALLPAPERS` in `Model.kt`.
+
+## The PC bridge
+
+`web/` (index.html, app.js, style.css) is packaged into the APK as assets (`app/build.gradle.kts` adds
+`../web` as an asset dir) and served only by exact file name. The server rejects requests whose `Host` is
+not an IP address and WebSocket upgrades from other sites' pages (Origin check).
+
+Off by default. Turn it on in Start -> Settings -> Network..., then enter the address and pairing code in
+the desktop app. All state is one JSON config (`Config.kt`) stored in SharedPreferences; the PC edits that
+same document, so what the preview shows is what the phone has. Security model: pairing code (8 random
+characters), lockout after 5 wrong tries, size/connection/idle limits before and after login. **The
+connection is not encrypted** - use it on a network you trust. The server lives in the launcher process,
+so it stops if Android kills the launcher.
+
+## Known gaps / ideas
+
+* Work-profile apps aren't listed (only the main user).
+* No notification badges, widgets, folders, or multiple pages.
+* Windows can't be resized; there's no maximise.
+* Custom labels apply to desktop shortcuts only (not the Start menu list).
+* No mDNS / QR pairing yet: type the address shown on the phone.
+* Not built yet: sending files to the phone, remote launch from the PC UI beyond "Open on phone",
+  notification/media mirroring, screen mirroring.
+* Desktop positions reset to a fresh packing if the grid shrinks (e.g. rotating to landscape).
