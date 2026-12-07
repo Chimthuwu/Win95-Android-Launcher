@@ -72,7 +72,8 @@ let refetchTimer = null;
 // ---------------------------------------------------------------------------------------------
 
 function normalizeAddr(raw) {
-  let a = raw.trim().replace(/^wss?:\/\//, '').replace(/\/.*$/, '');
+  // Accept what the phone shows (http://...) as well as ws:// or a bare host:port, any case.
+  let a = raw.trim().replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
   if (!a) return '';
   if (!a.includes(':')) a += ':8095';
   return a;
@@ -103,6 +104,13 @@ function connectFromForm() {
   }
   localStorage.setItem('addr', addr);
   localStorage.setItem('code', code);
+  // A secure (https) page, like windows-95.pages.dev, is not allowed to open the phone's plain ws://
+  // connection. The phone serves this same editor over http, so continue there instead.
+  if (location.protocol === 'https:') {
+    setConnectStatus('Opening the editor on your phone… enter the pairing code there.', true);
+    location.href = 'http://' + addr + '/';
+    return;
+  }
   wantConnected = true;
   everConnected = false;
   lastError = '';
