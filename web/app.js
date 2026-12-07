@@ -906,7 +906,7 @@ async function fsDelete() {
   const e = FS.entries.find((x) => x.name === FS.sel);
   if (!e) return;
   const what = e.dir ? 'the folder "' + e.name + '" and everything in it' : '"' + e.name + '"';
-  if (!confirm('Permanently delete ' + what + ' from the phone?')) return;
+  if (!confirm('Send ' + what + " to the phone's Recycle Bin?")) return;
   try {
     await fsRequest({ type: 'fs.delete', path: fsJoin(FS.path, e.name) });
     await fsOpen(FS.path);
@@ -1098,8 +1098,49 @@ function init() {
   // keep the preview clock honest
   setInterval(() => { if (!S.dragging) renderPhone(); }, 30000);
 
+  setupFind();
+
   // reconnect automatically to the last phone
   if (location.protocol !== 'https:' && $('#addr').value && $('#code').value) connectFromForm();
+}
+
+/**
+ * Desktop app only: looks for the phone on the network, since its address changes whenever it
+ * rejoins the Wi-Fi. Runs once on start, and from the "Find my phone" button.
+ */
+function setupFind() {
+  const desk = window.win95Desktop;
+  if (!desk || !desk.findPhones) return;
+  $('#findRow').classList.remove('hidden');
+  const result = $('#findResult');
+  const use = (addr) => {
+    $('#addr').value = addr;
+    result.replaceChildren(document.createTextNode(`Using ${addr}.`));
+    $('#code').focus();
+  };
+  async function find(auto) {
+    $('#findBtn').disabled = true;
+    result.textContent = 'Looking on this network…';
+    let found = [];
+    try { found = await desk.findPhones(); } catch { /* treat as none */ }
+    $('#findBtn').disabled = false;
+    const current = normalizeAddr($('#addr').value);
+    if (!found.length) {
+      result.textContent = auto ? '' : 'No phone found. Is "Allow my PC to connect" on, and the phone on this Wi-Fi?';
+      return;
+    }
+    if (found.includes(current)) {
+      result.textContent = auto ? '' : `Your phone is at ${current}.`;
+      return;
+    }
+    if (!current && found.length === 1) { use(found[0]); return; }
+    result.replaceChildren(document.createTextNode(found.length === 1 ? 'Found a phone: ' : 'Found phones: '));
+    for (const addr of found) {
+      result.append(h('button', { type: 'button', class: 'link', text: addr, onclick: () => use(addr) }), ' ');
+    }
+  }
+  $('#findBtn').addEventListener('click', () => find(false));
+  find(true);
 }
 
 init();

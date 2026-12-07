@@ -1,10 +1,16 @@
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('path');
 const installServer = require('./install-server');
+const webUpdater = require('./web-updater');
+const { findPhones } = require('./discover');
 
 const SITE = 'https://windows-95.pages.dev';
-// The editor's web files: bundled as resources/web in the installed app, ../web in a checkout.
-const WEB_DIR = app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '..', 'web');
+// The editor's web files: in a checkout, ../web. Installed: the newest copy downloaded from the
+// site (web-updater), falling back to the one bundled as resources/web.
+function webDir() {
+  if (!app.isPackaged) return path.join(__dirname, '..', 'web');
+  return webUpdater.webDir(app.getPath('userData'), path.join(process.resourcesPath, 'web'));
+}
 
 // Its own taskbar button and icon on Windows, instead of grouping under Electron.
 if (process.platform === 'win32') app.setAppUserModelId('dev.win95.launcher.bridge');
@@ -36,10 +42,10 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
-  win.loadFile(path.join(WEB_DIR, 'index.html'));
+  win.loadFile(path.join(webDir(), 'index.html'));
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (app.isPackaged) {
     // Keep a copy of the newest phone APK next to the app's settings, for the QR install.
     installServer.start(path.join(app.getPath('userData'), 'win95-launcher.apk'));
@@ -48,6 +54,14 @@ app.whenReady().then(() => {
     installServer.start();
   }
   ipcMain.handle('install-info', () => installServer.info());
+  ipcMain.handle('find-phones', () => findPhones(installServer.lanAddress()));
+  if (app.isPackaged) {
+    // Get the newest editor before showing it, but never wait long for a slow or missing network.
+    await Promise.race([
+      webUpdater.refresh(SITE, app.getPath('userData')),
+      new Promise((r) => setTimeout(r, 4000)),
+    ]);
+  }
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

@@ -84,4 +84,4 @@ async function refresh(site) {
   }
 }
 
-module.exports = { start, info, refresh };
+module.exports = { start, info, refresh, lanAddress };

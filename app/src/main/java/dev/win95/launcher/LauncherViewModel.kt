@@ -9,6 +9,7 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.IOException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -56,8 +57,10 @@ private const val KEY_SEEDED = "seeded"
 private const val KEY_NETWORK_ADDED = "network_icon_added"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
+/** Settings file for the pairing code; excluded from backups (res/xml/backup_rules*.xml). */
+private const val SECRET_PREFS = "win95_secret"
 private const val KEY_BRIDGE_ALIAS = "bridge_alias"
-private const val SITE_URL = "https://windows-95.pages.dev"
+internal const val SITE_URL = "https://windows-95.pages.dev"
 private const val KEY_ICON_SCALE = "icon_scale"
 private const val KEY_NARROW_SUBMENUS = "narrow_submenus" // old on/off setting, read once
 private const val KEY_PROGRAMS_MENU = "programs_menu_style"
@@ -93,8 +96,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx: Context = app.applicationContext
     private val launcherApps: LauncherApps = ctx.getSystemService(LauncherApps::class.java)
     private val prefs = ctx.getSharedPreferences("win95", Context.MODE_PRIVATE)
+    /** The pairing code lives apart from the other settings: it's left out of Android backups. */
+    private val secrets = ctx.getSharedPreferences(SECRET_PREFS, Context.MODE_PRIVATE)
 
     // ------------------------------------------------------------------ state
+
+    /** My Documents and the Recycle Bin (Files.kt). */
+    val files = FilesController(this, ctx)
+    /** Windows Update (WindowsUpdate.kt). */
+    val update = WindowsUpdate(this, ctx)
     // (all properties are declared before `init` on purpose: initialisers run in order)
 
     var apps by mutableStateOf<List<AppEntry>>(emptyList())
@@ -141,6 +151,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var bridgeAlias by mutableStateOf<String?>(null)
         private set
     var bridgeError by mutableStateOf<String?>(null)
+
+    /** Turns the PC connection off on a different network or after a long idle spell. */
+    private val bridgeGuard = dev.win95.launcher.bridge.BridgeGuard(ctx) { why ->
+        toggleBridge(false)
+        bridgeError = why
+    }
         private set
 
     /** Size of desktop icons and their grid cells (1 = normal). Smaller fits more icons. */
@@ -256,6 +272,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         override fun launch(id: String) = openShortcut(id)
         override fun onClientCount(count: Int) {
             bridgeClients = count
+            bridgeGuard.clientsChanged(count)
         }
     }
 
@@ -272,8 +289,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             persist()
         }
         prefs.edit().putBoolean(KEY_NETWORK_ADDED, true).apply()
-        tokenRaw = prefs.getString(KEY_BRIDGE_TOKEN, null) ?: Bridge.newToken().also {
-            prefs.edit().putString(KEY_BRIDGE_TOKEN, it).apply()
+        // (Older versions kept it with the other settings: move it over once.)
+        prefs.getString(KEY_BRIDGE_TOKEN, null)?.let { old ->
+            if (secrets.getString(KEY_BRIDGE_TOKEN, null) == null) secrets.edit().putString(KEY_BRIDGE_TOKEN, old).commit()
+            prefs.edit().remove(KEY_BRIDGE_TOKEN).apply()
+        }
+        tokenRaw = secrets.getString(KEY_BRIDGE_TOKEN, null) ?: Bridge.newToken().also {
+            secrets.edit().putString(KEY_BRIDGE_TOKEN, it).apply()
         }
         bridgeToken = tokenRaw
         aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
@@ -295,6 +317,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         launcherApps.unregisterCallback(packageCallback)
+        bridgeGuard.stop()
         bridge?.stop()
         bridge = null
         mdns?.stop()
@@ -397,23 +420,45 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Your apps plus those of a work profile, if the phone has one. Work apps get "(Work)" after their
+     * name and the briefcase badge on their own icon, and ids of their own so both copies of an app
+     * can sit on the desktop. (Samsung's Secure Folder keeps its apps to itself: they can't be listed.)
+     */
     private fun loadApps(): List<AppEntry> {
         val fallbackIcon = ctx.packageManager.defaultActivityIcon
         val overrides = appIconOverrides(ctx)
-        return launcherApps.getActivityList(null, Process.myUserHandle())
-            .filter { it.componentName.packageName != ctx.packageName }
-            .map { info ->
-                val drawable = info.getIcon(0) ?: fallbackIcon
+        val me = Process.myUserHandle()
+        val profiles = try {
+            launcherApps.profiles
+        } catch (e: SecurityException) {
+            listOf(me)
+        }
+        val userManager = ctx.getSystemService(android.os.UserManager::class.java)
+        return profiles.flatMap { user ->
+            val own = user == me
+            val list = try {
+                launcherApps.getActivityList(null, user)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            list.filter { !own || it.componentName.packageName != ctx.packageName }.map { info ->
+                val plain = info.getIcon(0) ?: fallbackIcon
+                val drawable = if (own) plain else ctx.packageManager.getUserBadgedIcon(plain, user)
+                val label = info.label?.toString() ?: info.componentName.shortClassName
                 AppEntry(
-                    id = "app:" + info.componentName.flattenToString(),
-                    label = info.label?.toString() ?: info.componentName.shortClassName,
+                    id = "app:" + info.componentName.flattenToString() +
+                        (if (own) "" else "@" + userManager.getSerialNumberForUser(user)),
+                    label = if (own) label else "$label (Work)",
                     component = info.componentName,
                     pixelIcon = drawable.toPixelBitmap(ICON_PX),
                     originalIcon = drawable.toPixelBitmap(ORIGINAL_ICON_PX),
-                    win95Art = overrides[info.componentName.packageName],
+                    // Work apps keep their own (badged) icon, so they can be told apart.
+                    win95Art = if (own) overrides[info.componentName.packageName] else null,
+                    user = if (own) null else user,
                 )
             }
-            .sortedBy { it.label.lowercase() }
+        }.sortedBy { it.label.lowercase() }
     }
 
     private fun onAppsLoaded() {
@@ -442,7 +487,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         SYS_COMPUTER -> Art.computer
         SYS_DOCS -> Art.folder
         SYS_NETWORK -> Art.network
-        else -> Art.bin
+        else -> if (files.binItems.isEmpty()) Art.bin else Art.binFull
     }
 
     private fun baseLabel(id: String): String? = when (id) {
@@ -472,28 +517,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ desktop grid
 
-    private fun cellKey(col: Int, row: Int): Long = (col.toLong() shl 32) or (row.toLong() and 0xFFFFFFFFL)
+    // The placement rules themselves are in DesktopGrid (pure, unit-tested).
+    private fun cellKey(col: Int, row: Int): Long = DesktopGrid.cellKey(col, row)
 
-    private fun firstFree(taken: Set<Long>): Pair<Int, Int>? {
-        for (c in 0 until gridCols) for (r in 0 until gridRows) {
-            if (cellKey(c, r) !in taken) return c to r
-        }
-        return null
-    }
+    private fun firstFree(taken: Set<Long>): Pair<Int, Int>? = DesktopGrid.firstFree(gridCols, gridRows, taken)
 
-    private fun nearestFree(col: Int, row: Int, taken: Set<Long>): Pair<Int, Int> {
-        var best: Pair<Int, Int>? = null
-        var bestDist = Int.MAX_VALUE
-        for (c in 0 until gridCols) for (r in 0 until gridRows) {
-            if (cellKey(c, r) in taken) continue
-            val d = abs(c - col) * abs(c - col) + abs(r - row) * abs(r - row)
-            if (d < bestDist) {
-                bestDist = d
-                best = c to r
-            }
-        }
-        return best ?: (col to row)
-    }
+    private fun nearestFree(col: Int, row: Int, taken: Set<Long>): Pair<Int, Int> =
+        DesktopGrid.nearestFree(col, row, gridCols, gridRows, taken)
 
     private fun takenCells(except: String? = null): Set<Long> {
         val out = HashSet<Long>()
@@ -576,23 +606,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val (pc, pr) = prevKey.split("x").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return
         val layouts = loadGridLayouts()
         layouts[prevKey] = desktop.filter { it.col >= 0 }.associate { it.id to (it.col to it.row) }
-        val saved = layouts["${cols}x$rows"] ?: emptyMap()
-        val taken = HashSet<Long>()
-        val placed = HashMap<String, DesktopSlot>()
-        for (s in desktop) {
-            val p = saved[s.id] ?: continue
-            if (p.first in 0 until cols && p.second in 0 until rows && taken.add(cellKey(p.first, p.second))) {
-                placed[s.id] = DesktopSlot(s.id, p.first, p.second)
-            }
-        }
-        for (s in desktop) {
-            if (s.id in placed || s.col < 0) continue
-            val c = if (pc <= 1) 0 else (s.col * (cols - 1).toFloat() / (pc - 1)).roundToInt()
-            val r = if (s.row * 2 >= pr) rows - (pr - s.row) else s.row
-            val cell = nearestFree(c.coerceIn(0, cols - 1), r.coerceIn(0, rows - 1), taken)
-            if (taken.add(cellKey(cell.first, cell.second))) placed[s.id] = DesktopSlot(s.id, cell.first, cell.second)
-        }
-        for (i in desktop.indices) placed[desktop[i].id]?.let { desktop[i] = it }
+        val moved = DesktopGrid.carry(desktop.toList(), pc, pr, cols, rows, layouts["${cols}x$rows"] ?: emptyMap())
+        for (i in desktop.indices) desktop[i] = moved[i]
         val j = JSONObject()
         layouts.forEach { (grid, m) ->
             val g = JSONObject()
@@ -676,14 +691,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (bridge != null) return
         val b = Bridge(bridgeHost, ctx.assets) { tokenRaw }
         b.files = dev.win95.launcher.bridge.FileTransfer(
-            root = { if (hasFileAccess()) storageRoot else null },
-            onChanged = { viewModelScope.launch { explorerDir?.let { browse(it) } } },
+            root = { if (files.hasFileAccess()) files.storageRoot else null },
+            onChanged = { viewModelScope.launch { files.explorerDir?.let { files.browse(it) }; files.refreshRecycleBin() } },
         )
         if (b.start(Bridge.DEFAULT_PORT)) {
             bridge = b
             startAlias()
             bridgeEnabled = true
             bridgeError = null
+            bridgeGuard.start()
             refreshBridgeAddress()
         } else {
             bridgeEnabled = false
@@ -693,6 +709,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopBridge() {
+        bridgeGuard.stop()
         bridge?.stop()
         bridge = null
         stopAlias()
@@ -742,7 +759,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val t = Bridge.newToken()
         tokenRaw = t
         bridgeToken = t
-        prefs.edit().putString(KEY_BRIDGE_TOKEN, t).apply()
+        secrets.edit().putString(KEY_BRIDGE_TOKEN, t).apply()
         bridge?.kickAll()
     }
 
@@ -818,19 +835,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         closeMenus()
         when (id) {
             SYS_COMPUTER -> openWindow(WinKind.MyComputer)
-            SYS_DOCS -> openExplorer()
+            SYS_DOCS -> files.openExplorer()
             SYS_NETWORK -> openWindow(WinKind.Network)
-            SYS_BIN -> message(
-                "Recycle Bin",
-                "The Recycle Bin is empty.\n\nDrag a shortcut onto it to remove the shortcut from the desktop.",
-                MsgIcon.Info,
-            )
+            SYS_BIN -> files.openRecycleBin()
             else -> apps.firstOrNull { it.id == id }?.let { launch(it) }
         }
     }
 
     fun launch(app: AppEntry) {
         closeMenus()
+        app.user?.let { user ->
+            // Work apps open through the system, which asks to turn work apps on if they're paused.
+            try {
+                launcherApps.startMainActivity(app.component, user, null, null)
+            } catch (e: Exception) {
+                message(app.label, "Cannot open ${app.label}.\n\nThe work profile may be turned off.", MsgIcon.Error)
+            }
+            return
+        }
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(app.component)
@@ -892,125 +914,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ------------------------------------------------------------------ Explorer (My Documents)
-
-    /** The phone's shared storage, shown as C:\ */
-    val storageRoot: File get() = Environment.getExternalStorageDirectory()
-
-    var fileAccess by mutableStateOf(false)
-        private set
-    var explorerDir by mutableStateOf<File?>(null)
-        private set
-    var explorerEntries by mutableStateOf<List<File>>(emptyList())
-        private set
-
-    /** Re-checked whenever we come back to the front, e.g. after granting access in Settings. */
-    /** Safe from any thread (the PC file transfer asks from its own). */
-    fun hasFileAccess(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        Environment.isExternalStorageManager()
-    } else {
-        ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
-    }
-
-    fun refreshFileAccess() {
-        fileAccess = hasFileAccess()
-        if (fileAccess && windows.any { it.kind == WinKind.Explorer }) browse(explorerDir ?: storageRoot)
-    }
-
-    fun openExplorer() {
-        closeMenus()
-        refreshFileAccess()
-        openWindow(WinKind.Explorer)
-        if (fileAccess) browse(explorerDir ?: storageRoot)
-    }
-
-    fun requestFileAccess() {
-        val pkg = Uri.parse("package:" + ctx.packageName)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            start(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkg), "Explorer")
-        } else {
-            start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg), "Explorer")
-        }
-    }
-
-    fun browse(dir: File) {
-        explorerDir = dir
-        viewModelScope.launch {
-            explorerEntries = withContext(Dispatchers.IO) {
-                (dir.listFiles()?.toList() ?: emptyList())
-                    .filter { !it.name.startsWith(".") }
-                    .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
-            }
-        }
-    }
-
-    fun explorerUp() {
-        val dir = explorerDir ?: return
-        if (dir.absolutePath != storageRoot.absolutePath) dir.parentFile?.let { browse(it) }
-    }
-
-    /** "C:\Download\Music" style path for the address bar. */
-    fun dosPath(dir: File?): String {
-        val rel = dir?.absolutePath?.removePrefix(storageRoot.absolutePath)?.trim('/') ?: ""
-        return "C:\\" + rel.replace('/', '\\')
-    }
-
-    private fun fileUri(f: File): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
-
-    private fun mimeOf(f: File): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
-
-    fun openFile(f: File) {
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(fileUri(f), mimeOf(f))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        start(Intent.createChooser(intent, "Open With"), f.name)
-    }
-
-    fun shareFile(f: File) {
-        val intent = Intent(Intent.ACTION_SEND)
-            .setType(mimeOf(f))
-            .putExtra(Intent.EXTRA_STREAM, fileUri(f))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        start(Intent.createChooser(intent, "Send To"), f.name)
-    }
-
-    /** Returns null when done, or what went wrong. */
-    fun renameFile(f: File, newName: String): String? {
-        val name = newName.trim()
-        if (name.isEmpty()) return "You must type a file name."
-        if (name.any { it in "/\\:*?\"<>|" }) return "A file name cannot contain any of these characters:\n/ \\ : * ? \" < > |"
-        if (name == f.name) return null
-        val target = File(f.parentFile, name)
-        if (target.exists()) return "Cannot rename ${f.name}: a file with the name you specified already exists."
-        if (!f.renameTo(target)) return "Cannot rename ${f.name}: access is denied."
-        explorerDir?.let { browse(it) }
-        return null
-    }
-
-    /** Deletes for good (folders with everything in them). Returns null when done, or what went wrong. */
-    fun deleteFile(f: File): String? {
-        val ok = if (f.isDirectory) f.deleteRecursively() else f.delete()
-        explorerDir?.let { browse(it) }
-        return if (ok) null else "Cannot delete ${f.name}: access is denied, or it is in use."
-    }
-
-    fun fileMenu(f: File): List<MenuEntry> = listOf(
-        MenuItem("Open", bold = true) { closeMenus(); if (f.isDirectory) browse(f) else openFile(f) },
-        MenuItem("Send To...") { closeMenus(); shareFile(f) },
-        MenuSeparator,
-        MenuItem("Delete") { closeMenus(); openWindow(WinKind.Delete(f.absolutePath)) },
-        MenuItem("Rename") { closeMenus(); openWindow(WinKind.Rename(f.absolutePath)) },
-        MenuSeparator,
-        MenuItem("Properties") {
-            val kind = if (f.isDirectory) "File Folder" else (f.extension.uppercase().ifEmpty { "No" } + " File")
-            val size = if (f.isDirectory) "" else "Size:  ${f.length().asBytes()}\n"
-            val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(f.lastModified()))
-            message(f.name, "Type:  $kind\nLocation:  ${dosPath(f.parentFile)}\n${size}Modified:  $date", MsgIcon.Info)
-        },
-    )
-
     fun openAndroidSettings() {
         closeMenus()
         start(Intent(Settings.ACTION_SETTINGS), "Control Panel")
@@ -1045,107 +948,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ------------------------------------------------------------------ updates
-
-    /** Build number of the newest APK on the website, once we've seen one newer than ours. */
-    var latestVersionCode by mutableStateOf(0)
-        private set
-    /** null: idle; 0..100: downloading; 101: handing it to Android's installer. */
-    var updateProgress by mutableStateOf<Int?>(null)
-        private set
-    private var lastUpdateCheck = 0L
-    /** A version the user said "Later" to: not offered again, only newer ones. */
-    private var declinedVersionCode = 0
-    /** The user went to allow "Install unknown apps"; carry on when they come back. */
-    private var installAfterPermission = false
-
-    /**
-     * Each time the launcher comes to the front, at most every 5 minutes: is there a newer APK on the
-     * website? If the launcher installed the current copy itself, the update goes in silently;
-     * otherwise the Windows Update box asks. [manual]: from Start > Settings > Windows Update...
-     */
-    fun checkForUpdate(manual: Boolean = false) {
-        if (installAfterPermission && Updater.allowed(ctx)) {
-            installAfterPermission = false
-            installUpdate()
-            return
-        }
-        if (!manual && BuildConfig.VERSION_NAME.endsWith("-dev")) return
-        val now = System.currentTimeMillis()
-        if (!manual && now - lastUpdateCheck < 5 * 60 * 1000L) return
-        lastUpdateCheck = now
-        if (manual) closeMenus()
-        viewModelScope.launch {
-            val latest = withContext(Dispatchers.IO) {
-                try {
-                    val conn = java.net.URL("$SITE_URL/version.json").openConnection() as java.net.HttpURLConnection
-                    conn.connectTimeout = 5000
-                    conn.readTimeout = 5000
-                    conn.useCaches = false
-                    conn.setRequestProperty("Cache-Control", "no-cache")
-                    conn.inputStream.bufferedReader().use { JSONObject(it.readText()).optInt("versionCode", 0) }
-                } catch (e: Exception) {
-                    -1
-                }
-            }
-            when {
-                latest > BuildConfig.VERSION_CODE && (manual || latest > declinedVersionCode) -> {
-                    latestVersionCode = latest
-                    if (!manual && updateProgress == null && Updater.canInstallSilently(ctx)) {
-                        installUpdate(silent = true)
-                    } else if (windows.none { it.kind == WinKind.Update }) {
-                        openWindow(WinKind.Update)
-                    }
-                }
-                !manual -> Unit
-                latest < 0 -> message("Windows Update", "Could not reach the update server.\n\nCheck your connection and try again.", MsgIcon.Warning)
-                else -> message("Windows Update", "You have the latest version of Win95 Launcher (${BuildConfig.VERSION_NAME}).", MsgIcon.Info)
-            }
-        }
-    }
-
-    fun declineUpdate() {
-        declinedVersionCode = latestVersionCode
-        windows.removeAll { it.kind == WinKind.Update }
-    }
-
-    /** Downloads the new APK and installs it over this one. The desktop and settings are kept. */
-    fun installUpdate(silent: Boolean = false) {
-        if (updateProgress != null) return
-        if (!Updater.allowed(ctx)) {
-            // Android needs "Install unknown apps" for the launcher once; checkForUpdate resumes after.
-            installAfterPermission = true
-            start(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)),
-                "Windows Update",
-            )
-            return
-        }
-        Updater.onError = { why ->
-            viewModelScope.launch {
-                updateProgress = null
-                message("Windows Update", "The update could not be installed.\n\n$why", MsgIcon.Error)
-            }
-        }
-        updateProgress = 0
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val apk = Updater.download(ctx, "$SITE_URL/win95-launcher.apk") { pct ->
-                        viewModelScope.launch { if (updateProgress in 0..100) updateProgress = pct }
-                    }
-                    updateProgress = 101
-                    Updater.install(ctx, apk)
-                }
-                if (!silent) windows.removeAll { it.kind == WinKind.Update }
-            } catch (e: Exception) {
-                message("Windows Update", "The update could not be downloaded.\n\n${e.message ?: e.javaClass.simpleName}", MsgIcon.Error)
-            } finally {
-                updateProgress = null
-            }
-        }
-    }
-
     fun makeDefaultHome() {
         closeMenus()
         windows.removeAll { it.kind == WinKind.SetHome }
@@ -1154,18 +956,28 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun uninstall(app: AppEntry) {
         closeMenus()
-        start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}")), app.label)
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}"))
+        app.user?.let { intent.putExtra(Intent.EXTRA_USER, it) }
+        start(intent, app.label)
     }
 
     private fun appInfo(app: AppEntry) {
         closeMenus()
+        app.user?.let { user ->
+            try {
+                launcherApps.startAppDetailsActivity(app.component, user, null, null)
+            } catch (e: Exception) {
+                message(app.label, "Cannot show the details of ${app.label}.", MsgIcon.Error)
+            }
+            return
+        }
         start(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}")),
             app.label,
         )
     }
 
-    private fun start(intent: Intent, name: String): Boolean = try {
+    internal fun start(intent: Intent, name: String): Boolean = try {
         ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     } catch (e: Exception) {

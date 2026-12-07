@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: back up everything except the PC pairing code and downloaded updates. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="win95_secret.xml" />
+</full-backup-content>

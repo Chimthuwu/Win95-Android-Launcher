@@ -24,6 +24,8 @@
       "output": "dist"
     },
     "files": [
+      "discover.js",
+      "web-updater.js",
       "main.js",
       "preload.js",
       "install-server.js",

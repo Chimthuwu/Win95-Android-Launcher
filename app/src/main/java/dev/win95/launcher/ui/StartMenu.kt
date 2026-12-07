@@ -99,7 +99,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
             Column(Modifier.width(if (compact) MAIN_COMPACT else MAIN_WIDTH)) {
                 StartRow(vm, itemTops, "programs", "Programs", Art.programs, hasSub = true)
                 StartRow(vm, itemTops, "settings", "Settings", Art.controlPanel, hasSub = true)
-                StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false) { vm.openExplorer() }
+                StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false) { vm.files.openExplorer() }
                 StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = false) { vm.openWindow(WinKind.Find) }
                 StartRow(vm, itemTops, "help", "Help", Art.help, hasSub = false) {
                     vm.message("Windows Help", HELP_TEXT, MsgIcon.Question)
@@ -210,7 +210,7 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
                 MenuItem("Lock Screen...", Art.logonKey) { vm.openWindow(WinKind.LockScreen) },
                 MenuItem("Network...", Art.network) { vm.openWindow(WinKind.Network) },
                 MenuItem("Default Home App...", Art.flag) { vm.makeDefaultHome() },
-                MenuItem("Windows Update...", Art.computer) { vm.checkForUpdate(manual = true) },
+                MenuItem("Windows Update...", Art.computer) { vm.update.checkForUpdate(manual = true) },
                 MenuSeparator,
                 MenuItem("About Windows...", Art.info) { vm.about() },
             ),

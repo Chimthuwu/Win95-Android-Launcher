@@ -274,3 +274,11 @@ a.button:active { box-shadow: inset 1px 1px #000, inset -1px -1px #fff, inset 2p
 .dlText p { margin: 4px 0; }
 .buttons.left { justify-content: flex-start; margin: 8px 0 4px; }
 .tbIcon { width: 16px; height: 16px; image-rendering: pixelated; margin-right: 5px; }
+
+/* Desktop app: "Find my phone" under the address box */
+.find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 8px; }
+.find .hint { flex: 1; min-width: 0; }
+button.link {
+  background: none; border: 0; box-shadow: none; padding: 0; min-width: 0;
+  color: #0000ee; text-decoration: underline; cursor: pointer; font: inherit;
+}

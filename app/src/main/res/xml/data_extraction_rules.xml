@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: cloud backups and phone-to-phone transfers leave out the PC pairing code. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="win95_secret.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="win95_secret.xml" />
+    </device-transfer>
+</data-extraction-rules>

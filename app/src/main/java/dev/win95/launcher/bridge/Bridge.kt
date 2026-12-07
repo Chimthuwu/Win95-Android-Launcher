@@ -71,8 +71,10 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
     }
 
     private val lock = Any()
-    private var failedHellos = 0
-    private var lockedUntil = 0L
+
+    /** Wrong pairing codes, per device: one device typing wrong codes doesn't lock the others out. */
+    private class Attempts(var failed: Int = 0, var lockedUntil: Long = 0L)
+    private val attempts = HashMap<String, Attempts>()
 
     /** PC <-> phone file transfer; set before start(). */
     var files: FileTransfer? = null
@@ -209,24 +211,28 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
 
     private fun handleHello(c: MiniWebSocketServer.Connection, msg: JSONObject) {
         val now = System.currentTimeMillis()
+        val who = remoteHost(c.remoteAddress())
         synchronized(lock) {
-            if (now < lockedUntil) {
+            if (now < (attempts[who]?.lockedUntil ?: 0L)) {
                 refuse(c, "Too many wrong codes. Wait a minute.")
                 return
             }
         }
         if (!tokenMatches(msg.optString("token"))) {
             synchronized(lock) {
-                failedHellos++
-                if (failedHellos >= 5) {
-                    failedHellos = 0
-                    lockedUntil = now + 60_000
+                // Bounded, so a flood of made-up addresses can't grow it without limit.
+                if (attempts.size > 256) attempts.entries.removeAll { it.value.lockedUntil < now }
+                val a = attempts.getOrPut(who) { Attempts() }
+                a.failed++
+                if (a.failed >= 5) {
+                    a.failed = 0
+                    a.lockedUntil = now + 60_000
                 }
             }
             refuse(c, "Wrong pairing code.")
             return
         }
-        synchronized(lock) { failedHellos = 0 }
+        synchronized(lock) { attempts.remove(who) }
 
         c.setAuthenticated()
         authed.add(c)
@@ -264,6 +270,12 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
 
     companion object {
         const val DEFAULT_PORT = 8095
+
+        /** "192.168.0.5" from a socket address like "/192.168.0.5:51234" (IPv6 kept in brackets). */
+        fun remoteHost(address: String): String {
+            val a = address.trimStart('/').substringAfter('/')
+            return if (a.startsWith("[")) a.substringBefore(']') + "]" else a.substringBeforeLast(':')
+        }
         /** The only files served over HTTP (exact names; nothing else in assets is reachable). */
         private val STATIC_FILES = mapOf(
             "index.html" to "text/html; charset=utf-8",

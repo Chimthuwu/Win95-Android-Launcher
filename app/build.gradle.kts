@@ -48,9 +48,11 @@ android {
         debug {
             if (hasStableKey) signingConfig = signingConfigs.getByName("stable")
         }
+        // What phones get: not debuggable (faster, and other tools can't read the launcher's data).
+        // Without the permanent key it falls back to the debug key so local builds still install.
         release {
             isMinifyEnabled = false
-            if (hasStableKey) signingConfig = signingConfigs.getByName("stable")
+            signingConfig = if (hasStableKey) signingConfigs.getByName("stable") else signingConfigs.getByName("debug")
         }
     }
 
@@ -85,4 +87,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
+
+    testImplementation("junit:junit:4.13.2")
+    // Android's org.json is a stub in unit tests; use the real thing.
+    testImplementation("org.json:json:20240303")
 }

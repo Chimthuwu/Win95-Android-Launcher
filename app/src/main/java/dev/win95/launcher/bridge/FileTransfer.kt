@@ -83,7 +83,7 @@ class FileTransfer(
     }
 
     /** [rel] resolved under [base]; refuses anything that would step outside it. */
-    private fun resolve(base: File, rel: String): File {
+    internal fun resolve(base: File, rel: String): File {
         val root = base.canonicalFile
         val clean = rel.replace('\\', '/').trim('/')
         val f = if (clean.isEmpty()) root else File(root, clean).canonicalFile
@@ -176,8 +176,10 @@ class FileTransfer(
     private fun delete(base: File, rel: String): JSONObject {
         val f = resolve(base, rel)
         if (f == base.canonicalFile) throw IOException("You can't delete the whole drive.")
-        val ok = if (f.isDirectory) f.deleteRecursively() else f.delete()
-        if (!ok) throw IOException("Could not delete ${f.name}.")
+        val bin = dev.win95.launcher.RecycleBin(base)
+        if (bin.contains(f)) throw IOException("That is in the phone's Recycle Bin; empty it on the phone.")
+        // Into the phone's Recycle Bin, so a delete from the PC can be undone on the phone.
+        bin.recycle(f)
         onChanged()
         return JSONObject().put("type", "fs.ok")
     }

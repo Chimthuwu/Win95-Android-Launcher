@@ -5,7 +5,7 @@
 //
 // Needs the GitHub CLI (gh) signed in; deploying also needs wrangler signed in to Cloudflare.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,12 @@ const { databaseId, headSha, number } = runs[0];
 console.log(`Using build ${databaseId}, version 0.1.${number} (commit ${headSha.slice(0, 7)})`);
 
 const tmp = mkdtempSync(join(tmpdir(), 'win95-apk-'));
-run('gh', ['run', 'download', String(databaseId), '-n', 'win95-launcher-debug', '-D', tmp]);
+// Release builds from 0.1.51 on; older runs only have the debug artifact.
+try {
+  run('gh', ['run', 'download', String(databaseId), '-n', 'win95-launcher', '-D', tmp]);
+} catch {
+  run('gh', ['run', 'download', String(databaseId), '-n', 'win95-launcher-debug', '-D', tmp]);
+}
 const apk = readdirSync(tmp).find((f) => f.endsWith('.apk'));
 if (!apk) throw new Error('The build artifact holds no APK.');
 
@@ -42,11 +47,8 @@ console.log(`Copied to desktop/apk/${APK_NAME}`);
 // 3. The web editor plus the APK, deployed to Cloudflare Pages.
 if (deploy) {
   const dist = join(ROOT, 'dist');
-  if (existsSync(dist)) rmSync(dist, { recursive: true });
-  cpSync(join(ROOT, 'web'), dist, { recursive: true });
-  cpSync(join(tmp, apk), join(dist, APK_NAME));
-  // The app compares its own build number with this to offer updates (CI's run number = versionCode).
-  writeFileSync(join(dist, 'version.json'), JSON.stringify({ versionCode: number, versionName: `0.1.${number}` }) + '\n');
+  execFileSync(process.execPath, [join(ROOT, 'tools', 'make-site.mjs'), join(tmp, apk), String(number), dist],
+    { cwd: ROOT, stdio: 'inherit' });
   execFileSync('npx', ['wrangler', 'pages', 'deploy', 'dist', '--project-name', PROJECT, '--branch', 'main',
     '--commit-hash', headSha, '--commit-dirty=true'], { cwd: ROOT, stdio: 'inherit', shell: win });
   console.log(`Live at https://${PROJECT}.pages.dev/  (APK: https://${PROJECT}.pages.dev/${APK_NAME})`);

@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -50,8 +51,20 @@ class LockService : Service() {
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) LockActivity.show(context)
+            if (intent.action == Intent.ACTION_SCREEN_OFF && !inCall(context)) LockActivity.show(context)
         }
+    }
+
+    /**
+     * During a call the screen goes off at your ear (proximity sensor) without the phone locking;
+     * the Welcome screen must not pop up over the call when you take it away. Covers phone calls,
+     * ringing, and app calls (WhatsApp, Meet...), with no phone permission needed.
+     */
+    private fun inCall(ctx: Context): Boolean {
+        val mode = ctx.getSystemService(AudioManager::class.java)?.mode ?: return false
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION ||
+            mode == AudioManager.MODE_RINGTONE ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING)
     }
 
     override fun onCreate() {

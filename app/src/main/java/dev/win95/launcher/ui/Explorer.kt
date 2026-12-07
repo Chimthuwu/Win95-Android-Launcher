@@ -31,7 +31,7 @@ import java.io.File
 /** The Windows 95 Explorer, browsing the phone's shared storage as drive C:. */
 @Composable
 fun ExplorerContent(vm: LauncherViewModel) {
-    if (!vm.fileAccess) {
+    if (!vm.files.fileAccess) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
             PixelIcon(Art.folder, 40.dp)
             Spacer(Modifier.width(14.dp))
@@ -44,32 +44,32 @@ fun ExplorerContent(vm: LauncherViewModel) {
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            W95Button(onClick = { vm.requestFileAccess() }, isDefault = true) { W95Text("Allow") }
+            W95Button(onClick = { vm.files.requestFileAccess() }, isDefault = true) { W95Text("Allow") }
         }
         return
     }
 
-    val dir = vm.explorerDir
-    val atRoot = dir == null || dir.absolutePath == vm.storageRoot.absolutePath
+    val dir = vm.files.explorerDir
+    val atRoot = dir == null || dir.absolutePath == vm.files.storageRoot.absolutePath
 
     // Address bar with an Up button
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        W95Button(onClick = { vm.explorerUp() }, enabled = !atRoot, minWidth = 44.dp) {
+        W95Button(onClick = { vm.files.explorerUp() }, enabled = !atRoot, minWidth = 44.dp) {
             PixelIcon(Art.folder, 20.dp)
         }
         Spacer(Modifier.width(6.dp))
         Box(Modifier.weight(1f).bevel(raised = false, fill = W95.White).padding(horizontal = 6.dp, vertical = 7.dp)) {
-            W95Text(vm.dosPath(dir), size = 13.sp, maxLines = 1)
+            W95Text(vm.files.dosPath(dir), size = 13.sp, maxLines = 1)
         }
     }
     Spacer(Modifier.height(6.dp))
 
     LazyColumn(Modifier.fillMaxWidth().height(380.dp).bevel(raised = false, fill = W95.White)) {
-        items(vm.explorerEntries, key = { it.absolutePath }) { f -> FileRow(vm, f) }
+        items(vm.files.explorerEntries, key = { it.absolutePath }) { f -> FileRow(vm, f) }
     }
     Spacer(Modifier.height(6.dp))
     Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true).padding(horizontal = 4.dp, vertical = 2.dp)) {
-        W95Text("${vm.explorerEntries.size} object(s)", size = 13.sp)
+        W95Text("${vm.files.explorerEntries.size} object(s)", size = 13.sp)
     }
 }
 
@@ -83,8 +83,8 @@ private fun FileRow(vm: LauncherViewModel, f: File) {
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
             .pointerInput(f.absolutePath) {
                 detectTapGestures(
-                    onTap = { if (f.isDirectory) vm.browse(f) else vm.openFile(f) },
-                    onLongPress = { at -> vm.showContext(origin[0] + at, vm.fileMenu(f)) },
+                    onTap = { if (f.isDirectory) vm.files.browse(f) else vm.files.openFile(f) },
+                    onLongPress = { at -> vm.showContext(origin[0] + at, vm.files.fileMenu(f)) },
                 )
             }
             .padding(horizontal = 6.dp),
@@ -107,7 +107,7 @@ fun RenameContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
     var name by remember { mutableStateOf(f.name) }
     var error by remember { mutableStateOf<String?>(null) }
     val go = {
-        error = vm.renameFile(f, name)
+        error = vm.files.renameFile(f, name)
         if (error == null) close()
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -132,14 +132,18 @@ fun RenameContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
 @Composable
 fun DeleteContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
+    // Things already in the bin (or that can't be moved there) are deleted for good, after asking.
+    var permanent by remember { mutableStateOf(vm.files.recycleBin.contains(f)) }
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
-        PixelIcon(Art.warning, 40.dp)
+        PixelIcon(if (permanent) Art.warning else Art.bin, 40.dp)
         Spacer(Modifier.width(14.dp))
         W95Text(
-            error ?: if (f.isDirectory) {
-                "Are you sure you want to permanently delete the folder '${f.name}' and all of its contents?"
-            } else {
-                "Are you sure you want to permanently delete '${f.name}'?"
+            error ?: when {
+                permanent && f.isDirectory ->
+                    "Are you sure you want to permanently delete the folder '${f.name}' and all of its contents?"
+                permanent -> "Are you sure you want to permanently delete '${f.name}'?"
+                f.isDirectory -> "Are you sure you want to send the folder '${f.name}' and all of its contents to the Recycle Bin?"
+                else -> "Are you sure you want to send '${f.name}' to the Recycle Bin?"
             },
             maxLines = 8,
             modifier = Modifier.weight(1f),
@@ -149,7 +153,24 @@ fun DeleteContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         if (error == null) {
             W95Button(onClick = {
-                error = vm.deleteFile(f)
+                if (permanent) {
+                    error = vm.files.deleteFile(f)
+                    if (error == null) close()
+                } else {
+                    val why = vm.files.recycleFile(f)
+                    if (why == null) {
+                        close()
+                    } else {
+                        // e.g. it's on an SD card: the bin can only take files from the phone's storage.
+                        permanent = true
+                        error = "$why\n\nDelete it permanently instead?"
+                    }
+                }
+            }) { W95Text("Yes") }
+            W95Button(onClick = close, isDefault = true) { W95Text("No") }
+        } else if (permanent && error?.endsWith("instead?") == true) {
+            W95Button(onClick = {
+                error = vm.files.deleteFile(f)
                 if (error == null) close()
             }) { W95Text("Yes") }
             W95Button(onClick = close, isDefault = true) { W95Text("No") }
@@ -159,7 +180,7 @@ fun DeleteContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
     }
 }
 
-private fun sizeText(bytes: Long): String = when {
+internal fun sizeText(bytes: Long): String = when {
     bytes < 1024 -> "$bytes bytes"
     bytes < 1024 * 1024 -> "${bytes / 1024}KB"
     bytes < 1024L * 1024 * 1024 -> String.format("%.1fMB", bytes / 1_048_576.0)

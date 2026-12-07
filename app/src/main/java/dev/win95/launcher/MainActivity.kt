@@ -44,8 +44,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.checkDefaultHome()
-        vm.checkForUpdate()
-        vm.refreshFileAccess()
+        vm.update.checkForUpdate()
+        vm.files.refreshFileAccess()
         vm.refreshLockScreen()
     }
 

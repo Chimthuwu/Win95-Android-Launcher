@@ -19,6 +19,7 @@ MAP = {
     "computer": CAT / "Computers" / "My Computer.ico",
     "shutdown": CAT / "Computers" / "Turn Off Computer (full).ico",
     "bin": CAT / "Recycle Bins" / "Empty Recycle Bin.ico",
+    "bin_full": CAT / "Recycle Bins" / "Recycle Bin with paper.ico",
     "folder": CAT / "Folders" / "Folder.ico",
     "doc": CAT / "Folders" / "Documents Folder.ico",
     "control_panel": CAT / "Folders" / "Controls Folder.ico",

@@ -42,6 +42,8 @@ data class AppEntry(
     val originalIcon: ImageBitmap,
     /** A Windows 95 stand-in, for apps that have one. */
     val win95Art: PixelArt?,
+    /** The profile the app belongs to: null for your own apps, set for work-profile apps. */
+    val user: android.os.UserHandle? = null,
 ) {
     val pkg: String get() = component.packageName
 }
@@ -73,6 +75,7 @@ sealed class WinKind(val title: String) {
     data class Message(val caption: String, val text: String, val icon: MsgIcon) : WinKind(caption)
     data class Rename(val path: String) : WinKind("Rename")
     data class Delete(val path: String) : WinKind("Confirm File Delete")
+    data object RecycleBin : WinKind("Recycle Bin")
 }
 
 data class Win(val id: Int, val kind: WinKind, val minimized: Boolean = false)

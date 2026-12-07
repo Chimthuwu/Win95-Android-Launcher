@@ -1,0 +1,56 @@
+package dev.win95.launcher
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DesktopGridTest {
+
+    private fun taken(vararg cells: Pair<Int, Int>) = cells.map { DesktopGrid.cellKey(it.first, it.second) }.toSet()
+
+    @Test fun firstFreeFillsColumnsTopToBottom() {
+        assertEquals(0 to 0, DesktopGrid.firstFree(4, 6, emptySet()))
+        assertEquals(0 to 2, DesktopGrid.firstFree(4, 6, taken(0 to 0, 0 to 1)))
+    }
+
+    @Test fun firstFreeIsNullWhenFull() {
+        val all = (0 until 2).flatMap { c -> (0 until 2).map { r -> c to r } }.toTypedArray()
+        assertNull(DesktopGrid.firstFree(2, 2, taken(*all)))
+    }
+
+    @Test fun nearestFreePrefersTheCellItself() {
+        assertEquals(2 to 3, DesktopGrid.nearestFree(2, 3, 4, 6, emptySet()))
+        val n = DesktopGrid.nearestFree(2, 3, 4, 6, taken(2 to 3))
+        assertEquals(1, Math.abs(n.first - 2) + Math.abs(n.second - 3))
+    }
+
+    @Test fun carryKeepsTheBottomRowAtTheBottom() {
+        val slots = listOf(DesktopSlot("phone", 0, 5), DesktopSlot("computer", 0, 0))
+        val out = DesktopGrid.carry(slots, 4, 6, 5, 8, emptyMap())
+        assertEquals(DesktopSlot("phone", 0, 7), out[0])
+        assertEquals(DesktopSlot("computer", 0, 0), out[1])
+    }
+
+    @Test fun carryMapsColumnsProportionally() {
+        val out = DesktopGrid.carry(listOf(DesktopSlot("a", 3, 0)), 4, 6, 3, 6, emptyMap())
+        assertEquals(DesktopSlot("a", 2, 0), out[0])
+    }
+
+    @Test fun carryRestoresTheArrangementSavedForThatSize() {
+        val out = DesktopGrid.carry(listOf(DesktopSlot("a", 0, 0)), 4, 6, 5, 8, mapOf("a" to (4 to 4)))
+        assertEquals(DesktopSlot("a", 4, 4), out[0])
+    }
+
+    @Test fun carryNeverStacksIcons() {
+        val slots = (0 until 4).map { DesktopSlot("i$it", it, 0) }
+        val out = DesktopGrid.carry(slots, 4, 6, 2, 6, emptyMap())
+        assertEquals(out.size, out.map { it.col to it.row }.toSet().size)
+        assertTrue(out.all { it.col in 0..1 })
+    }
+
+    @Test fun carryLeavesHiddenIconsHidden() {
+        val out = DesktopGrid.carry(listOf(DesktopSlot("h", -1, -1)), 4, 6, 5, 8, emptyMap())
+        assertEquals(DesktopSlot("h", -1, -1), out[0])
+    }
+}
