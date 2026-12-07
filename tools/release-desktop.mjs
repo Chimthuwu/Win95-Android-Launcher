@@ -4,20 +4,16 @@
 //   node tools/release-desktop.mjs             build, publish, redeploy the website
 //   node tools/release-desktop.mjs --no-build  publish the installer already in desktop/dist
 //
-// The installer goes to a GitHub release in the public downloads-only repo below (the source repo is
-// private, so its releases can't be downloaded by others). The release tag is the desktop app's
-// version from desktop/package.json: bump it there before publishing a new one. An existing release
-// with the same tag gets its file replaced. The site links to ".../releases/latest/download/<file>",
-// which always means the newest release.
+// The installer goes to a GitHub release of this repo, tagged desktop-vX.Y.Z from the version in
+// desktop/package.json: bump it there before publishing a new one. An existing release with the same
+// tag gets its file replaced. The site links straight to that release's file.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = 'Chimthuwu/Win95-Launcher-Releases';
-// A copy also goes into the (private) source repo's releases, tagged desktop-vX.Y.Z.
-const SOURCE_REPO = 'Chimthuwu/Win95-Android-Launcher';
+const REPO = 'Chimthuwu/Win95-Android-Launcher';
 const FILE = 'Win95-Launcher-Bridge-Setup.exe';
 const win = process.platform === 'win32';
 
@@ -35,7 +31,7 @@ if (!process.argv.includes('--no-build')) {
 const exe = join(ROOT, 'desktop', 'dist', FILE);
 const size = statSync(exe).size;
 const version = JSON.parse(readFileSync(join(ROOT, 'desktop', 'package.json'), 'utf8')).version;
-const tag = `v${version}`;
+const tag = `desktop-v${version}`;
 
 // 2. Publish to GitHub Releases
 const NOTES = "The PC app for Win95 Launcher: edit your phone's desktop and theme, open apps on the phone, and send files " +
@@ -49,10 +45,9 @@ function publish(repo, tag) {
   else gh('release', 'create', tag, exe, '--repo', repo, '--title', `Win95 Launcher Bridge ${version}`, '--notes', NOTES);
 }
 publish(REPO, tag);
-publish(SOURCE_REPO, `desktop-${tag}`);
 
 // 3. Tell the website, and redeploy it
-const url = `https://github.com/${REPO}/releases/latest/download/${FILE}`;
+const url = `https://github.com/${REPO}/releases/download/${tag}/${FILE}`;
 writeFileSync(join(ROOT, 'web', 'download.json'),
   JSON.stringify({ url, size, version, updated: new Date().toISOString().slice(0, 10) }, null, 2) + '\n');
 console.log(`Installer: ${url}`);

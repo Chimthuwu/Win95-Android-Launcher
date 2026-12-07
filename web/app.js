@@ -991,6 +991,15 @@ async function setupTaskbar() {
     const w = dlWin.querySelector('.window');
     w.style.left = w.style.top = '0px';
     dlWin.classList.remove('hidden');
+    // Sit just left of the "Install on your phone" window, tops lined up; centred if there's no room.
+    const inst = $('#install');
+    if (inst.classList.contains('hidden')) return;
+    const r = w.getBoundingClientRect();
+    const i = inst.getBoundingClientRect();
+    const left = i.left - 8 - r.width;
+    if (left < 8) return;
+    w.style.left = (left - r.left) + 'px';
+    w.style.top = (Math.max(8, i.top) - r.top) + 'px';
   };
   const closeDl = () => dlWin.classList.add('hidden');
   dlWin.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeDl));
