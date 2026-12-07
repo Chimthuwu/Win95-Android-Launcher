@@ -102,7 +102,9 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
             }
         }
 
-        // ---- submenu, placed beside the item that opened it and clamped to the screen
+        // ---- submenu, placed beside the item that opened it and clamped to the screen. On a narrow
+        // screen it keeps its full width and slides left over the main menu, as Windows 95 did at the
+        // screen edge, rather than squeezing its labels.
         val sub = vm.startSub
         if (sub != null) {
             Box(
@@ -111,13 +113,13 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
                         c.copy(
                             minWidth = 0,
                             minHeight = 0,
-                            maxWidth = (c.maxWidth - mainWidth).coerceAtLeast(0),
                             maxHeight = (c.maxHeight - topLimitPx).coerceAtLeast(0),
                         )
                     )
                     val itemTop = (itemTops[sub] ?: 0f).roundToInt()
                     val y = minOf(itemTop, c.maxHeight - placeable.height).coerceAtLeast(topLimitPx)
-                    layout(c.maxWidth, c.maxHeight) { placeable.place(mainWidth, y) }
+                    val x = minOf(mainWidth, c.maxWidth - placeable.width).coerceAtLeast(0)
+                    layout(c.maxWidth, c.maxHeight) { placeable.place(x, y) }
                 }
             ) {
                 SubMenu(vm, sub)
