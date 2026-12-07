@@ -33,7 +33,6 @@ import dev.win95.launcher.bridge.BridgeItem
 import dev.win95.launcher.bridge.MdnsResponder
 import dev.win95.launcher.bridge.MiniWebSocketServer
 import dev.win95.launcher.ui.Art
-import dev.win95.launcher.ui.CELL_H_DP
 import dev.win95.launcher.ui.CELL_W_DP
 import dev.win95.launcher.ui.PixelArt
 import dev.win95.launcher.ui.TASKBAR_DP
@@ -397,7 +396,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Tell connected PCs how the desktop is laid out, so their preview matches. */
-    fun reportLayout(widthDp: Float, heightDp: Float, topDp: Float, navDp: Float, padXDp: Float, cols: Int, rows: Int) {
+    fun reportLayout(widthDp: Float, heightDp: Float, topDp: Float, navDp: Float, padXDp: Float, cellHDp: Float, cols: Int, rows: Int) {
         val j = JSONObject()
             .put("type", "layout")
             .put("desktopW", widthDp.toDouble())
@@ -406,7 +405,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             .put("nav", navDp.toDouble())
             .put("padX", padXDp.toDouble())
             .put("cellW", CELL_W_DP)
-            .put("cellH", CELL_H_DP)
+            .put("cellH", cellHDp.toDouble())
             .put("taskbar", TASKBAR_DP)
             .put("cols", cols)
             .put("rows", rows)

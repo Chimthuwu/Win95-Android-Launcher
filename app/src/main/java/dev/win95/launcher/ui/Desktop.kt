@@ -91,7 +91,9 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         val cols = floor(maxWidth / CELL_W).toInt().coerceAtLeast(1)
         val rows = floor((maxHeight - topPad) / CELL_H).toInt().coerceAtLeast(1)
         val cellWpx = with(density) { CELL_W.toPx() }
-        val cellHpx = with(density) { CELL_H.toPx() }
+        // Stretch the rows to use the full height, so the bottom row sits right above the taskbar
+        // instead of leaving a gap of up to one row there.
+        val cellHpx = maxOf(with(density) { CELL_H.toPx() }, with(density) { (maxHeight - topPad).toPx() } / rows)
         val topPx = with(density) { topPad.toPx() }
         // spread leftover width evenly so the grid is centred
         val padX = ((with(density) { maxWidth.toPx() } - cols * cellWpx) / 2f).coerceAtLeast(0f)
@@ -104,6 +106,7 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                 topDp = topPad.value,
                 navDp = navBottom.value,
                 padXDp = with(density) { padX.toDp().value },
+                cellHDp = with(density) { cellHpx.toDp().value },
                 cols = cols,
                 rows = rows,
             )
