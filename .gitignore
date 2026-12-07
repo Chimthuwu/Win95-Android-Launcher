@@ -40,6 +40,9 @@ google-services.json
 npm-debug.log*
 dist/
 
-# Local-only: original Windows 95 icon collection (Microsoft-owned art) and Wrangler cache
-Icons/
+# Wrangler cache
+# Icons: keep only the .ico art, not the bundled binaries
+Icons/**/*.[dD][lL][lL]
+Icons/**/*.[eE][xX][eE]
+Icons/**/*.lnk
 .wrangler/
