@@ -61,6 +61,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.DateTime -> Art.controlPanel
     WinKind.Network -> Art.network
     WinKind.SetHome -> Art.flag
+    WinKind.Update -> Art.computer
     is WinKind.Message -> icon.art()
 }
 
@@ -111,6 +112,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.DateTime -> DateTimeContent(close)
                             WinKind.Network -> NetworkContent(vm, close)
                             WinKind.SetHome -> SetHomeContent(vm, close)
+                            WinKind.Update -> UpdateContent(vm, close)
                             is WinKind.Message -> MessageContent(k, close)
                         }
                     }
@@ -157,6 +159,29 @@ private fun SetHomeContent(vm: LauncherViewModel, close: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         W95Button(onClick = { vm.makeDefaultHome() }, isDefault = true) { W95Text("Make default") }
         W95Button(onClick = close) { W95Text("Not now") }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Windows Update
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun UpdateContent(vm: LauncherViewModel, close: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
+        PixelIcon(Art.computer, 40.dp)
+        Spacer(Modifier.width(14.dp))
+        W95Text(
+            "A newer version of Win95 Launcher is available (0.1.${vm.latestVersionCode})." +
+                "\n\nDownload it now? Then tap the download and choose Update. Your desktop stays as it is.",
+            maxLines = 14,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        W95Button(onClick = { vm.installUpdate() }, isDefault = true) { W95Text("Update") }
+        W95Button(onClick = close) { W95Text("Later") }
     }
 }
 

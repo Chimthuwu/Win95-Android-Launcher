@@ -22,7 +22,21 @@ jobs:
         with:
           gradle-version: 8.9
 
+      # The permanent signing key, if the repository has it (tools/signing-key.mjs sets it up).
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/win95.jks"
+            echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/win95.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key secret: this APK can't update an installed copy."
+          fi
+
       - name: Build debug APK
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: gradle assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4

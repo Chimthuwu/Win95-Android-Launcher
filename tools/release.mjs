@@ -5,7 +5,7 @@
 //
 // Needs the GitHub CLI (gh) signed in; deploying also needs wrangler signed in to Cloudflare.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,10 +21,10 @@ const run = (cmd, args, opts = {}) =>
 
 // 1. Latest successful APK build on main.
 const runs = JSON.parse(run('gh', ['run', 'list', '--workflow', 'build.yml', '--branch', 'main',
-  '--status', 'success', '--limit', '1', '--json', 'databaseId,headSha']));
+  '--status', 'success', '--limit', '1', '--json', 'databaseId,headSha,number']));
 if (!runs.length) throw new Error('No successful "Build APK" run on main yet.');
-const { databaseId, headSha } = runs[0];
-console.log(`Using build ${databaseId} (commit ${headSha.slice(0, 7)})`);
+const { databaseId, headSha, number } = runs[0];
+console.log(`Using build ${databaseId}, version 0.1.${number} (commit ${headSha.slice(0, 7)})`);
 
 const tmp = mkdtempSync(join(tmpdir(), 'win95-apk-'));
 run('gh', ['run', 'download', String(databaseId), '-n', 'win95-launcher-debug', '-D', tmp]);
@@ -42,6 +42,8 @@ if (deploy) {
   if (existsSync(dist)) rmSync(dist, { recursive: true });
   cpSync(join(ROOT, 'web'), dist, { recursive: true });
   cpSync(join(tmp, apk), join(dist, APK_NAME));
+  // The app compares its own build number with this to offer updates (CI's run number = versionCode).
+  writeFileSync(join(dist, 'version.json'), JSON.stringify({ versionCode: number, versionName: `0.1.${number}` }) + '\n');
   execFileSync('npx', ['wrangler', 'pages', 'deploy', 'dist', '--project-name', PROJECT, '--branch', 'main',
     '--commit-hash', headSha, '--commit-dirty=true'], { cwd: ROOT, stdio: 'inherit', shell: win });
   console.log(`Live at https://${PROJECT}.pages.dev/  (APK: https://${PROJECT}.pages.dev/${APK_NAME})`);

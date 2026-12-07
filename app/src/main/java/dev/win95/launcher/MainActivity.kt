@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.checkDefaultHome()
+        vm.checkForUpdate()
     }
 
     override fun onDestroy() {

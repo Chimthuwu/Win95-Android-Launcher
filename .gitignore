@@ -49,3 +49,6 @@ Icons/**/*.lnk
 
 # Release outputs (tools/release.mjs)
 desktop/apk/
+
+# Permanent app signing key (tools/signing-key.mjs): back it up, never commit it
+signing/

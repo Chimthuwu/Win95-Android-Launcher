@@ -48,6 +48,7 @@ private const val KEY_SEEDED = "seeded"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
 private const val KEY_BRIDGE_ALIAS = "bridge_alias"
+private const val SITE_URL = "https://windows-95.pages.dev"
 
 // Pre-config keys, only read once to migrate an older install.
 private const val LEGACY_WALLPAPER = "wallpaper"
@@ -661,6 +662,42 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------------ updates
+
+    /** Build number of the newest APK on the website, once we've seen one newer than ours. */
+    var latestVersionCode by mutableStateOf(0)
+        private set
+    private var checkedForUpdate = false
+
+    /** Once per run: is there a newer APK on the website than this one? (Local dev builds don't ask.) */
+    fun checkForUpdate() {
+        if (checkedForUpdate || BuildConfig.VERSION_NAME.endsWith("-dev")) return
+        checkedForUpdate = true
+        viewModelScope.launch {
+            val latest = withContext(Dispatchers.IO) {
+                try {
+                    val conn = java.net.URL("$SITE_URL/version.json").openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 5000
+                    conn.readTimeout = 5000
+                    conn.useCaches = false
+                    conn.inputStream.bufferedReader().use { JSONObject(it.readText()).optInt("versionCode", 0) }
+                } catch (e: Exception) {
+                    0
+                }
+            }
+            if (latest > BuildConfig.VERSION_CODE) {
+                latestVersionCode = latest
+                openWindow(WinKind.Update)
+            }
+        }
+    }
+
+    /** Downloads the new APK in the browser; tapping it then offers Android's "Update" button. */
+    fun installUpdate() {
+        windows.removeAll { it.kind == WinKind.Update }
+        start(Intent(Intent.ACTION_VIEW, Uri.parse("$SITE_URL/win95-launcher.apk")), "Windows Update")
+    }
+
     fun makeDefaultHome() {
         closeMenus()
         windows.removeAll { it.kind == WinKind.SetHome }
@@ -734,7 +771,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val freeKb = String.format("%,d", mi.availMem / 1024)
         message(
             "About Windows",
-            "Win95 Launcher\nVersion 0.1 (Build 950)\n\nThis product is licensed to: you\n\nPhysical memory available to Windows: $freeKb KB",
+            "Win95 Launcher\nVersion ${BuildConfig.VERSION_NAME} (Build 950)\n\nThis product is licensed to: you\n\nPhysical memory available to Windows: $freeKb KB",
             MsgIcon.Info,
         )
     }

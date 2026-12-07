@@ -1,3 +1,20 @@
+import java.util.Properties
+
+// The permanent signing key (see tools/signing-key.mjs). With it every build is an *update* of the
+// installed app instead of a different app, so installing a new APK keeps the desktop layout.
+// CI gets it from repository secrets; a local build reads signing/keystore.properties.
+val localSigning = Properties().apply {
+    val f = rootProject.file("signing/keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val signingStore: File? = System.getenv("SIGNING_KEYSTORE_PATH")?.let { file(it) }
+    ?: localSigning.getProperty("storeFile")?.let { rootProject.file(it) }
+val signingPassword: String? = System.getenv("SIGNING_PASSWORD") ?: localSigning.getProperty("storePassword")
+val hasStableKey = signingStore?.exists() == true && !signingPassword.isNullOrEmpty()
+
+// Each CI run gets a higher build number, which Android needs to treat an APK as an update.
+val buildNumber: Int? = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,13 +29,28 @@ android {
         applicationId = "dev.win95.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = buildNumber ?: 1
+        versionName = if (buildNumber != null) "0.1.$buildNumber" else "0.1-dev"
+    }
+
+    signingConfigs {
+        if (hasStableKey) {
+            create("stable") {
+                storeFile = signingStore
+                storePassword = signingPassword
+                keyAlias = "win95"
+                keyPassword = signingPassword
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (hasStableKey) signingConfig = signingConfigs.getByName("stable")
+        }
         release {
             isMinifyEnabled = false
+            if (hasStableKey) signingConfig = signingConfigs.getByName("stable")
         }
     }
 
@@ -33,6 +65,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // The PC editor (web/) is shared with the Electron app and served by the phone itself.
