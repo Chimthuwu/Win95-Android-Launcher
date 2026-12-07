@@ -20,8 +20,11 @@ const run = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], shell: win, ...opts });
 
 // 1. Latest successful APK build on main.
+// (Filtering with --status lags behind GitHub's run list, so pick from the newest runs ourselves.)
 const runs = JSON.parse(run('gh', ['run', 'list', '--workflow', 'build.yml', '--branch', 'main',
-  '--status', 'success', '--limit', '1', '--json', 'databaseId,headSha,number']));
+  '--limit', '20', '--json', 'databaseId,headSha,number,status,conclusion']))
+  .filter((r) => r.status === 'completed' && r.conclusion === 'success')
+  .sort((a, b) => b.number - a.number);
 if (!runs.length) throw new Error('No successful "Build APK" run on main yet.');
 const { databaseId, headSha, number } = runs[0];
 console.log(`Using build ${databaseId}, version 0.1.${number} (commit ${headSha.slice(0, 7)})`);
