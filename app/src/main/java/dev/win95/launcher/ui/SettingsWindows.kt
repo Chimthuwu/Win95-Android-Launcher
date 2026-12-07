@@ -265,7 +265,10 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
         if (vm.programsBar != ProgramsBar.Off) {
             Spacer(Modifier.height(4.dp))
             val toward = if (vm.programsBar == ProgramsBar.Right) "left" else "right"
-            W95Checkbox(vm.programsBarSwipe, "Hide it: swipe $toward on the desktop to show it", { vm.toggleProgramsBarSwipe(it) })
+            W95Checkbox(!vm.programsBarSwipe, "Always show", { vm.toggleProgramsBarAlwaysShow(it) })
+            if (vm.programsBarSwipe) {
+                W95Text("Swipe $toward on the desktop to show it.", size = 12.sp, color = W95.Shadow, maxLines = 2)
+            }
         }
         Spacer(Modifier.height(8.dp))
         W95Text("Programs menu:", size = 13.sp)

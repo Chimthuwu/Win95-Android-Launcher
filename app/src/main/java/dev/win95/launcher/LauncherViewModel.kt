@@ -65,7 +65,8 @@ private const val KEY_ICON_SCALE = "icon_scale"
 private const val KEY_NARROW_SUBMENUS = "narrow_submenus" // old on/off setting, read once
 private const val KEY_PROGRAMS_MENU = "programs_menu_style"
 private const val KEY_PROGRAMS_BAR = "programs_bar"
-private const val KEY_PROGRAMS_BAR_SWIPE = "programs_bar_swipe"
+/** Programs bar docked and always visible; off by default (then a swipe shows it). */
+private const val KEY_PROGRAMS_BAR_ALWAYS = "programs_bar_always_show"
 
 /** Width of the Programs bar (icon cell + border), in dp. The PC editor draws it too. */
 const val PROGRAMS_BAR_DP = 68f
@@ -175,17 +176,18 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString(KEY_PROGRAMS_BAR, side.name).apply()
     }
 
-    /** Hide the Programs bar until a swipe brings it out (instead of keeping it docked). */
-    var programsBarSwipe by mutableStateOf(false)
+    /** Hide the Programs bar until a swipe brings it out: the default, unless "Always show" is ticked. */
+    var programsBarSwipe by mutableStateOf(true)
         private set
 
     /** In swipe mode: whether the bar is out right now. */
     var programsBarShown by mutableStateOf(false)
 
-    fun toggleProgramsBarSwipe(on: Boolean) {
-        programsBarSwipe = on
+    /** Display Properties > "Always show": keep the bar docked beside the desktop. */
+    fun toggleProgramsBarAlwaysShow(on: Boolean) {
+        programsBarSwipe = !on
         programsBarShown = false
-        prefs.edit().putBoolean(KEY_PROGRAMS_BAR_SWIPE, on).apply()
+        prefs.edit().putBoolean(KEY_PROGRAMS_BAR_ALWAYS, on).apply()
     }
 
     /** The bar takes desktop space only when it's docked and always shown. */
@@ -300,7 +302,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridgeToken = tokenRaw
         aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
         iconScale = prefs.getFloat(KEY_ICON_SCALE, 1f)
-        programsBarSwipe = prefs.getBoolean(KEY_PROGRAMS_BAR_SWIPE, false)
+        programsBarSwipe = !prefs.getBoolean(KEY_PROGRAMS_BAR_ALWAYS, false)
         programsBar = ProgramsBar.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_BAR, null) } ?: ProgramsBar.Off
         programsMenuStyle = ProgramsMenuStyle.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_MENU, null) }
             ?: if (prefs.getBoolean(KEY_NARROW_SUBMENUS, false)) ProgramsMenuStyle.Narrow else ProgramsMenuStyle.Wide
