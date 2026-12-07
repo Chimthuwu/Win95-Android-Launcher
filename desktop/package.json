@@ -1,6 +1,6 @@
 {
   "name": "win95-launcher-bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Desktop editor and file transfer for the Win95 Launcher Android app",
   "main": "main.js",
   "private": true,
