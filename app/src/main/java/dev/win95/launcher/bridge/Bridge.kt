@@ -264,6 +264,7 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
             "app.js" to "text/javascript; charset=utf-8",
             "style.css" to "text/css; charset=utf-8",
             "vendor/qrcode.js" to "text/javascript; charset=utf-8",
+            "favicon.png" to "image/png",
         )
 
         private const val TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

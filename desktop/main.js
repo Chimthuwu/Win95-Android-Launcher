@@ -2,6 +2,9 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const installServer = require('./install-server');
 
+// Its own taskbar button and icon on Windows, instead of grouping under Electron.
+if (process.platform === 'win32') app.setAppUserModelId('dev.win95.launcher.bridge');
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1180,
@@ -9,6 +12,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 620,
     title: 'Win95 Launcher Bridge',
+    icon: path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: '#008080',
     autoHideMenuBar: true,
     webPreferences: {
