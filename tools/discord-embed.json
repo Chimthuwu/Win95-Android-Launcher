@@ -1,0 +1,39 @@
+{
+  "embeds": [
+    {
+      "title": "Win95 Launcher — Windows 95, Reimagined for Android",
+      "url": "https://windows-95.pages.dev/",
+      "color": 32896,
+      "description": "Turn your Android home screen into a ***Windows 95 desktop***: the Start menu, the taskbar, desktop icons and the original Windows 95 artwork, on the phone you already use.\n\nIt's **free**, and it works on any phone running Android 8.0 or newer.",
+      "fields": [
+        {
+          "name": "🖥️  My Computer",
+          "value": "Your __app drawer__. Every installed app in one window: tap to open it, or tick it to put it on the desktop."
+        },
+        {
+          "name": "📁  My Documents",
+          "value": "A __file explorer__ for your phone. Browse your folders and open, rename or delete files, *the Windows 95 way*."
+        },
+        {
+          "name": "🔗  Phone ↔ PC",
+          "value": "Pair your phone with your computer over Wi-Fi to:\n- __send files__ in both directions\n- arrange your desktop and change the theme\n- open apps on your phone, *right from your PC*"
+        },
+        {
+          "name": "🔄  Windows Update",
+          "value": "New versions download and install *by themselves*."
+        },
+        {
+          "name": "📲  Get it",
+          "value": "Open **[windows-95.pages.dev](https://windows-95.pages.dev/)** and scan the QR code with your phone."
+        }
+      ],
+      "image": {
+        "url": "https://windows-95.pages.dev/og.png"
+      },
+      "footer": {
+        "text": "Win95 Launcher  •  Android 8.0+",
+        "icon_url": "https://windows-95.pages.dev/favicon.png"
+      }
+    }
+  ]
+}
