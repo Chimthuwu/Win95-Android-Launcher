@@ -212,6 +212,7 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
                 MenuItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() },
                 MenuItem("Display...", Art.computer) { vm.openWindow(WinKind.Display) },
                 MenuItem("Icons...", Art.programs) { vm.openWindow(WinKind.Icons) },
+                MenuItem("Lock Screen...", Art.logonKey) { vm.openWindow(WinKind.LockScreen) },
                 MenuItem("Network...", Art.network) { vm.openWindow(WinKind.Network) },
                 MenuItem("Default Home App...", Art.flag) { vm.makeDefaultHome() },
                 MenuItem("Windows Update...", Art.computer) { vm.checkForUpdate(manual = true) },

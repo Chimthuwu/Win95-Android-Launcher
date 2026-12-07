@@ -43,6 +43,7 @@ MAP = {
     "app_spotify": RND / "MUSIC11.ICO",
     "app_gallery": RND / "FRAME.ICO",
     "app_brave": ROOT / "Icons" / "Internet-explorer-brave.png",
+    "logon_key": CAT / "Locks & Keys" / "Windows Key (32x32).ico",
     # Common phone apps (Samsung and Google)
     "app_browser": CAT / "Earths" / "Earth (16 colors).ico",
     "app_calculator": RND / "CALC2.ICO",

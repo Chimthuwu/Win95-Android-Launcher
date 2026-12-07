@@ -121,6 +121,7 @@ object Art {
     val appSpotify = ResArt(R.drawable.w95_app_spotify)
     val appGallery = ResArt(R.drawable.w95_app_gallery)
     val appBrave = ResArt(R.drawable.w95_app_brave)
+    val logonKey = ResArt(R.drawable.w95_logon_key)
     val appBrowser = ResArt(R.drawable.w95_app_browser)
     val appCalculator = ResArt(R.drawable.w95_app_calculator)
     val appCalendar = ResArt(R.drawable.w95_app_calendar)

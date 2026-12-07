@@ -67,6 +67,7 @@ sealed class WinKind(val title: String) {
     data object Update : WinKind("Windows Update")
     data object Icons : WinKind("Icons")
     data object Explorer : WinKind("Exploring")
+    data object LockScreen : WinKind("Lock Screen Properties")
     data class Message(val caption: String, val text: String, val icon: MsgIcon) : WinKind(caption)
     data class Rename(val path: String) : WinKind("Rename")
     data class Delete(val path: String) : WinKind("Confirm File Delete")

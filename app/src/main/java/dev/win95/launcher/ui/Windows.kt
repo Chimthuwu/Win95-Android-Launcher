@@ -79,6 +79,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Update -> Art.computer
     WinKind.Icons -> Art.controlPanel
     WinKind.Explorer -> Art.folder
+    WinKind.LockScreen -> Art.logonKey
     is WinKind.Message -> icon.art()
     is WinKind.Rename -> fileArt(File(path))
     is WinKind.Delete -> Art.warning
@@ -134,6 +135,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Update -> UpdateContent(vm, close)
                             WinKind.Icons -> IconsContent(vm, close)
                             WinKind.Explorer -> ExplorerContent(vm)
+                            WinKind.LockScreen -> LockScreenContent(vm, close)
                             is WinKind.Message -> MessageContent(k, close)
                             is WinKind.Rename -> RenameContent(vm, File(k.path), close)
                             is WinKind.Delete -> DeleteContent(vm, File(k.path), close)
@@ -223,6 +225,41 @@ private fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
         }
     }
     Spacer(Modifier.height(8.dp))
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        W95Button(onClick = close, isDefault = true) { W95Text("OK") }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lock Screen Properties
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun LockScreenContent(vm: LauncherViewModel, close: () -> Unit) {
+    Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
+        W95Text("Logon screen", size = 13.sp, bold = true)
+        Spacer(Modifier.height(4.dp))
+        W95Checkbox(vm.lockScreenOn, "Show \"Welcome to Windows\" when the phone wakes", { vm.toggleLockScreen(it) })
+        Spacer(Modifier.height(4.dp))
+        W95Text(
+            "Press OK on it to get to your PIN or fingerprint, which stay Android's own. " +
+                "Needs \"Display over other apps\" and shows a small notification while on.",
+            size = 12.sp, maxLines = 6,
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
+        W95Text("Lock screen wallpaper", size = 13.sp, bold = true)
+        Spacer(Modifier.height(4.dp))
+        W95Text("A Windows 95 sky with the flag, behind Android's own lock screen.", size = 12.sp, maxLines = 4)
+        Spacer(Modifier.height(6.dp))
+        W95Button(onClick = { vm.applyLockWallpaper() }) { W95Text("Use Windows 95 wallpaper") }
+        vm.lockWallpaperStatus?.let {
+            Spacer(Modifier.height(4.dp))
+            W95Text(it, size = 12.sp, maxLines = 4)
+        }
+    }
+    Spacer(Modifier.height(10.dp))
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         W95Button(onClick = close, isDefault = true) { W95Text("OK") }
     }

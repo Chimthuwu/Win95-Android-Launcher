@@ -796,6 +796,55 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         start(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS), "My Documents")
     }
 
+    // ------------------------------------------------------------------ lock screen
+
+    /** The Windows 95 logon screen in front of Android's lock screen (see lock/LockService). */
+    var lockScreenOn by mutableStateOf(false)
+        private set
+    /** Waiting for the user to allow "Display over other apps" before switching it on. */
+    private var lockAwaitingPermission = false
+    var lockWallpaperStatus by mutableStateOf<String?>(null)
+        private set
+
+    fun refreshLockScreen() {
+        if (lockAwaitingPermission && Settings.canDrawOverlays(ctx)) {
+            lockAwaitingPermission = false
+            dev.win95.launcher.lock.LockService.setOn(ctx, true)
+        }
+        // Permission withdrawn in Settings: it can't work any more, so it's off.
+        if (dev.win95.launcher.lock.LockService.isOn(ctx) && !Settings.canDrawOverlays(ctx)) {
+            dev.win95.launcher.lock.LockService.setOn(ctx, false)
+        }
+        lockScreenOn = dev.win95.launcher.lock.LockService.isOn(ctx)
+        dev.win95.launcher.lock.LockService.startIfOn(ctx)
+    }
+
+    fun toggleLockScreen(on: Boolean) {
+        if (on && !Settings.canDrawOverlays(ctx)) {
+            lockAwaitingPermission = true
+            start(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)),
+                "Lock Screen",
+            )
+            return
+        }
+        lockAwaitingPermission = false
+        dev.win95.launcher.lock.LockService.setOn(ctx, on)
+        lockScreenOn = on
+    }
+
+    fun applyLockWallpaper() {
+        lockWallpaperStatus = "Drawing the wallpaper..."
+        viewModelScope.launch {
+            lockWallpaperStatus = try {
+                withContext(Dispatchers.Default) { dev.win95.launcher.lock.LockWallpaper.apply(ctx) }
+                "Done. Lock your phone to see it."
+            } catch (e: Exception) {
+                "Android didn't accept the wallpaper: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ Explorer (My Documents)
 
     /** The phone's shared storage, shown as C:\ */

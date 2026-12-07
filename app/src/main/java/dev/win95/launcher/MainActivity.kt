@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
         vm.checkDefaultHome()
         vm.checkForUpdate()
         vm.refreshFileAccess()
+        vm.refreshLockScreen()
     }
 
     override fun onDestroy() {
