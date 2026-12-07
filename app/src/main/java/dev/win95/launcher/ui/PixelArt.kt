@@ -1,6 +1,9 @@
 package dev.win95.launcher.ui
 
+import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -13,16 +16,17 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import dev.win95.launcher.R
 import kotlin.math.roundToInt
 
 /**
- * 16x16 pixel art written as text, one char per pixel, in the classic Windows 16-colour palette.
+ * Pixel-art icons. The base class draws 16x16 art written as text, one char per pixel, in the classic Windows 16-colour palette.
  *   . transparent   k black   w white   g light gray   d dark gray
  *   n navy   u blue   c cyan   t teal   y yellow   o olive
  *   r red    m maroon e green  f dark green  p purple
  */
-class PixelArt(private val rows: List<String>) {
-    val image: ImageBitmap by lazy {
+open class PixelArt(private val rows: List<String>) {
+    open val image: ImageBitmap by lazy {
         val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
         for (y in 0 until 16) {
             for (x in 0 until 16) {
@@ -70,379 +74,40 @@ fun PixelIcon(art: PixelArt, iconSize: Dp, modifier: Modifier = Modifier, tint: 
     PixelImage(art.image, iconSize, modifier, tint)
 }
 
-private fun circleIcon(fill: Char, mark: List<String>): PixelArt {
-    val f = fill.toString()
-    val rows = buildList {
-        add("................")
-        add("....kkkkkkkk....")
-        add("...kk" + f.repeat(6) + "kk...")
-        add("..k" + f.repeat(10) + "k..")
-        mark.forEach { add(".k" + it + "k.") }
-        add("..k" + f.repeat(10) + "k..")
-        add("...kk" + f.repeat(6) + "kk...")
-        add("....kkkkkkkk....")
+/** A bundled 32x32 PNG (res/drawable-nodpi), decoded once at its native size. */
+class ResArt(@DrawableRes private val res: Int) : PixelArt(emptyList()) {
+    override val image: ImageBitmap by lazy {
+        val opts = BitmapFactory.Options().apply { inScaled = false }
+        BitmapFactory.decodeResource(IconRes.resources, res, opts).asImageBitmap()
     }
-    return PixelArt(rows)
 }
 
+/** Gives the icon loader its Resources; MainActivity sets this before any UI draws. */
+object IconRes {
+    lateinit var resources: Resources
+}
+
+/**
+ * The original Windows 95 icons, converted from Icons/ by tools/icons.py.
+ * To swap one, change its source in tools/icons.py and run it again.
+ */
 object Art {
-    val flag = PixelArt(
-        listOf(
-            "................",
-            ".k..............",
-            ".k.rrrrr.eeeee..",
-            ".k.rrrrr.eeeee..",
-            ".k.rrrrr.eeeee..",
-            ".k.rrrrr.eeeee..",
-            ".k.rrrrr.eeeee..",
-            ".k..............",
-            ".k.uuuuu.yyyyy..",
-            ".k.uuuuu.yyyyy..",
-            ".k.uuuuu.yyyyy..",
-            ".k.uuuuu.yyyyy..",
-            ".k.uuuuu.yyyyy..",
-            ".k..............",
-            ".k..............",
-            "................",
-        )
-    )
-
-    val computer = PixelArt(
-        listOf(
-            "................",
-            ".kkkkkkkkkkkkkk.",
-            ".kwwwwwwwwwwwwk.",
-            ".kwggggggggggdk.",
-            ".kwgkkkkkkkkgdk.",
-            ".kwgkttttttkgdk.",
-            ".kwgkttttttkgdk.",
-            ".kwgkttttttkgdk.",
-            ".kwgkttttttkgdk.",
-            ".kwgkkkkkkkkgdk.",
-            ".kwggggggggggdk.",
-            ".kddddddddddddk.",
-            ".kkkkkkkkkkkkkk.",
-            ".....kggggk.....",
-            "..kggggggggggk..",
-            "..kkkkkkkkkkkk..",
-        )
-    )
-
-    val shutdown = PixelArt(
-        listOf(
-            "................",
-            ".kkkkkkkkkkkkkk.",
-            ".kwwwwwwwwwwwwk.",
-            ".kwggggggggggdk.",
-            ".kwgkkkkkkkkgdk.",
-            ".kwgkkkkkkkkgdk.",
-            ".kwgkkyyyykkgdk.",
-            ".kwgkkyyyykkgdk.",
-            ".kwgkkkkkkkkgdk.",
-            ".kwgkkkkkkkkgdk.",
-            ".kwggggggggggdk.",
-            ".kddddddddddddk.",
-            ".kkkkkkkkkkkkkk.",
-            ".....kggggk.....",
-            "..kggggggggggk..",
-            "..kkkkkkkkkkkk..",
-        )
-    )
-
-    val bin = PixelArt(
-        listOf(
-            "................",
-            ".....kkkkkk.....",
-            "....kggggggk....",
-            "..kkkkkkkkkkkk..",
-            "..kwggggggggdk..",
-            "...kwgkgkgkdk...",
-            "...kwgkgkgkdk...",
-            "...kwggeeggdk...",
-            "...kwggeeggdk...",
-            "...kwggeeggdk...",
-            "...kwgkgkgkdk...",
-            "...kwgkgkgkdk...",
-            "...kwgkgkgkdk...",
-            "...kkkkkkkkkk...",
-            "................",
-            "................",
-        )
-    )
-
-    val folder = PixelArt(
-        listOf(
-            "................",
-            "................",
-            ".kkkkkk.........",
-            ".kwyyyyk........",
-            ".kkkkkkkkkkkkkk.",
-            ".kwyyyyyyyyyyok.",
-            ".kyyyyyyyyyyyok.",
-            ".kyyyyyyyyyyyok.",
-            ".kyyyyyyyyyyyok.",
-            ".kyyyyyyyyyyyok.",
-            ".kyyyyyyyyyyyok.",
-            ".kyyyyyyyyyyyok.",
-            ".kooooooooooook.",
-            ".kkkkkkkkkkkkkk.",
-            "................",
-            "................",
-        )
-    )
-
-    val doc = PixelArt(
-        listOf(
-            "................",
-            "...kkkkkkkkkk...",
-            "...kwwwwwwwwk...",
-            "...kwkkkkkkwk...",
-            "...kwwwwwwwwk...",
-            "...kwkkkkkkwk...",
-            "...kwwwwwwwwk...",
-            "...kwkkkkkkwk...",
-            "...kwwwwwwwwk...",
-            "...kwkkkkkkwk...",
-            "...kwwwwwwwwk...",
-            "...kwkkkkkkwk...",
-            "...kwwwwwwwwk...",
-            "...kkkkkkkkkk...",
-            "................",
-            "................",
-        )
-    )
-
-    val controlPanel = PixelArt(
-        listOf(
-            "................",
-            ".kkkkkkkkkkkkkk.",
-            ".knnnnnnnnnnnnk.",
-            ".kwwwwwwwwwwwwk.",
-            ".kwggggggggggdk.",
-            ".kwggggwwdgggdk.",
-            ".kwgkkkwwdkkgdk.",
-            ".kwggggwwdgggdk.",
-            ".kwggggggggggdk.",
-            ".kwgggwwdggggdk.",
-            ".kwgkkwwdkkkgdk.",
-            ".kwgggwwdggggdk.",
-            ".kddddddddddddk.",
-            ".kkkkkkkkkkkkkk.",
-            "................",
-            "................",
-        )
-    )
-
-    val find = PixelArt(
-        listOf(
-            "................",
-            "...kkkkk........",
-            "..kccccck.......",
-            ".kwwccccck......",
-            ".kwcccccck......",
-            ".kccccccck......",
-            ".kccccccck......",
-            ".kccccccck......",
-            "..kccccck.......",
-            "...kkkkk.kk.....",
-            ".........kkk....",
-            "..........kkk...",
-            "...........kkk..",
-            "............kkk.",
-            ".............kk.",
-            "................",
-        )
-    )
-
-    val run = PixelArt(
-        listOf(
-            "................",
-            ".kkkkkkkkkkkkkk.",
-            ".knnnnnnnnnnnnk.",
-            ".kwwwwwwwwwwwwk.",
-            ".kwggggggggggdk.",
-            ".kwgggggkggggdk.",
-            ".kwggggggkgggdk.",
-            ".kwkkkkkkkkggdk.",
-            ".kwggggggkgggdk.",
-            ".kwgggggkggggdk.",
-            ".kwggggggggggdk.",
-            ".kddddddddddddk.",
-            ".kkkkkkkkkkkkkk.",
-            "................",
-            "................",
-            "................",
-        )
-    )
-
-    val programs = PixelArt(
-        listOf(
-            "................",
-            ".kkkkkkkkkk.....",
-            ".knnnnnnnnk.....",
-            ".kggggggggk.....",
-            ".kggggggggk.....",
-            ".kgggkkkkkkkkkk.",
-            ".kgggknnnnnnnnk.",
-            ".kgggkwwwwwwwwk.",
-            ".kkkkkwwwwwwwwk.",
-            ".....kwwwwwwwwk.",
-            ".....kwwwwwwwwk.",
-            ".....kwwwwwwwwk.",
-            ".....kwwwwwwwwk.",
-            ".....kwwwwwwwwk.",
-            ".....kkkkkkkkkk.",
-            "................",
-        )
-    )
-
-    val dos = PixelArt(
-        listOf(
-            "................",
-            ".kkkkkkkkkkkkkk.",
-            ".kggggggggggggk.",
-            ".kkkkkkkkkkkkkk.",
-            ".kkkkkkkkkkkkkk.",
-            ".kkkkkkkkkkkkkk.",
-            ".kkkgkkkkkkkkkk.",
-            ".kkkkgkkkkkkkkk.",
-            ".kkkgkkkkkkkkkk.",
-            ".kkkkkkgggkkkkk.",
-            ".kkkkkkkkkkkkkk.",
-            ".kkkkkkkkkkkkkk.",
-            ".kkkkkkkkkkkkkk.",
-            ".kkkkkkkkkkkkkk.",
-            "................",
-            "................",
-        )
-    )
-
-    val floppy = PixelArt(
-        listOf(
-            "................",
-            ".kkkkkkkkkkkkk..",
-            ".kddgggggdddddk.",
-            ".kddgkkgkdddddk.",
-            ".kddgggggdddddk.",
-            ".kddgggggdddddk.",
-            ".kddddddddddddk.",
-            ".kdwwwwwwwwwwdk.",
-            ".kdwwwwwwwwwwdk.",
-            ".kdwkkkkkkkkwdk.",
-            ".kdwwwwwwwwwwdk.",
-            ".kdwkkkkkkkkwdk.",
-            ".kdwwwwwwwwwwdk.",
-            ".kddddddddddddk.",
-            ".kkkkkkkkkkkkkk.",
-            "................",
-        )
-    )
-
-    val drive = PixelArt(
-        listOf(
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "..kkkkkkkkkkkk..",
-            "..kwwwwwwwwwwk..",
-            "..kwggggggggdk..",
-            "..kwggggggggdk..",
-            "..kwgkkkkkkgdk..",
-            "..kwggggggeedk..",
-            "..kddddddddddk..",
-            "..kkkkkkkkkkkk..",
-            "................",
-            "................",
-            "................",
-        )
-    )
-
-    val network = PixelArt(
-        listOf(
-            "................",
-            ".kkkkkkkk.......",
-            ".kttttttk.......",
-            ".kttttttk.......",
-            ".kttttttk.......",
-            ".kkkkkkkk.......",
-            "...kggggk.......",
-            "..kkkkkkkk......",
-            ".......kkkkkkkk.",
-            ".......kttttttk.",
-            ".......kttttttk.",
-            ".......kttttttk.",
-            ".......kkkkkkkk.",
-            ".........kggggk.",
-            "........kkkkkkkk",
-            "................",
-        )
-    )
-
-    val help = circleIcon(
-        'u',
-        listOf(
-            "uuuuwwwwuuuu",
-            "uuuwwuuwwuuu",
-            "uuuuuuuwwuuu",
-            "uuuuuuwwuuuu",
-            "uuuuuwwuuuuu",
-            "uuuuuwwuuuuu",
-            "uuuuuuuuuuuu",
-            "uuuuuwwuuuuu",
-            "uuuuuwwuuuuu",
-        )
-    )
-
-    val info = circleIcon(
-        'u',
-        listOf(
-            "uuuuuwwuuuuu",
-            "uuuuuwwuuuuu",
-            "uuuuuuuuuuuu",
-            "uuuuwwwuuuuu",
-            "uuuuuwwuuuuu",
-            "uuuuuwwuuuuu",
-            "uuuuuwwuuuuu",
-            "uuuuuwwuuuuu",
-            "uuuuwwwwuuuu",
-        )
-    )
-
-    val error = circleIcon(
-        'r',
-        listOf(
-            "rwwrrrrrrwwr",
-            "rrwwrrrrwwrr",
-            "rrrwwrrwwrrr",
-            "rrrrwwwwrrrr",
-            "rrrrrwwrrrrr",
-            "rrrrwwwwrrrr",
-            "rrrwwrrwwrrr",
-            "rrwwrrrrwwrr",
-            "rwwrrrrrrwwr",
-        )
-    )
-
-    val warning = PixelArt(
-        listOf(
-            "................",
-            "................",
-            "................",
-            ".......kk.......",
-            "......kyyk......",
-            ".....kykkyk.....",
-            "....kyykkyyk....",
-            "...kyyykkyyyk...",
-            "..kyyyykkyyyyk..",
-            ".kyyyyyyyyyyyyk.",
-            "kyyyyyykkyyyyyyk",
-            "kkkkkkkkkkkkkkkk",
-            "................",
-            "................",
-            "................",
-            "................",
-        )
-    )
+    val flag = ResArt(R.drawable.w95_flag)
+    val computer = ResArt(R.drawable.w95_computer)
+    val shutdown = ResArt(R.drawable.w95_shutdown)
+    val bin = ResArt(R.drawable.w95_bin)
+    val folder = ResArt(R.drawable.w95_folder)
+    val doc = ResArt(R.drawable.w95_doc)
+    val controlPanel = ResArt(R.drawable.w95_control_panel)
+    val find = ResArt(R.drawable.w95_find)
+    val run = ResArt(R.drawable.w95_run)
+    val programs = ResArt(R.drawable.w95_programs)
+    val dos = ResArt(R.drawable.w95_dos)
+    val floppy = ResArt(R.drawable.w95_floppy)
+    val drive = ResArt(R.drawable.w95_drive)
+    val network = ResArt(R.drawable.w95_network)
+    val help = ResArt(R.drawable.w95_help)
+    val info = ResArt(R.drawable.w95_info)
+    val error = ResArt(R.drawable.w95_error)
+    val warning = ResArt(R.drawable.w95_warning)
 }

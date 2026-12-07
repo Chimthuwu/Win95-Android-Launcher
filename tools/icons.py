@@ -1,0 +1,69 @@
+"""Converts the chosen original Windows 95 .ico files into PNGs the app bundles.
+
+Run from the repo root:  python tools/icons.py [--sheet out.png]
+Each icon's 32x32 frame with the most colours is used (falling back to the largest frame),
+written to app/src/main/res/drawable-nodpi/w95_<name>.png. Edit MAP to change an icon.
+"""
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+CAT = ROOT / "Icons" / "Sort by Category [Without duplicates]"
+RND = ROOT / "Icons" / "Random"
+OUT = ROOT / "app" / "src" / "main" / "res" / "drawable-nodpi"
+
+MAP = {
+    "flag": CAT / "Windows" / "Windows logo (without text).ico",
+    "computer": CAT / "Computers" / "My Computer.ico",
+    "shutdown": CAT / "Computers" / "Turn Off Computer (full).ico",
+    "bin": CAT / "Recycle Bins" / "Empty Recycle Bin.ico",
+    "folder": CAT / "Folders" / "Folder.ico",
+    "doc": CAT / "Folders" / "Documents Folder.ico",
+    "control_panel": CAT / "Folders" / "Controls Folder.ico",
+    "find": CAT / "Computers" / "Search on computer.ico",
+    "run": RND / "RUNNER.ICO",
+    "programs": CAT / "Programs" / "Programs.ico",
+    "dos": CAT / "Windows" / "MS-DOS logo.ico",
+    "floppy": CAT / "Drives" / "Deskette Drive.ico",
+    "drive": CAT / "Drives" / "Drive.ico",
+    "network": CAT / "Network" / "Network Neighborhood (16x16px & 32x32px).ico",
+    "help": CAT / "Dialog icons" / "Question.ico",
+    "info": CAT / "Dialog icons" / "Info.ico",
+    "error": CAT / "Dialog icons" / "Cross.ico",
+    "warning": CAT / "Dialog icons" / "Warning.ico",
+}
+
+
+def best_frame(path: Path) -> Image.Image:
+    ico = Image.open(path)
+    sizes = sorted(ico.info.get("sizes", {ico.size}), key=lambda s: (s != (32, 32), -s[0]))
+    ico.size = sizes[0]
+    img = ico.convert("RGBA")
+    if img.size != (32, 32):
+        img = img.resize((32, 32), Image.NEAREST)
+    return img
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    imgs = []
+    for name, src in MAP.items():
+        img = best_frame(src)
+        img.save(OUT / f"w95_{name}.png")
+        imgs.append(img)
+        print(f"w95_{name}.png  <-  {src.relative_to(ROOT)}")
+    if "--sheet" in sys.argv:
+        sheet_path = Path(sys.argv[sys.argv.index("--sheet") + 1])
+        scale, cols = 4, 6
+        rows = (len(imgs) + cols - 1) // cols
+        sheet = Image.new("RGBA", (cols * 34 * scale, rows * 34 * scale), (0, 128, 128, 255))
+        for i, img in enumerate(imgs):
+            big = img.resize((32 * scale, 32 * scale), Image.NEAREST)
+            sheet.alpha_composite(big, ((i % cols) * 34 * scale, (i // cols) * 34 * scale))
+        sheet.save(sheet_path)
+
+
+if __name__ == "__main__":
+    main()

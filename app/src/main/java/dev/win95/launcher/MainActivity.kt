@@ -17,6 +17,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        dev.win95.launcher.ui.IconRes.resources = resources
 
         // Draw behind the system bars: the wallpaper runs under the status bar and the
         // taskbar's grey runs under the nav bar.
