@@ -48,9 +48,10 @@ if (!devUrl) throw new Error('Could not find the bucket\'s public r2.dev address
 
 // 3. Upload
 console.log(`Uploading ${FILE} (${Math.round(size / 1048576)} MB)...`);
-wrangler('r2', 'object', 'put', `${BUCKET}/${FILE}`, '--file', exe, '--remote',
-  '--content-type', 'application/vnd.microsoft.portable-executable',
-  '--content-disposition', `attachment; filename="${FILE}"`);
+// (A path relative to the repo: on Windows these commands go through the shell, which would split
+// "Win95 Android Launcher" at its spaces.)
+wrangler('r2', 'object', 'put', `${BUCKET}/${FILE}`, '--file', `desktop/dist/${FILE}`, '--remote',
+  '--content-type', 'application/vnd.microsoft.portable-executable', '--content-disposition', 'attachment');
 
 // 4. Tell the website, and redeploy it
 const url = `${devUrl}/${FILE}`;

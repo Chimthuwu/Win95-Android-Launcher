@@ -58,9 +58,21 @@
       </div>
     </div>
 
-    <!-- taskbar: About, and the desktop app download on the website -->
+    <!-- Start menu -->
+    <div id="startMenu" class="window hidden" role="menu">
+      <div class="startBanner"><span><b>Win95</b> Launcher</span></div>
+      <div class="startItems">
+        <a class="startItem" id="smApk" href="win95-launcher.apk" role="menuitem"><img src="icons/file_apk.png" alt="">Get the Android app</a>
+        <a class="startItem hidden" id="smDesktop" href="#" role="menuitem"><img src="icons/drive.png" alt="">Download for Windows</a>
+        <a class="startItem" href="https://github.com/Chimthuwu/Win95-Android-Launcher" target="_blank" rel="noopener" role="menuitem"><img src="icons/folder.png" alt="">Source code</a>
+        <div class="startSep"></div>
+        <button class="startItem" id="smAbout" role="menuitem"><img src="favicon.png" alt="">About Win95 Launcher...</button>
+      </div>
+    </div>
+
+    <!-- taskbar: Start, and the desktop app download on the website -->
     <div id="taskbar">
-      <button id="aboutBtn" class="startbtn"><img src="favicon.png" alt="">Win95 Launcher</button>
+      <button id="startBtn" class="startbtn" aria-haspopup="menu" aria-expanded="false"><img src="favicon.png" alt="">Start</button>
       <a id="desktopDl" class="button hidden" href="#" download>
         <img src="icons/drive.png" alt="">Download for Windows <span id="desktopDlSize"></span>
       </a>
@@ -72,7 +84,7 @@
   <!-- ============ About ============ -->
   <div id="about" class="modal hidden">
     <div class="window" style="width: 460px" role="dialog" aria-labelledby="aboutTitle">
-      <div class="titlebar"><span class="title" id="aboutTitle">About Win95 Launcher</span>
+      <div class="titlebar drag"><span class="title" id="aboutTitle">About Win95 Launcher</span>
         <span class="spacer"></span><button id="aboutClose" class="small close" aria-label="Close">&times;</button></div>
       <div class="body about">
         <div class="aboutHead">
@@ -97,7 +109,7 @@
         </table>
         <hr>
         <p class="hint">Not affiliated with or endorsed by Microsoft. Windows and Windows 95 are trademarks of
-           Microsoft Corporation; the Windows 95 icons are Microsoft's. QR codes by
+           Microsoft Corporation. QR codes by
            <a href="https://github.com/kazuhikoarase/qrcode-generator" target="_blank" rel="noopener">qrcode-generator</a> (MIT).</p>
         <div class="buttons"><button id="aboutOk" class="default">OK</button></div>
       </div>

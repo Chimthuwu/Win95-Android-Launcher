@@ -951,13 +951,32 @@ function setupFiles() {
 
 async function setupTaskbar() {
   const about = $('#about');
-  const open = () => about.classList.remove('hidden');
+  const aboutWin = about.querySelector('.window');
+  const open = () => {
+    aboutWin.style.left = aboutWin.style.top = '0px'; // back to the centre each time
+    about.classList.remove('hidden');
+  };
   const close = () => about.classList.add('hidden');
-  $('#aboutBtn').addEventListener('click', open);
   $('#aboutOk').addEventListener('click', close);
   $('#aboutClose').addEventListener('click', close);
   about.addEventListener('click', (e) => { if (e.target === about) close(); });
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  makeDraggable(aboutWin, aboutWin.querySelector('.titlebar'));
+
+  // Start menu
+  const menu = $('#startMenu');
+  const start = $('#startBtn');
+  const setMenu = (on) => {
+    menu.classList.toggle('hidden', !on);
+    start.classList.toggle('pressed', on);
+    start.setAttribute('aria-expanded', String(on));
+  };
+  start.addEventListener('click', (e) => { e.stopPropagation(); setMenu(menu.classList.contains('hidden')); });
+  document.addEventListener('click', (e) => { if (!menu.contains(e.target)) setMenu(false); });
+  menu.addEventListener('click', () => setTimeout(() => setMenu(false)));
+  $('#smAbout').addEventListener('click', open);
+  // The APK link works on the website; elsewhere (desktop app, phone) the QR panel covers it
+  if (location.protocol !== 'https:') $('#smApk').classList.add('hidden');
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { close(); setMenu(false); } });
 
   const tick = () => { $('#tray').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
   tick();
@@ -976,6 +995,33 @@ async function setupTaskbar() {
   if (dl.size) $('#desktopDlSize').textContent = '(' + Math.round(dl.size / 1048576) + ' MB)';
   a.title = 'Win95 Launcher Bridge for Windows' + (dl.version ? ' ' + dl.version : '') + ': edit your phone and send files from your PC';
   a.classList.remove('hidden');
+  $('#smDesktop').href = dl.url;
+  $('#smDesktop').classList.remove('hidden');
+}
+
+/** Lets a window be moved by dragging [handle] (mouse, pen or touch); kept on screen. */
+function makeDraggable(win, handle) {
+  let sx = 0, sy = 0, ox = 0, oy = 0;
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    sx = e.clientX; sy = e.clientY;
+    ox = parseFloat(win.style.left) || 0; oy = parseFloat(win.style.top) || 0;
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    const r = win.getBoundingClientRect();
+    let x = ox + e.clientX - sx, y = oy + e.clientY - sy;
+    // keep the title bar reachable
+    const curX = parseFloat(win.style.left) || 0, curY = parseFloat(win.style.top) || 0;
+    const left = r.left - curX + x, top = r.top - curY + y;
+    if (left < -r.width + 80) x += -r.width + 80 - left;
+    if (left > innerWidth - 80) x -= left - (innerWidth - 80);
+    if (top < 0) y -= top;
+    if (top > innerHeight - 40) y -= top - (innerHeight - 40);
+    win.style.left = x + 'px';
+    win.style.top = y + 'px';
+  });
 }
 
 function init() {
