@@ -58,12 +58,22 @@ class BridgeGuard(private val ctx: Context, private val onTrip: (String) -> Unit
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = check(network, lp)
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
-            check(network, cm.getLinkProperties(network))
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            val lp = try {
+                cm.getLinkProperties(network)
+            } catch (e: RuntimeException) {
+                return
+            }
+            check(network, lp)
+        }
     }
 
     private fun check(network: Network, lp: LinkProperties?) {
-        val id = identity(lp, cm.getNetworkCapabilities(network))
+        val id = try {
+            identity(lp, cm.getNetworkCapabilities(network))
+        } catch (e: RuntimeException) {
+            return
+        }
         main.post {
             if (!running) return@post
             when {
@@ -84,11 +94,12 @@ class BridgeGuard(private val ctx: Context, private val onTrip: (String) -> Unit
     fun start() {
         if (running) return
         running = true
-        home = cm.activeNetwork?.let { identity(cm.getLinkProperties(it), cm.getNetworkCapabilities(it)) }
+        // Watching the network is a safety extra: if Android refuses, the idle timer still applies.
         try {
+            home = cm.activeNetwork?.let { identity(cm.getLinkProperties(it), cm.getNetworkCapabilities(it)) }
             cm.registerDefaultNetworkCallback(callback)
         } catch (e: RuntimeException) {
-            // too many callbacks: the idle timer still applies
+            home = null
         }
         clientsChanged(0)
     }

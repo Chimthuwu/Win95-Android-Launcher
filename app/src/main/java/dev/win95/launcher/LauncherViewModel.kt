@@ -312,7 +312,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshApps()
         launcherApps.registerCallback(packageCallback)
-        if (prefs.getBoolean(KEY_BRIDGE_ON, false)) startBridge()
+        // After a crash while starting, leave the extras off this once so the launcher always opens.
+        if (prefs.getBoolean(KEY_BRIDGE_ON, false) && !CrashLog.safeMode) startBridge()
+        CrashLog.take(ctx)?.let { report ->
+            message(
+                "Win95 Launcher",
+                "Win95 Launcher closed unexpectedly last time." +
+                    (if (CrashLog.safeMode) " The PC connection and lock screen were left off; switch them back on in Start > Settings." else "") +
+                    "\n\n" + report.lineSequence().take(4).joinToString("\n"),
+                MsgIcon.Error,
+            )
+        }
     }
 
     override fun onCleared() {
@@ -876,6 +886,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     fun refreshLockScreen() {
+        if (CrashLog.safeMode) {
+            lockScreenOn = dev.win95.launcher.lock.LockService.isOn(ctx)
+            return
+        }
         if (lockAwaitingPermission && Settings.canDrawOverlays(ctx)) {
             lockAwaitingPermission = false
             dev.win95.launcher.lock.LockService.setOn(ctx, true)

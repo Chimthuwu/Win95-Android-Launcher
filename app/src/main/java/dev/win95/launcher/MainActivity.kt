@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashLog.install(this)
         super.onCreate(savedInstanceState)
         dev.win95.launcher.ui.IconRes.resources = resources
 
