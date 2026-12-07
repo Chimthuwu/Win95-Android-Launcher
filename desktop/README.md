@@ -26,6 +26,22 @@ downscaled to 64x64); remove shortcuts (Delete key, button, or drag onto the Rec
 theme colours or pick a preset; "Open on phone" launches an app. Edits are pushed after ~80 ms; if the
 phone changes too, the preview follows.
 
+## Installing the launcher on a phone (QR code)
+
+The connect screen shows an **Install on your phone** QR code. Scan it with the phone's camera.
+
+* **windows-95.pages.dev** links to the APK published next to the page.
+* **This Electron app** serves the APK from `desktop/apk/` on your Wi-Fi (port 8096). The phone and PC must
+  be on the same network. The first time, Windows may ask whether Electron may accept connections on
+  private networks: allow it.
+
+To refresh both with the latest CI build (needs `gh`, and `wrangler` for the deploy):
+
+```
+npm run fetch-apk   # only the Electron copy
+npm run release     # Electron copy + deploy web/ and the APK to windows-95.pages.dev
+```
+
 ## Protocol (JSON text frames over WebSocket, port 8095 by default)
 
 The first frame must be `{"type":"hello","token":"ABCD-EFGH"}`. Before login frames are capped at 4 KB,

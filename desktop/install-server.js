@@ -8,11 +8,28 @@ const path = require('path');
 const APK = path.join(__dirname, 'apk', 'win95-launcher.apk');
 const PORT = 8096;
 
+// The address a phone on the same Wi-Fi can reach. PCs often also have VirtualBox, Hyper-V, WSL,
+// Docker or VPN adapters, whose addresses the phone can't reach, so rank the candidates.
+function score(name, ip) {
+  if (/virtualbox|vmware|vethernet|hyper-v|wsl|docker|loopback|tailscale|zerotier|vpn/i.test(name)) return 0;
+  if (/^192\.168\.56\./.test(ip)) return 0;                    // VirtualBox host-only default
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)) return 0; // CGNAT range: Tailscale etc.
+  if (!/^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))\./.test(ip)) return 1;
+  if (/wi-?fi|wlan|wireless/i.test(name)) return 4;
+  if (/ethernet|^en|^eth/i.test(name)) return 3;
+  return 2;
+}
+
 function lanAddress() {
-  const all = Object.values(os.networkInterfaces()).flat()
-    .filter((a) => a && a.family === 'IPv4' && !a.internal);
-  const home = all.find((a) => /^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))\./.test(a.address));
-  return (home || all[0] || {}).address || null;
+  let best = null;
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family !== 'IPv4' || a.internal) continue;
+      const s = score(name, a.address);
+      if (!best || s > best.s) best = { s, ip: a.address };
+    }
+  }
+  return best ? best.ip : null;
 }
 
 let server = null;
