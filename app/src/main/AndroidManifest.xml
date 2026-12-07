@@ -93,7 +93,8 @@
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:taskAffinity="dev.win95.launcher.lock"
-            android:showWhenLocked="true" />
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.Win95.Lock" />
 
         <service
             android:name=".lock.LockService"

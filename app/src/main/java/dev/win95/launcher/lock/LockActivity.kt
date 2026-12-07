@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -80,7 +81,15 @@ class LockActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {}
         })
-        setContent { LogonScreen(onOk = ::unlock) }
+        // The lock wallpaper as the window background: drawn from the first frame, before Compose,
+        // and the same picture Android's lock screen shows underneath, so nothing flashes.
+        val sky = LockWallpaper.cached(this)
+        if (sky != null) {
+            window.setBackgroundDrawable(android.graphics.drawable.BitmapDrawable(resources, sky).apply {
+                gravity = android.view.Gravity.FILL
+            })
+        }
+        setContent { LogonScreen(onSky = sky != null, onOk = ::unlock) }
     }
 
     override fun onResume() {
@@ -106,7 +115,7 @@ class LockActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LogonScreen(onOk: () -> Unit) {
+private fun LogonScreen(onSky: Boolean, onOk: () -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -115,7 +124,13 @@ private fun LogonScreen(onOk: () -> Unit) {
         }
     }
     val shadow = TextStyle(shadow = Shadow(Color.Black, Offset(3f, 3f), 0f))
-    Box(Modifier.fillMaxSize().background(Color(0xFF008080)).systemBarsPadding()) {
+    // On the sky picture, the window sits above its flag; on plain teal, in the middle.
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .then(if (onSky) Modifier else Modifier.background(Color(0xFF008080)))
+    ) {
+        val fullHeight = maxHeight
+        Box(Modifier.fillMaxSize().systemBarsPadding()) {
         Column(
             Modifier.fillMaxWidth().padding(top = 56.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -137,7 +152,11 @@ private fun LogonScreen(onOk: () -> Unit) {
             onClose = onOk,
             onMinimize = {},
             onTitleDrag = {},
-            modifier = Modifier.align(Alignment.Center).widthIn(max = 380.dp).fillMaxWidth(0.92f),
+            modifier = (if (onSky) {
+                Modifier.align(Alignment.TopCenter).padding(top = fullHeight * 0.22f)
+            } else {
+                Modifier.align(Alignment.Center)
+            }).widthIn(max = 380.dp).fillMaxWidth(0.92f),
         ) {
             Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
                 PixelIcon(Art.logonKey, 48.dp)
@@ -154,13 +173,15 @@ private fun LogonScreen(onOk: () -> Unit) {
             }
         }
 
-        Row(
+        // The sky picture already has the flag and "Windows 95".
+        if (!onSky) Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PixelIcon(Art.flag, 28.dp)
             Spacer(Modifier.width(8.dp))
             BasicText("Windows 95", style = shadow.copy(color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = W95.Font))
+        }
         }
     }
 }

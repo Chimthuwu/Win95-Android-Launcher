@@ -79,6 +79,8 @@ class LockService : Service() {
             startForeground(1, n)
         }
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        // Load the picture now, so the Welcome screen never waits for it.
+        Thread { LockWallpaper.cached(this) }.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY

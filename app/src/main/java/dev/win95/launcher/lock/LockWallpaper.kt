@@ -24,11 +24,30 @@ import kotlin.random.Random
  */
 object LockWallpaper {
 
+    private const val FILE = "lock_sky.png"
+
+    /** Where the flag sits, as a fraction of the height (the Welcome window stays above it). */
+    const val FLAG_TOP = 0.52f
+
+    /** The picture in memory, so the Welcome screen can show it on its very first frame. */
+    @Volatile private var cache: Bitmap? = null
+
     /** Blocking (call off the main thread). Throws if Android refuses. */
     fun apply(ctx: Context) {
         val bmp = draw(ctx)
         WallpaperManager.getInstance(ctx).setBitmap(bmp, null, true, WallpaperManager.FLAG_LOCK)
-        bmp.recycle()
+        // Keep a copy: the Welcome screen uses the same picture, so the lock screen it covers
+        // looks identical and the hand-over doesn't flash.
+        java.io.File(ctx.filesDir, FILE).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        cache = bmp
+    }
+
+    /** The picture last set as the lock wallpaper, or null if it was never set from here. */
+    fun cached(ctx: Context): Bitmap? {
+        cache?.let { return it }
+        val f = java.io.File(ctx.filesDir, FILE)
+        if (!f.exists()) return null
+        return android.graphics.BitmapFactory.decodeFile(f.path)?.also { cache = it }
     }
 
     private fun draw(ctx: Context): Bitmap {
@@ -79,7 +98,7 @@ object LockWallpaper {
         // The flag, pixel-sharp, a little below the middle (Android draws its clock near the top)
         val flagBmp = Art.flag.image.asAndroidBitmap()
         val side = (w * 0.34f).toInt()
-        val top = (h * 0.52f).toInt()
+        val top = (h * FLAG_TOP).toInt()
         val dst = Rect((w - side) / 2, top, (w + side) / 2, top + side)
         c.drawBitmap(flagBmp, null, dst, Paint().apply { isFilterBitmap = false })
 
