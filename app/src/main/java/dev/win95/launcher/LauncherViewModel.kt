@@ -151,13 +151,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var bridgeAlias by mutableStateOf<String?>(null)
         private set
     var bridgeError by mutableStateOf<String?>(null)
+        private set
 
     /** Turns the PC connection off on a different network or after a long idle spell. */
     private val bridgeGuard = dev.win95.launcher.bridge.BridgeGuard(ctx) { why ->
         toggleBridge(false)
         bridgeError = why
     }
-        private set
 
     /** Size of desktop icons and their grid cells (1 = normal). Smaller fits more icons. */
     var iconScale by mutableStateOf(1f)
