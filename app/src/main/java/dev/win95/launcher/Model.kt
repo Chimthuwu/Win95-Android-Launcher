@@ -9,6 +9,10 @@ import dev.win95.launcher.ui.PixelArt
 const val SYS_COMPUTER = "sys:computer"
 const val SYS_DOCS = "sys:docs"
 const val SYS_BIN = "sys:bin"
+const val SYS_NETWORK = "sys:network"
+
+/** An always-open strip of program icons along one edge of the desktop (Display Properties). */
+enum class ProgramsBar(val label: String) { Off("Off"), Left("Left"), Right("Right") }
 
 /** How the Start menu's Programs submenu fits on a phone screen (Display Properties). */
 enum class ProgramsMenuStyle(val label: String) {

@@ -53,6 +53,7 @@ import kotlin.math.roundToInt
 
 private const val KEY_CONFIG = "config"
 private const val KEY_SEEDED = "seeded"
+private const val KEY_NETWORK_ADDED = "network_icon_added"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
 private const val KEY_BRIDGE_ALIAS = "bridge_alias"
@@ -60,6 +61,7 @@ private const val SITE_URL = "https://windows-95.pages.dev"
 private const val KEY_ICON_SCALE = "icon_scale"
 private const val KEY_NARROW_SUBMENUS = "narrow_submenus" // old on/off setting, read once
 private const val KEY_PROGRAMS_MENU = "programs_menu_style"
+private const val KEY_PROGRAMS_BAR = "programs_bar"
 private const val KEY_LAST_GRID = "last_grid"
 private const val KEY_GRID_LAYOUTS = "grid_layouts"
 
@@ -76,7 +78,8 @@ private const val ORIGINAL_ICON_PX = 96
 private const val KEY_ICON_STYLE = "icon_style"
 private const val KEY_APP_ICON_STYLES = "app_icon_styles"
 
-private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_BIN)
+// Desktop order on first run: down the left edge, top to bottom.
+private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_NETWORK, SYS_BIN)
 
 /** Row marker for "the bottom row, whichever that turns out to be" (resolved in fitToGrid). */
 private const val ROW_BOTTOM = -2
@@ -142,6 +145,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     var programsMenuStyle by mutableStateOf(ProgramsMenuStyle.Wide)
         private set
+
+    var programsBar by mutableStateOf(ProgramsBar.Off)
+        private set
+
+    fun changeProgramsBar(side: ProgramsBar) {
+        programsBar = side
+        prefs.edit().putString(KEY_PROGRAMS_BAR, side.name).apply()
+    }
 
     fun changeIconScale(scale: Float) {
         iconScale = scale
@@ -232,13 +243,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         loadConfig()
         if (!prefs.getBoolean(KEY_SEEDED, false)) {
             SYSTEM_IDS.forEach { addShortcut(it) }
+        } else if (!prefs.getBoolean(KEY_NETWORK_ADDED, false) && desktop.none { it.id == SYS_NETWORK }) {
+            // Desktops made before Network Neighborhood existed get it once, under My Documents.
+            val docs = desktop.firstOrNull { it.id == SYS_DOCS && it.col >= 0 }
+            val cell = if (docs != null) nearestFree(docs.col, docs.row + 1, takenCells()) else firstFree(takenCells())
+            desktop.add(DesktopSlot(SYS_NETWORK, cell?.first ?: -1, cell?.second ?: -1))
+            persist()
         }
+        prefs.edit().putBoolean(KEY_NETWORK_ADDED, true).apply()
         tokenRaw = prefs.getString(KEY_BRIDGE_TOKEN, null) ?: Bridge.newToken().also {
             prefs.edit().putString(KEY_BRIDGE_TOKEN, it).apply()
         }
         bridgeToken = tokenRaw
         aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
         iconScale = prefs.getFloat(KEY_ICON_SCALE, 1f)
+        programsBar = ProgramsBar.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_BAR, null) } ?: ProgramsBar.Off
         programsMenuStyle = ProgramsMenuStyle.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_MENU, null) }
             ?: if (prefs.getBoolean(KEY_NARROW_SUBMENUS, false)) ProgramsMenuStyle.Narrow else ProgramsMenuStyle.Wide
         iconStyle = IconStyle.entries.firstOrNull { it.name == prefs.getString(KEY_ICON_STYLE, null) } ?: IconStyle.Win95
@@ -400,6 +419,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun baseArt(id: String): PixelArt = when (id) {
         SYS_COMPUTER -> Art.computer
         SYS_DOCS -> Art.folder
+        SYS_NETWORK -> Art.network
         else -> Art.bin
     }
 
@@ -407,6 +427,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         SYS_COMPUTER -> "My Computer"
         SYS_DOCS -> "My Documents"
         SYS_BIN -> "Recycle Bin"
+        SYS_NETWORK -> "Network Neighborhood"
         else -> apps.firstOrNull { it.id == id }?.label
     }
 
@@ -416,7 +437,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun visualOf(id: String): Visual? {
         iconBitmaps[id]?.let { return Visual.Img(it) }
         return when (id) {
-            SYS_COMPUTER, SYS_DOCS, SYS_BIN -> Visual.Art(baseArt(id))
+            SYS_COMPUTER, SYS_DOCS, SYS_BIN, SYS_NETWORK -> Visual.Art(baseArt(id))
             else -> apps.firstOrNull { it.id == id }?.let { appVisual(it) }
         }
     }
@@ -773,6 +794,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         when (id) {
             SYS_COMPUTER -> openWindow(WinKind.MyComputer)
             SYS_DOCS -> openExplorer()
+            SYS_NETWORK -> openWindow(WinKind.Network)
             SYS_BIN -> message(
                 "Recycle Bin",
                 "The Recycle Bin is empty.\n\nDrag a shortcut onto it to remove the shortcut from the desktop.",

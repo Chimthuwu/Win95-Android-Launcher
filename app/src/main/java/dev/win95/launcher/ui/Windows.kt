@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.win95.launcher.IconStyle
+import dev.win95.launcher.ProgramsBar
 import dev.win95.launcher.ProgramsMenuStyle
 import dev.win95.launcher.LauncherViewModel
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -514,6 +515,16 @@ private fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
             ICON_SCALES.forEach { (name, scale) ->
                 W95Button(onClick = { vm.changeIconScale(scale) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
                     W95Text(name, size = 13.sp, bold = vm.iconScale == scale)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        W95Text("Programs bar (always open):", size = 13.sp)
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ProgramsBar.entries.forEach { side ->
+                W95Button(onClick = { vm.changeProgramsBar(side) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                    W95Text(side.label, size = 13.sp, bold = vm.programsBar == side, maxLines = 1)
                 }
             }
         }

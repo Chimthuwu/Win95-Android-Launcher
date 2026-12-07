@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import dev.win95.launcher.ProgramsBar
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
@@ -76,7 +78,11 @@ private fun DesktopScreen(vm: LauncherViewModel) {
     Column(Modifier.fillMaxSize().background(vm.wallpaper).imePadding()) {
         // "screen": everything above the taskbar. Menus and windows are layered inside it.
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Desktop(vm, Modifier.fillMaxSize())
+            Row(Modifier.fillMaxSize()) {
+                if (vm.programsBar == ProgramsBar.Left) ProgramsBarStrip(vm, statusTop)
+                Desktop(vm, Modifier.weight(1f).fillMaxHeight())
+                if (vm.programsBar == ProgramsBar.Right) ProgramsBarStrip(vm, statusTop)
+            }
             WindowsLayer(vm, statusTop)
             if (vm.startOpen) StartMenuLayer(vm, statusTop)
             ContextMenuLayer(vm)

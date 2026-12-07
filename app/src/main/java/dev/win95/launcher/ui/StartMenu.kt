@@ -274,6 +274,26 @@ private fun ProgramsIconGrid(vm: LauncherViewModel) {
     }
 }
 
+/** The always-open Programs bar: every program as an icon, scrolling, docked on one edge. */
+@Composable
+fun ProgramsBarStrip(vm: LauncherViewModel, topInset: Dp, modifier: Modifier = Modifier) {
+    val cell = 60.dp
+    Column(modifier.width(cell + 8.dp).fillMaxHeight().bevel(raised = true).padding(top = topInset + 2.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)) {
+        IconCell("My Computer", cell, { VisualIcon(Visual.Art(Art.computer), 36.dp) }) { vm.openWindow(WinKind.MyComputer) }
+        MenuSeparatorLine()
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            items(vm.apps, key = { it.id }) { app ->
+                val origin = remember { arrayOf(Offset.Zero) }
+                IconCell(
+                    app.label, cell, { VisualIcon(vm.appVisual(app), 36.dp) },
+                    modifier = Modifier.onGloballyPositioned { origin[0] = it.positionInRoot() },
+                    onLongPress = { at -> vm.showContext(origin[0] + at, vm.programMenu(app)) },
+                ) { vm.launch(app) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun IconCell(
     label: String,

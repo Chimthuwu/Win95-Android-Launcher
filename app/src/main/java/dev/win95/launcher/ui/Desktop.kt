@@ -27,6 +27,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -72,9 +74,13 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
 
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragDelta by remember { mutableStateOf(Offset.Zero) }
+    // Where the desktop sits on screen: menus are placed in screen coordinates, and a docked
+    // Programs bar on the left moves the desktop to the right.
+    val origin = remember { arrayOf(Offset.Zero) }
 
     BoxWithConstraints(
         modifier
+            .onGloballyPositioned { origin[0] = it.positionInRoot() }
             .background(vm.wallpaper)
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -85,7 +91,7 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     onLongPress = { at ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         vm.selectedId = null
-                        vm.showContext(at, vm.desktopMenu())
+                        vm.showContext(origin[0] + at, vm.desktopMenu())
                     },
                 )
             }
@@ -157,7 +163,7 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                                 } else {
                                     // long-press without dragging -> context menu
                                     vm.showContext(
-                                        Offset(baseX + cellWpx * 0.55f, baseY + cellHpx * 0.55f),
+                                        origin[0] + Offset(baseX + cellWpx * 0.55f, baseY + cellHpx * 0.55f),
                                         vm.iconMenu(slot.id),
                                     )
                                 }
