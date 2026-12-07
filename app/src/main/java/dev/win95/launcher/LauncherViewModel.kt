@@ -877,6 +877,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun message(caption: String, text: String, icon: MsgIcon = MsgIcon.Info) {
+        closeMenus() // a message box opened from the Start menu would otherwise sit behind it
         windows.add(Win(nextWinId++, WinKind.Message(caption, text, icon)))
     }
 
