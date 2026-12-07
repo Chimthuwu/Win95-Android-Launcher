@@ -519,7 +519,7 @@ private fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        W95Text("Programs bar (always open):", size = 13.sp)
+        W95Text("Programs bar:", size = 13.sp)
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ProgramsBar.entries.forEach { side ->
@@ -527,6 +527,11 @@ private fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
                     W95Text(side.label, size = 13.sp, bold = vm.programsBar == side, maxLines = 1)
                 }
             }
+        }
+        if (vm.programsBar != ProgramsBar.Off) {
+            Spacer(Modifier.height(4.dp))
+            val toward = if (vm.programsBar == ProgramsBar.Right) "left" else "right"
+            W95Checkbox(vm.programsBarSwipe, "Hide it: swipe $toward on the desktop to show it", { vm.toggleProgramsBarSwipe(it) })
         }
         Spacer(Modifier.height(8.dp))
         W95Text("Programs menu:", size = 13.sp)

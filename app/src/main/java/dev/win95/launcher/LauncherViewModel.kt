@@ -62,6 +62,10 @@ private const val KEY_ICON_SCALE = "icon_scale"
 private const val KEY_NARROW_SUBMENUS = "narrow_submenus" // old on/off setting, read once
 private const val KEY_PROGRAMS_MENU = "programs_menu_style"
 private const val KEY_PROGRAMS_BAR = "programs_bar"
+private const val KEY_PROGRAMS_BAR_SWIPE = "programs_bar_swipe"
+
+/** Width of the Programs bar (icon cell + border), in dp. The PC editor draws it too. */
+const val PROGRAMS_BAR_DP = 68f
 private const val KEY_LAST_GRID = "last_grid"
 private const val KEY_GRID_LAYOUTS = "grid_layouts"
 
@@ -151,8 +155,25 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeProgramsBar(side: ProgramsBar) {
         programsBar = side
+        programsBarShown = false
         prefs.edit().putString(KEY_PROGRAMS_BAR, side.name).apply()
     }
+
+    /** Hide the Programs bar until a swipe brings it out (instead of keeping it docked). */
+    var programsBarSwipe by mutableStateOf(false)
+        private set
+
+    /** In swipe mode: whether the bar is out right now. */
+    var programsBarShown by mutableStateOf(false)
+
+    fun toggleProgramsBarSwipe(on: Boolean) {
+        programsBarSwipe = on
+        programsBarShown = false
+        prefs.edit().putBoolean(KEY_PROGRAMS_BAR_SWIPE, on).apply()
+    }
+
+    /** The bar takes desktop space only when it's docked and always shown. */
+    val programsBarDocked: Boolean get() = programsBar != ProgramsBar.Off && !programsBarSwipe
 
     fun changeIconScale(scale: Float) {
         iconScale = scale
@@ -257,6 +278,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridgeToken = tokenRaw
         aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
         iconScale = prefs.getFloat(KEY_ICON_SCALE, 1f)
+        programsBarSwipe = prefs.getBoolean(KEY_PROGRAMS_BAR_SWIPE, false)
         programsBar = ProgramsBar.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_BAR, null) } ?: ProgramsBar.Off
         programsMenuStyle = ProgramsMenuStyle.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_MENU, null) }
             ?: if (prefs.getBoolean(KEY_NARROW_SUBMENUS, false)) ProgramsMenuStyle.Narrow else ProgramsMenuStyle.Wide
@@ -595,6 +617,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             .put("taskbar", TASKBAR_DP)
             .put("cols", cols)
             .put("rows", rows)
+            // A docked Programs bar sits beside the desktop: the editor draws it so the preview lines up.
+            .put("barSide", if (programsBarDocked) programsBar.name.lowercase() else "")
+            .put("barW", if (programsBarDocked) PROGRAMS_BAR_DP.toDouble() else 0.0)
         if (j.toString() != layoutJson?.toString()) {
             layoutJson = j
             bridge?.broadcastLayout(j)
@@ -1280,6 +1305,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun onBack() {
         when {
             contextMenu != null -> contextMenu = null
+            programsBarShown -> programsBarShown = false
             startOpen -> closeMenus()
             screen == ScreenMode.Booting -> Unit
             screen != ScreenMode.Desktop -> wake()
@@ -1289,6 +1315,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onHomePressed() {
         closeMenus()
+        programsBarShown = false
         selectedId = null
     }
 }

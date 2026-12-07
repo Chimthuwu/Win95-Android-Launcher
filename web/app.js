@@ -365,7 +365,10 @@ function renderPhone() {
   const t = S.config.theme;
   const totalH = L.desktopH + L.taskbar + L.nav;
 
-  phone.style.width = L.desktopW + 'px';
+  // A docked Programs bar sits beside the desktop on the phone: draw it so the preview lines up.
+  const barW = L.barW || 0;
+  const barLeft = L.barSide === 'left';
+  phone.style.width = L.desktopW + barW + 'px';
   phone.style.height = totalH + 'px';
   phone.replaceChildren();
 
@@ -404,7 +407,16 @@ function renderPhone() {
     h('div', { class: 'p-tray', text: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }),
   );
 
-  phone.append(desk, taskbar);
+  if (barW) {
+    const bar = h('div', { class: 'p-bar raised', style: `width:${barW}px;height:${L.desktopH}px;padding-top:${L.top}px` });
+    for (const [id, item] of S.items) {
+      if (!id.startsWith('app:')) continue;
+      bar.append(h('img', { src: iconSrc(id), alt: item.label || '', title: item.label || '' }));
+    }
+    phone.append(h('div', { class: 'p-screen' }, ...(barLeft ? [bar, desk] : [desk, bar])), taskbar);
+  } else {
+    phone.append(desk, taskbar);
+  }
 
   // drop target for rows dragged in from the Apps tab
   phone.ondragover = (e) => { e.preventDefault(); };
@@ -413,7 +425,8 @@ function renderPhone() {
     const id = e.dataTransfer.getData('text/plain');
     if (!id || !S.items.has(id)) return;
     const rect = phone.getBoundingClientRect();
-    const [col, row] = cellAt((e.clientX - rect.left) / S.scale, (e.clientY - rect.top) / S.scale);
+    const offset = barLeft ? barW : 0;
+    const [col, row] = cellAt((e.clientX - rect.left) / S.scale - offset, (e.clientY - rect.top) / S.scale);
     S.selected = id;
     dropOnCell(id, col, row);
   };

@@ -150,6 +150,13 @@ button.small { min-width: 0; padding: 3px 8px; }
 
 /* ---------- the phone preview (mirrors the Compose UI) ---------- */
 .p-desk { position: relative; }
+.p-screen { display: flex; }
+.p-screen .p-desk { flex: 1; min-width: 0; }
+.p-bar {
+  flex: none; box-sizing: border-box; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+}
+.p-bar img { width: 36px; height: 36px; image-rendering: pixelated; flex: none; }
 .p-icon {
   position: absolute;
   display: flex; flex-direction: column; align-items: center;
