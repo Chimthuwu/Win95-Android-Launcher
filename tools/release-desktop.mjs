@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = 'Chimthuwu/Win95-Launcher-Releases';
+// A copy also goes into the (private) source repo's releases, tagged desktop-vX.Y.Z.
+const SOURCE_REPO = 'Chimthuwu/Win95-Android-Launcher';
 const FILE = 'Win95-Launcher-Bridge-Setup.exe';
 const win = process.platform === 'win32';
 
@@ -36,17 +38,18 @@ const version = JSON.parse(readFileSync(join(ROOT, 'desktop', 'package.json'), '
 const tag = `v${version}`;
 
 // 2. Publish to GitHub Releases
-let exists = true;
-try { gh('release', 'view', tag, '--repo', REPO); } catch { exists = false; }
-console.log(`${exists ? 'Replacing the installer in' : 'Creating'} release ${tag} (${Math.round(size / 1048576)} MB)...`);
-if (exists) {
-  gh('release', 'upload', tag, exe, '--repo', REPO, '--clobber');
-} else {
-  gh('release', 'create', tag, exe, '--repo', REPO, '--title', `Win95 Launcher Bridge ${version}`, '--notes',
-    'The PC app for Win95 Launcher: edit your phone\'s desktop and theme, open apps on the phone, and send files ' +
-    'between your PC and phone over Wi-Fi.\n\nWindows may say "Windows protected your PC" the first time, because ' +
-    'the installer is not code-signed: click **More info → Run anyway**.');
+const NOTES = "The PC app for Win95 Launcher: edit your phone's desktop and theme, open apps on the phone, and send files " +
+  'between your PC and phone over Wi-Fi.\n\nWindows may say "Windows protected your PC" the first time, because ' +
+  'the installer is not code-signed: click **More info → Run anyway**.';
+function publish(repo, tag) {
+  let exists = true;
+  try { gh('release', 'view', tag, '--repo', repo); } catch { exists = false; }
+  console.log(`${repo}: ${exists ? 'replacing the installer in' : 'creating'} release ${tag} (${Math.round(size / 1048576)} MB)...`);
+  if (exists) gh('release', 'upload', tag, exe, '--repo', repo, '--clobber');
+  else gh('release', 'create', tag, exe, '--repo', repo, '--title', `Win95 Launcher Bridge ${version}`, '--notes', NOTES);
 }
+publish(REPO, tag);
+publish(SOURCE_REPO, `desktop-${tag}`);
 
 // 3. Tell the website, and redeploy it
 const url = `https://github.com/${REPO}/releases/latest/download/${FILE}`;
