@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
+import dev.win95.launcher.PROGRAMS_BAR_DP
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,6 +64,7 @@ const val TASKBAR_DP = 50
 
 private val SELECTED_TINT = Color(0x990000A8)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
@@ -77,6 +83,14 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     // Where the desktop sits on screen: menus are placed in screen coordinates, and a docked
     // Programs bar on the left moves the desktop to the right.
     val origin = remember { arrayOf(Offset.Zero) }
+    // The grid as last drawn (padX, top, cell width, cell height, cols, rows), for the desktop menu's
+    // "New Folder", which appears in the cell that was pressed.
+    val geo = remember { FloatArray(6) }
+    // The keyboard (Rename, Run...) shrinks the desktop for a moment. The grid keeps the height it
+    // had without it, so the icons don't get shuffled into fewer rows and back.
+    val imeOpen = WindowInsets.isImeVisible
+    val heldHeight = remember { arrayOf(0.dp) }
+    val swipeDown = with(density) { 56.dp.toPx() }
 
     BoxWithConstraints(
         modifier
@@ -91,22 +105,59 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     onLongPress = { at ->
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         vm.selectedId = null
-                        vm.showContext(origin[0] + at, vm.desktopMenu())
+                        val cell = if (geo[2] > 0f && geo[3] > 0f) {
+                            val c = floor((at.x - geo[0]) / geo[2]).toInt().coerceIn(0, geo[4].toInt() - 1)
+                            val r = floor((at.y - geo[1]) / geo[3]).toInt().coerceIn(0, geo[5].toInt() - 1)
+                            c to r
+                        } else null
+                        vm.showContext(origin[0] + at, vm.desktopMenu(cell))
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                // Swipe down anywhere on the desktop: Android's notifications and quick settings.
+                var total = 0f
+                var fired = false
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        total = 0f
+                        fired = false
+                    },
+                    onVerticalDrag = { change, dy ->
+                        total += dy
+                        if (!fired && total > swipeDown) {
+                            fired = true
+                            change.consume()
+                            vm.closeMenus()
+                            vm.expandNotifications()
+                        }
                     },
                 )
             }
     ) {
-        val cols = floor(maxWidth / cellW).toInt().coerceAtLeast(1)
-        val rows = floor((maxHeight - topPad) / cellH).toInt().coerceAtLeast(1)
-        val cellWpx = with(density) { cellW.toPx() }
+        if (!imeOpen || heldHeight[0] == 0.dp) heldHeight[0] = maxHeight
+        val gridHeight = if (imeOpen) heldHeight[0] else maxHeight
+        // A docked Programs bar takes its width from the desktop. The grid is sized as if it weren't
+        // there and the cells are narrowed to fit, so docking or hiding the bar never moves an icon.
+        val fullWidth = maxWidth + if (vm.programsBarDocked) PROGRAMS_BAR_DP.dp else 0.dp
+        val cols = floor(fullWidth / cellW).toInt().coerceAtLeast(1)
+        val rows = floor((gridHeight - topPad) / cellH).toInt().coerceAtLeast(1)
+        val cellWpx = minOf(with(density) { cellW.toPx() }, with(density) { maxWidth.toPx() } / cols)
+        val iconCellW = with(density) { cellWpx.toDp() }
         // Stretch the rows to use the full height, so the bottom row sits right above the taskbar
         // instead of leaving a gap of up to one row there.
-        val cellHpx = maxOf(with(density) { cellH.toPx() }, with(density) { (maxHeight - topPad).toPx() } / rows)
+        val cellHpx = maxOf(with(density) { cellH.toPx() }, with(density) { (gridHeight - topPad).toPx() } / rows)
         val topPx = with(density) { topPad.toPx() }
         // spread leftover width evenly so the grid is centred
         val padX = ((with(density) { maxWidth.toPx() } - cols * cellWpx) / 2f).coerceAtLeast(0f)
+        geo[0] = padX; geo[1] = topPx; geo[2] = cellWpx; geo[3] = cellHpx; geo[4] = cols.toFloat(); geo[5] = rows.toFloat()
 
-        LaunchedEffect(cols, rows, vm.desktop.size) { vm.fitToGrid(cols, rows, fromScreen = true) }
+        LaunchedEffect(cols, rows, vm.desktop.size) {
+            // A size that only lasts a moment (a window resizing, a transition) shouldn't rearrange
+            // the icons: wait until it has settled. The very first layout goes straight through.
+            if (vm.gridKnown) delay(400)
+            vm.fitToGrid(cols, rows, fromScreen = true)
+        }
         LaunchedEffect(cols, rows, maxWidth, maxHeight, navBottom, scale) {
             vm.reportLayout(
                 widthDp = maxWidth.value,
@@ -137,6 +188,7 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     visual = visual,
                     selected = vm.selectedId == slot.id,
                     scale = scale,
+                    cellWidth = iconCellW,
                     modifier = Modifier
                         .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                         .zIndex(if (dragging) 10f else 0f)
@@ -183,12 +235,13 @@ private fun DesktopIcon(
     visual: Visual,
     selected: Boolean,
     scale: Float,
+    cellWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalW95Theme.current
     Column(
         modifier
-            .width((CELL_W_DP * scale).dp)
+            .width(cellWidth)
             .height((CELL_H_DP * scale).dp)
             .padding(top = 6.dp, start = 2.dp, end = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

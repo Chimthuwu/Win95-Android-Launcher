@@ -118,6 +118,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var labels by mutableStateOf<Map<String, String>>(emptyMap())
         private set
+    /** Folders on the desktop (Folders.kt). Their desktop places are ordinary slots in [desktop]. */
+    var folders by mutableStateOf<List<DesktopFolder>>(emptyList())
+        private set
     private var iconB64: Map<String, String> = emptyMap()
     private var iconBitmaps by mutableStateOf<Map<String, ImageBitmap>>(emptyMap())
     private val iconCache = HashMap<String, ImageBitmap>()
@@ -140,6 +143,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var gridCols = 4
     private var gridRows = 7
     private var layoutKnown = false
+    /** Whether the desktop has reported its real grid size yet. */
+    val gridKnown: Boolean get() = layoutKnown
 
     // PC bridge
     var bridgeEnabled by mutableStateOf(false)
@@ -338,7 +343,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ config (single source of truth)
 
-    fun currentConfig(): LauncherConfig = LauncherConfig(theme, desktop.toList(), labels, iconB64)
+    fun currentConfig(): LauncherConfig = LauncherConfig(theme, desktop.toList(), labels, iconB64, folders)
 
     private fun loadConfig() {
         val saved = prefs.getString(KEY_CONFIG, null)?.let { LauncherConfig.parse(it) }
@@ -346,6 +351,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         theme = cfg.theme
         labels = cfg.labels
         setIcons(cfg.icons)
+        folders = cfg.folders
         desktop.clear()
         desktop.addAll(cfg.desktop)
     }
@@ -374,7 +380,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         theme = cfg.theme
         labels = cfg.labels
         setIcons(cfg.icons)
+        folders = cfg.folders
         val known = knownIds()
+        if (known != null) folders = folders.map { f -> f.copy(items = f.items.filter { it in known }) }
         val slots = cfg.desktop.filter { known == null || it.id in known }
         desktop.clear()
         desktop.addAll(slots)
@@ -387,6 +395,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (apps.isEmpty()) return null
         val out = HashSet<String>(SYSTEM_IDS)
         apps.forEach { out.add(it.id) }
+        folders.forEach { out.add(it.id) }
         return out
     }
 
@@ -488,8 +497,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             val installed = HashSet<String>()
             apps.forEach { installed.add(it.id) }
             val gone = desktop.filter { it.id.startsWith("app:") && it.id !in installed }
-            if (gone.isNotEmpty()) {
+            val pruned = folders.map { f -> f.copy(items = f.items.filter { it in installed }) }
+            if (gone.isNotEmpty() || pruned != folders) {
                 desktop.removeAll(gone)
+                folders = pruned
                 persist()
             }
         }
@@ -507,7 +518,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         SYS_DOCS -> "My Documents"
         SYS_BIN -> "Recycle Bin"
         SYS_NETWORK -> "Network Neighborhood"
-        else -> apps.firstOrNull { it.id == id }?.label
+        else -> if (isFolderId(id)) folderOf(id)?.name else apps.firstOrNull { it.id == id }?.label
     }
 
     /** What the desktop shows under an icon: the PC-set name if there is one. */
@@ -517,14 +528,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         iconBitmaps[id]?.let { return Visual.Img(it) }
         return when (id) {
             SYS_COMPUTER, SYS_DOCS, SYS_BIN, SYS_NETWORK -> Visual.Art(baseArt(id))
-            else -> apps.firstOrNull { it.id == id }?.let { appVisual(it) }
+            else -> if (isFolderId(id)) folderOf(id)?.let { Visual.Art(folderArt(it.icon)) } else apps.firstOrNull { it.id == id }?.let { appVisual(it) }
         }
     }
 
     private fun bridgeItems(): List<BridgeItem> {
         val sys = SYSTEM_IDS.map { id -> BridgeItem(id, baseLabel(id) ?: id, baseArt(id).image.asAndroidBitmap(), "sys") }
         val installed = apps.map { BridgeItem(it.id, it.label, appImage(it).asAndroidBitmap(), "app") }
-        return sys + installed
+        val dirs = folders.map { BridgeItem(it.id, it.name, folderArt(it.icon).image.asAndroidBitmap(), "folder") }
+        return sys + dirs + installed
     }
 
     // ------------------------------------------------------------------ desktop grid
@@ -665,19 +677,117 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
-    /** Drop a dragged icon on a cell. Dropping an app on the Recycle Bin deletes the shortcut. */
+    /**
+     * Drop a dragged icon on a cell. On an empty cell it moves there; on another icon the two trade
+     * places. An app dropped on a folder goes into it; an app or folder dropped on the Recycle Bin is
+     * deleted (the program stays installed).
+     */
     fun dropIcon(id: String, col: Int, row: Int) {
-        val idx = desktop.indexOfFirst { it.id == id }
-        if (idx < 0) return
+        if (desktop.none { it.id == id }) return
         val occupant = desktop.firstOrNull { it.id != id && it.col == col && it.row == row }
-        if (occupant?.id == SYS_BIN && id.startsWith("app:")) {
-            removeShortcut(id)
+        if (occupant?.id == SYS_BIN && (id.startsWith("app:") || isFolderId(id))) {
+            if (isFolderId(id)) openWindow(WinKind.FolderDelete(id)) else removeShortcut(id)
             return
         }
-        val taken = takenCells(except = id)
-        val target = if (cellKey(col, row) !in taken) col to row else nearestFree(col, row, taken)
-        desktop[idx] = DesktopSlot(id, target.first, target.second)
+        if (occupant != null && isFolderId(occupant.id) && id.startsWith("app:")) {
+            addToFolder(occupant.id, listOf(id))
+            return
+        }
+        val moved = DesktopGrid.drop(desktop.toList(), id, col, row, gridCols, gridRows)
+        desktop.clear()
+        desktop.addAll(moved)
         persist()
+    }
+
+    // ------------------------------------------------------------------ folders
+
+    fun folderOf(id: String): DesktopFolder? = folders.firstOrNull { it.id == id }
+
+    /** The programs in a folder that are installed right now, in the folder's order. */
+    fun folderApps(id: String): List<AppEntry> {
+        val f = folderOf(id) ?: return emptyList()
+        val byId = apps.associateBy { it.id }
+        return f.items.mapNotNull { byId[it] }
+    }
+
+    private fun changeFolder(id: String, change: (DesktopFolder) -> DesktopFolder) {
+        folders = folders.map { if (it.id == id) change(it) else it }
+        persist()
+    }
+
+    /** Desktop > New Folder: a "New Folder" near (col, row), then its Rename box. */
+    fun createFolder(col: Int?, row: Int?) {
+        val id = FOLDER_PREFIX + java.util.UUID.randomUUID().toString().take(8)
+        val name = newFolderName(folders.map { it.name })
+        folders = folders + DesktopFolder(id, name)
+        val taken = takenCells()
+        val cell = if (col != null && row != null) nearestFree(col, row, taken) else firstFree(taken)
+        desktop.add(DesktopSlot(id, cell?.first ?: -1, cell?.second ?: -1))
+        persist()
+        openWindow(WinKind.FolderRename(id))
+    }
+
+    fun renameFolder(id: String, name: String): String? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return "You must type a name."
+        if (clean.length > 60) return "The name is too long."
+        labels = labels - id // the folder's own name is what shows
+        changeFolder(id) { it.copy(name = clean) }
+        bridge?.broadcastItems(bridgeItems())
+        return null
+    }
+
+    fun setFolderIcon(id: String, key: String) {
+        if (iconB64.containsKey(id)) setIcons(iconB64 - id) // a picture from the PC would hide the choice
+        changeFolder(id) { it.copy(icon = key) }
+        bridge?.broadcastItems(bridgeItems())
+    }
+
+    /** Puts apps into a folder, taking them off the desktop and out of any other folder. */
+    fun addToFolder(folderId: String, appIds: List<String>) {
+        val add = appIds.filter { !isFolderId(it) }
+        if (add.isEmpty() || folderOf(folderId) == null) return
+        folders = folders.map { f ->
+            if (f.id == folderId) f.copy(items = f.items + add.filter { it !in f.items })
+            else f.copy(items = f.items - add.toSet())
+        }
+        desktop.removeAll { it.id in add }
+        persist()
+    }
+
+    /** Takes an app out of a folder; with [toDesktop] it gets a desktop shortcut instead. */
+    fun removeFromFolder(folderId: String, appId: String, toDesktop: Boolean) {
+        folders = folders.map { f -> if (f.id == folderId) f.copy(items = f.items - appId) else f }
+        if (toDesktop && desktop.none { it.id == appId }) {
+            val cell = firstFree(takenCells())
+            desktop.add(DesktopSlot(appId, cell?.first ?: -1, cell?.second ?: -1))
+        }
+        persist()
+    }
+
+    /** Deletes a folder and the shortcuts in it. The programs themselves stay installed. */
+    fun deleteFolder(id: String) {
+        folders = folders.filter { it.id != id }
+        desktop.removeAll { it.id == id }
+        labels = labels - id
+        if (iconB64.containsKey(id)) setIcons(iconB64 - id)
+        windows.removeAll { w ->
+            when (val k = w.kind) {
+                is WinKind.Folder -> k.id == id
+                is WinKind.FolderRename -> k.id == id
+                is WinKind.FolderIcon -> k.id == id
+                is WinKind.FolderAdd -> k.id == id
+                else -> false
+            }
+        }
+        persist()
+        bridge?.broadcastItems(bridgeItems())
+    }
+
+    /** What a window is called: a folder's window carries the folder's name. */
+    fun titleOf(kind: WinKind): String = when (kind) {
+        is WinKind.Folder -> labelOf(kind.id) ?: kind.title
+        else -> kind.title
     }
 
     fun lineUp() {
@@ -799,7 +909,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun desktopMenu(): List<MenuEntry> = listOf(
+    /** The desktop's own menu; [cell] is where it was opened, so a new folder appears there. */
+    fun desktopMenu(cell: Pair<Int, Int>? = null): List<MenuEntry> = listOf(
+        MenuItem("New Folder", Art.folder) {
+            closeMenus()
+            createFolder(cell?.first, cell?.second)
+        },
+        MenuSeparator,
         MenuItem("Line Up Icons") { lineUp() },
         MenuItem("Refresh") { refreshApps() },
         MenuSeparator,
@@ -815,6 +931,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 MenuItem("Properties") { start(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS), "My Computer") },
             )
             id.startsWith("sys:") -> listOf(open)
+            isFolderId(id) -> listOf(
+                open,
+                MenuItem("Add Programs...") { openWindow(WinKind.FolderAdd(id)) },
+                MenuSeparator,
+                MenuItem("Rename") { openWindow(WinKind.FolderRename(id)) },
+                MenuItem("Change Icon...") { openWindow(WinKind.FolderIcon(id)) },
+                MenuItem("Delete") { openWindow(WinKind.FolderDelete(id)) },
+            )
             else -> {
                 val app = apps.firstOrNull { it.id == id }
                 listOf(
@@ -850,7 +974,20 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             SYS_DOCS -> files.openExplorer()
             SYS_NETWORK -> openWindow(WinKind.Network)
             SYS_BIN -> files.openRecycleBin()
-            else -> apps.firstOrNull { it.id == id }?.let { launch(it) }
+            else -> if (isFolderId(id)) {
+                if (folderOf(id) != null) openWindow(WinKind.Folder(id))
+            } else apps.firstOrNull { it.id == id }?.let { launch(it) }
+        }
+    }
+
+    /** Pulls down Android's notification shade, like swiping down on the stock home screen does. */
+    @android.annotation.SuppressLint("WrongConstant")
+    fun expandNotifications() {
+        try {
+            val bar = ctx.getSystemService("statusbar") ?: return
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(bar)
+        } catch (_: Throwable) {
+            // Not offered on this phone: swiping from the very top still works.
         }
     }
 
@@ -977,7 +1114,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         start(intent, app.label)
     }
 
-    private fun appInfo(app: AppEntry) {
+    fun appInfo(app: AppEntry) {
         closeMenus()
         app.user?.let { user ->
             try {

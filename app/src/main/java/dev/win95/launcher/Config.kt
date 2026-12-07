@@ -27,6 +27,8 @@ data class LauncherConfig(
     val labels: Map<String, String> = emptyMap(),
     /** Custom icons (item id -> base64 PNG). */
     val icons: Map<String, String> = emptyMap(),
+    /** Folders on the desktop and the app shortcuts inside them (Folders.kt). */
+    val folders: List<DesktopFolder> = emptyList(),
 ) {
     fun toJson(): JSONObject {
         val t = JSONObject()
@@ -41,12 +43,19 @@ data class LauncherConfig(
         labels.forEach { (k, v) -> l.put(k, v) }
         val i = JSONObject()
         icons.forEach { (k, v) -> i.put(k, v) }
+        val f = JSONArray()
+        folders.forEach { folder ->
+            val items = JSONArray()
+            folder.items.forEach { items.put(it) }
+            f.put(JSONObject().put("id", folder.id).put("name", folder.name).put("icon", folder.icon).put("items", items))
+        }
         return JSONObject()
             .put("v", VERSION)
             .put("theme", t)
             .put("desktop", d)
             .put("labels", l)
             .put("icons", i)
+            .put("folders", f)
     }
 
     companion object {
@@ -58,6 +67,7 @@ data class LauncherConfig(
         private const val MAX_LABEL = 60
         private const val MAX_ENTRIES = 300
         private const val MAX_ICON_B64 = 120_000
+        private const val MAX_FOLDERS = 60
 
         /** Lenient parse: anything missing or malformed falls back to [base]'s value. */
         fun fromJson(o: JSONObject, base: LauncherConfig = LauncherConfig()): LauncherConfig {
@@ -103,7 +113,29 @@ data class LauncherConfig(
                 out
             } ?: base.icons
 
-            return LauncherConfig(theme, desktop, labels, icons)
+            // Missing (an older PC editor): keep the folders we have.
+            val folders = o.optJSONArray("folders")?.let { arr ->
+                val seen = HashSet<String>()
+                val out = ArrayList<DesktopFolder>()
+                for (n in 0 until minOf(arr.length(), MAX_FOLDERS)) {
+                    val f = arr.optJSONObject(n) ?: continue
+                    val id = f.optString("id")
+                    if (!isFolderId(id) || id.length > MAX_ID || !seen.add(id)) continue
+                    val name = f.optString("name").trim().take(MAX_LABEL).ifEmpty { "New Folder" }
+                    val items = ArrayList<String>()
+                    f.optJSONArray("items")?.let { a ->
+                        for (k in 0 until minOf(a.length(), MAX_SLOTS)) {
+                            val item = a.optString(k)
+                            if (item.isNotEmpty() && item.length <= MAX_ID && !isFolderId(item) && item !in items) items.add(item)
+                        }
+                    }
+                    val icon = f.optString("icon").take(40).ifEmpty { DEFAULT_FOLDER_ICON }
+                    out.add(DesktopFolder(id, name, items, icon))
+                }
+                out
+            } ?: base.folders
+
+            return LauncherConfig(theme, desktop, labels, icons, folders)
         }
 
         fun parse(text: String, base: LauncherConfig = LauncherConfig()): LauncherConfig? = try {

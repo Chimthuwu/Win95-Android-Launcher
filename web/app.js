@@ -570,7 +570,7 @@ function renderSelected() {
   box.append(
     h('div', { class: 'item-head' },
       h('img', { src: iconSrc(id), alt: '' }),
-      h('div', {}, h('b', { text: it.label }), h('div', { class: 'hint', text: it.kind === 'sys' ? 'Built-in' : 'App' })),
+      h('div', {}, h('b', { text: it.label }), h('div', { class: 'hint', text: it.kind === 'sys' ? 'Built-in' : it.kind === 'folder' ? 'Folder' : 'App' })),
     ),
     h('div', { class: 'form-row' }, h('span', { text: 'Name on desktop' }), nameInput),
     h('div', { class: 'btn-row' },

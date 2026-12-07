@@ -79,7 +79,7 @@ fun Taskbar(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
                         val focused = vm.focusedId
                         for (win in vm.windows.toList().sortedBy { it.id }) {
-                            TaskButton(win, active = win.id == focused, width = w) { vm.toggleWindow(win.id) }
+                            TaskButton(win, vm.titleOf(win.kind), active = win.id == focused, width = w) { vm.toggleWindow(win.id) }
                         }
                     }
                 }
@@ -127,7 +127,7 @@ private fun Grip() {
 }
 
 @Composable
-private fun TaskButton(win: Win, active: Boolean, width: Dp, onClick: () -> Unit) {
+private fun TaskButton(win: Win, title: String, active: Boolean, width: Dp, onClick: () -> Unit) {
     Box(
         Modifier
             .width(width)
@@ -140,7 +140,7 @@ private fun TaskButton(win: Win, active: Boolean, width: Dp, onClick: () -> Unit
         Row(verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(win.kind.art(), 18.dp)
             Spacer(Modifier.width(5.dp))
-            W95Text(win.kind.title, bold = active, size = 13.sp)
+            W95Text(title, bold = active, size = 13.sp)
         }
     }
 }

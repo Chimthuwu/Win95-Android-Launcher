@@ -36,6 +36,33 @@ object DesktopGrid {
     }
 
     /**
+     * [id] dropped on (col, row): onto an empty cell it simply moves; onto another icon the two trade
+     * places (the other one goes where the dragged icon came from, or to the nearest free cell if the
+     * dragged icon had no place). Returns the new slots, in the same order.
+     */
+    fun drop(slots: List<DesktopSlot>, id: String, col: Int, row: Int, cols: Int, rows: Int): List<DesktopSlot> {
+        val from = slots.firstOrNull { it.id == id } ?: return slots
+        if (from.col == col && from.row == row) return slots
+        val occupant = slots.firstOrNull { it.id != id && it.col == col && it.row == row }
+        return slots.map { s ->
+            when {
+                s.id == id -> DesktopSlot(id, col, row)
+                s === occupant -> {
+                    if (from.col in 0 until cols && from.row in 0 until rows) DesktopSlot(s.id, from.col, from.row)
+                    else {
+                        val taken = HashSet<Long>()
+                        for (o in slots) if (o.id != s.id && o.col >= 0) taken.add(cellKey(o.col, o.row))
+                        taken.add(cellKey(col, row))
+                        val cell = nearestFree(col, row, cols, rows, taken)
+                        if (cellKey(cell.first, cell.second) in taken) DesktopSlot(s.id, -1, -1) else DesktopSlot(s.id, cell.first, cell.second)
+                    }
+                }
+                else -> s
+            }
+        }
+    }
+
+    /**
      * Moves [slots] from a prevCols x prevRows grid onto a cols x rows one. Icons get the place they
      * had last time this size was used ([saved]); others are mapped across proportionally, with icons
      * in the lower half kept the same distance from the bottom (so a bottom "dock" row stays at the

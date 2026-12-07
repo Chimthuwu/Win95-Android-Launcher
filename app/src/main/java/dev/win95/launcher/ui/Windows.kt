@@ -85,6 +85,9 @@ fun WinKind.art(): PixelArt = when (this) {
     is WinKind.Message -> icon.art()
     is WinKind.Rename -> fileArt(File(path))
     is WinKind.Delete -> Art.warning
+    is WinKind.Folder, is WinKind.FolderRename, is WinKind.FolderAdd -> Art.folder
+    is WinKind.FolderIcon -> Art.folder
+    is WinKind.FolderDelete -> Art.warning
 }
 
 fun MsgIcon.art(): PixelArt = when (this) {
@@ -106,8 +109,8 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                 if (!win.minimized) {
                     val close = { vm.closeWindow(win.id) }
                     W95Window(
-                        title = win.kind.title,
-                        icon = win.kind.art(),
+                        title = vm.titleOf(win.kind),
+                        icon = if (win.kind is WinKind.Folder) vm.folderOf(win.kind.id)?.let { dev.win95.launcher.folderArt(it.icon) } ?: Art.folder else win.kind.art(),
                         active = win.id == focused,
                         onClose = close,
                         onMinimize = { vm.minimizeWindow(win.id) },
@@ -142,6 +145,11 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             is WinKind.Message -> MessageContent(k, close)
                             is WinKind.Rename -> RenameContent(vm, File(k.path), close)
                             is WinKind.Delete -> DeleteContent(vm, File(k.path), close)
+                            is WinKind.Folder -> FolderContent(vm, k.id)
+                            is WinKind.FolderRename -> FolderRenameContent(vm, k.id, close)
+                            is WinKind.FolderIcon -> FolderIconContent(vm, k.id, close)
+                            is WinKind.FolderAdd -> FolderAddContent(vm, k.id, close)
+                            is WinKind.FolderDelete -> FolderDeleteContent(vm, k.id, close)
                         }
                     }
                 }

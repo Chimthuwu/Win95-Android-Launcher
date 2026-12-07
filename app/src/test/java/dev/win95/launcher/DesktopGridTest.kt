@@ -53,4 +53,29 @@ class DesktopGridTest {
         val out = DesktopGrid.carry(listOf(DesktopSlot("h", -1, -1)), 4, 6, 5, 8, emptyMap())
         assertEquals(DesktopSlot("h", -1, -1), out[0])
     }
+
+    @Test fun dropOnEmptyCellMoves() {
+        val out = DesktopGrid.drop(listOf(DesktopSlot("a", 0, 0), DesktopSlot("b", 1, 0)), "a", 2, 3, 4, 6)
+        assertEquals(listOf(DesktopSlot("a", 2, 3), DesktopSlot("b", 1, 0)), out)
+    }
+
+    @Test fun dropOnAnotherIconSwaps() {
+        val out = DesktopGrid.drop(listOf(DesktopSlot("a", 0, 0), DesktopSlot("b", 1, 2), DesktopSlot("c", 3, 3)), "a", 1, 2, 4, 6)
+        assertEquals(listOf(DesktopSlot("a", 1, 2), DesktopSlot("b", 0, 0), DesktopSlot("c", 3, 3)), out)
+    }
+
+    @Test fun newFolderNamesCountUp() {
+        assertEquals("New Folder", newFolderName(listOf("Games")))
+        assertEquals("New Folder (2)", newFolderName(listOf("new folder")))
+        assertEquals("New Folder (3)", newFolderName(listOf("New Folder", "New Folder (2)")))
+    }
+
+    @Test fun foldersSurviveTheConfigAndOlderEditorsKeepThem() {
+        val cfg = LauncherConfig(folders = listOf(DesktopFolder("folder:abc", "Games", listOf("app:x/y", "app:z/w"), "games")))
+        val back = LauncherConfig.parse(cfg.toJson().toString())!!
+        assertEquals(cfg.folders, back.folders)
+        // A config without "folders" (an older PC editor) leaves the folders alone.
+        val old = LauncherConfig.parse("{\"labels\":{}}", base = cfg)!!
+        assertEquals(cfg.folders, old.folders)
+    }
 }

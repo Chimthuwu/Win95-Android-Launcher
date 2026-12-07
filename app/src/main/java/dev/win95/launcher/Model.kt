@@ -76,6 +76,12 @@ sealed class WinKind(val title: String) {
     data class Rename(val path: String) : WinKind("Rename")
     data class Delete(val path: String) : WinKind("Confirm File Delete")
     data object RecycleBin : WinKind("Recycle Bin")
+    /** A desktop folder's window; its title is the folder's name (LauncherViewModel.titleOf). */
+    data class Folder(val id: String) : WinKind("Folder")
+    data class FolderRename(val id: String) : WinKind("Rename")
+    data class FolderIcon(val id: String) : WinKind("Change Icon")
+    data class FolderAdd(val id: String) : WinKind("Add Programs")
+    data class FolderDelete(val id: String) : WinKind("Confirm Folder Delete")
 }
 
 data class Win(val id: Int, val kind: WinKind, val minimized: Boolean = false)
