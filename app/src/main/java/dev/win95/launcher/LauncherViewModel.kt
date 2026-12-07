@@ -442,7 +442,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ PC bridge
 
-    fun setBridgeEnabled(on: Boolean) {
+    fun toggleBridge(on: Boolean) {
         prefs.edit().putBoolean(KEY_BRIDGE_ON, on).apply()
         if (on) startBridge() else stopBridge()
     }

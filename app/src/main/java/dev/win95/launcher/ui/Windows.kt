@@ -393,7 +393,7 @@ private fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
         )
     }
     Spacer(Modifier.height(6.dp))
-    W95Checkbox(vm.bridgeEnabled, "Allow my PC to connect", { vm.setBridgeEnabled(it) })
+    W95Checkbox(vm.bridgeEnabled, "Allow my PC to connect", { vm.toggleBridge(it) })
 
     if (vm.bridgeEnabled) {
         Spacer(Modifier.height(6.dp))
