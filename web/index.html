@@ -62,8 +62,7 @@
     <div id="startMenu" class="window hidden" role="menu">
       <div class="startBanner"><span><b>Win95</b> Launcher</span></div>
       <div class="startItems">
-        <a class="startItem" id="smApk" href="win95-launcher.apk" role="menuitem"><img src="icons/file_apk.png" alt="">Get the Android app</a>
-        <a class="startItem hidden" id="smDesktop" href="#" role="menuitem"><img src="icons/drive.png" alt="">Download for Windows</a>
+        <button class="startItem hidden" id="smDownloads" role="menuitem"><img src="icons/drive.png" alt="">Downloads...</button>
         <a class="startItem" href="https://github.com/Chimthuwu/Win95-Android-Launcher" target="_blank" rel="noopener" role="menuitem"><img src="icons/folder.png" alt="">Source code</a>
         <div class="startSep"></div>
         <button class="startItem" id="smAbout" role="menuitem"><img src="favicon.png" alt="">About Win95 Launcher...</button>
@@ -73,11 +72,44 @@
     <!-- taskbar: Start, and the desktop app download on the website -->
     <div id="taskbar">
       <button id="startBtn" class="startbtn" aria-haspopup="menu" aria-expanded="false"><img src="favicon.png" alt="">Start</button>
-      <a id="desktopDl" class="button hidden" href="#" download>
-        <img src="icons/drive.png" alt="">Download for Windows <span id="desktopDlSize"></span>
-      </a>
+      <button id="dlBtn" class="hidden"><img src="icons/drive.png" alt="">Click me!</button>
       <span class="spacer"></span>
       <span id="tray" class="tray sunken"></span>
+    </div>
+  </div>
+
+  <!-- ============ Downloads ============ -->
+  <div id="downloads" class="modal hidden">
+    <div class="window" style="width: 480px" role="dialog" aria-labelledby="dlTitle">
+      <div class="titlebar drag"><img src="icons/drive.png" alt="" class="tbIcon"><span class="title" id="dlTitle">Downloads</span>
+        <span class="spacer"></span><button class="small close" data-close aria-label="Close">&times;</button></div>
+      <div class="body about">
+        <div class="dlItem">
+          <img src="icons/file_apk.png" alt="" class="aboutLogo">
+          <div class="dlText">
+            <div class="aboutName">Win95 Launcher <span class="hint">for Android</span></div>
+            <p>The launcher itself. It replaces your phone's home screen with a Windows 95 desktop.</p>
+            <p class="hint">Android 8.0 or newer &middot; <span id="dlApkInfo"></span></p>
+            <div class="buttons left"><a class="button" href="win95-launcher.apk" download>Download APK</a></div>
+            <p class="hint">Easiest from your phone: scan the QR code on this page.</p>
+          </div>
+        </div>
+        <hr>
+        <div class="dlItem">
+          <img src="favicon.png" alt="" class="aboutLogo">
+          <div class="dlText">
+            <div class="aboutName">Win95 Launcher Bridge <span class="hint">for Windows</span></div>
+            <p>The companion app for your PC. Arrange your phone's desktop and theme, open apps on the phone,
+               and send files between your PC and phone over Wi-Fi.</p>
+            <p class="hint">Windows 10 or 11 &middot; <span id="dlExeInfo">installer</span></p>
+            <div class="buttons left"><a class="button" id="dlExe" href="#">Download installer</a></div>
+            <p class="hint">The installer isn't code-signed, so Windows may say <i>"Windows protected your PC"</i>
+               the first time: click <b>More info &rarr; Run anyway</b>. You can also skip the install and use
+               this page in any browser.</p>
+          </div>
+        </div>
+        <div class="buttons"><button class="default" data-close>Close</button></div>
+      </div>
     </div>
   </div>
 

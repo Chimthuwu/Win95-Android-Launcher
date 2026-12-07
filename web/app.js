@@ -974,8 +974,6 @@ async function setupTaskbar() {
   document.addEventListener('click', (e) => { if (!menu.contains(e.target)) setMenu(false); });
   menu.addEventListener('click', () => setTimeout(() => setMenu(false)));
   $('#smAbout').addEventListener('click', open);
-  // The APK link works on the website; elsewhere (desktop app, phone) the QR panel covers it
-  if (location.protocol !== 'https:') $('#smApk').classList.add('hidden');
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { close(); setMenu(false); } });
 
   const tick = () => { $('#tray').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
@@ -986,17 +984,32 @@ async function setupTaskbar() {
   const v = await get('version.json');
   if (v && v.versionName) $('#aboutVersion').textContent = 'Phone app version ' + v.versionName;
 
-  // The installer is offered on the website only, not inside the desktop app itself.
-  if (window.win95Desktop) return;
+  // Downloads window: on the website only (not inside the desktop app, nor on the phone's own page)
+  if (location.protocol !== 'https:' || window.win95Desktop) return;
+  const dlWin = $('#downloads');
+  const openDl = () => {
+    const w = dlWin.querySelector('.window');
+    w.style.left = w.style.top = '0px';
+    dlWin.classList.remove('hidden');
+  };
+  const closeDl = () => dlWin.classList.add('hidden');
+  dlWin.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeDl));
+  dlWin.addEventListener('click', (e) => { if (e.target === dlWin) closeDl(); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDl(); });
+  makeDraggable(dlWin.querySelector('.window'), dlWin.querySelector('.titlebar'));
+  $('#dlBtn').addEventListener('click', openDl);
+  $('#smDownloads').addEventListener('click', openDl);
+  $('#dlBtn').classList.remove('hidden');
+  $('#smDownloads').classList.remove('hidden');
+
+  if (v && v.versionName) $('#dlApkInfo').textContent = 'version ' + v.versionName;
   const dl = await get('download.json');
-  if (!dl || !/^https:\/\//.test(dl.url || '')) return;
-  const a = $('#desktopDl');
-  a.href = dl.url;
-  if (dl.size) $('#desktopDlSize').textContent = '(' + Math.round(dl.size / 1048576) + ' MB)';
-  a.title = 'Win95 Launcher Bridge for Windows' + (dl.version ? ' ' + dl.version : '') + ': edit your phone and send files from your PC';
-  a.classList.remove('hidden');
-  $('#smDesktop').href = dl.url;
-  $('#smDesktop').classList.remove('hidden');
+  if (dl && /^https:\/\//.test(dl.url || '')) {
+    $('#dlExe').href = dl.url;
+    $('#dlExeInfo').textContent = 'version ' + dl.version + (dl.size ? ', ' + Math.round(dl.size / 1048576) + ' MB' : '');
+  } else {
+    $('#dlExe').classList.add('hidden');
+  }
 }
 
 /** Lets a window be moved by dragging [handle] (mouse, pen or touch); kept on screen. */
