@@ -565,6 +565,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun startBridge() {
         if (bridge != null) return
         val b = Bridge(bridgeHost, ctx.assets) { tokenRaw }
+        b.files = dev.win95.launcher.bridge.FileTransfer(
+            root = { if (hasFileAccess()) storageRoot else null },
+            onChanged = { viewModelScope.launch { explorerDir?.let { browse(it) } } },
+        )
         if (b.start(Bridge.DEFAULT_PORT)) {
             bridge = b
             startAlias()
@@ -741,13 +745,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     /** Re-checked whenever we come back to the front, e.g. after granting access in Settings. */
+    /** Safe from any thread (the PC file transfer asks from its own). */
+    fun hasFileAccess(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Environment.isExternalStorageManager()
+    } else {
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
     fun refreshFileAccess() {
-        fileAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
-        }
+        fileAccess = hasFileAccess()
         if (fileAccess && windows.any { it.kind == WinKind.Explorer }) browse(explorerDir ?: storageRoot)
     }
 

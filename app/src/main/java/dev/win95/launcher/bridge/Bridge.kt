@@ -74,6 +74,9 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
     private var failedHellos = 0
     private var lockedUntil = 0L
 
+    /** PC <-> phone file transfer; set before start(). */
+    var files: FileTransfer? = null
+
     var port: Int = -1
         private set
 
@@ -93,6 +96,7 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
 
     fun stop() {
         server.stop()
+        files?.stop()
         authed.clear()
         sender.shutdownNow()
         port = -1
@@ -182,6 +186,8 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
             return
         }
 
+        if (files?.handle(c, type, msg) == true) return
+
         when (type) {
             "setConfig" -> {
                 val obj = msg.optJSONObject("config") ?: return
@@ -265,6 +271,15 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
             "style.css" to "text/css; charset=utf-8",
             "vendor/qrcode.js" to "text/javascript; charset=utf-8",
             "favicon.png" to "image/png",
+            "icons/folder.png" to "image/png",
+            "icons/drive.png" to "image/png",
+            "icons/file_image.png" to "image/png",
+            "icons/file_video.png" to "image/png",
+            "icons/file_audio.png" to "image/png",
+            "icons/file_text.png" to "image/png",
+            "icons/file_zip.png" to "image/png",
+            "icons/file_apk.png" to "image/png",
+            "icons/file_blank.png" to "image/png",
         )
 
         private const val TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

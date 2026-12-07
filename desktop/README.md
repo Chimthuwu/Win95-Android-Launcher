@@ -54,6 +54,11 @@ and drops silent clients after 60 s.
 | PC -> phone | `setConfig {config}` | replace the config (phone sanitises it and echoes `config`) |
 | PC -> phone | `getConfig`, `getItems`, `ping` | request state / keep alive |
 | PC -> phone | `launch {id}` | open an app or system item on the phone |
+| PC -> phone | `fs.list {req,path}` | list a folder of the phone's shared storage (`""` = root, shown as `C:\`) |
+| PC -> phone | `fs.read {req,path,offset}` | read up to 256 KB of a file -> `fs.data {req,offset,size,data(base64),eof}` |
+| PC -> phone | `fs.write {req,path,offset,data,last}` | append to `<name>.part`; on `last` it is renamed (to `name (2).ext` if taken) -> `fs.ok` |
+| PC -> phone | `fs.mkdir {req,path}`, `fs.delete {req,path}` | new folder / delete (folders recursively) -> `fs.ok` |
+| phone -> PC | `fs.error {req,message}` | a file request failed; paths outside shared storage are always refused |
 | phone -> PC | `welcome {protocol, app, version, device}` | login OK |
 | phone -> PC | `layout {desktopW, desktopH, top, nav, padX, cellW, cellH, taskbar, cols, rows}` | grid geometry in dp |
 | phone -> PC | `items {items:[{id,label,kind,icon}]}` | launchable things; `icon` is base64 PNG |

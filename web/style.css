@@ -193,3 +193,19 @@ button.small { min-width: 0; padding: 3px 8px; }
 #connect { gap: 24px; flex-wrap: wrap; }
 .qr { background: #fff; padding: 8px; width: fit-content; margin: 8px auto; }
 .qr img { display: block; image-rendering: pixelated; }
+
+/* ---- Files tab ---- */
+.fsbar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.fsbar .field { flex: 1; min-width: 0; }
+.fsbar button img { width: 16px; height: 16px; image-rendering: pixelated; vertical-align: -3px; }
+.fspath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 6px; background: #fff; }
+.list.tall.fslist { height: calc(100vh - 380px); min-height: 160px; margin-top: 0; }
+.fslist.drop { outline: 2px dashed var(--navy); outline-offset: -4px; background: #e8f0ff; }
+.fslist .size { color: var(--shadow); font-size: 12px; flex: none; }
+.fslist .row { user-select: none; }
+.fsbuttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fsbuttons button { min-width: 0; padding: 4px 10px; }
+.fsmsg { margin-top: 6px; font-size: 13px; min-height: 1em; }
+.fsmsg.err { color: #800000; }
+.bar { height: 18px; margin-top: 4px; padding: 2px; }
+.bar > div { height: 100%; width: 0; background: var(--navy); }

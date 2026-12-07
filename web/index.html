@@ -76,6 +76,7 @@
           <button data-tab="desktop" class="tab active">Desktop</button>
           <button data-tab="theme" class="tab">Theme</button>
           <button data-tab="apps" class="tab">Apps</button>
+          <button data-tab="files" class="tab">Files</button>
         </div>
 
         <div id="tab-desktop" class="tabpage">
@@ -95,6 +96,33 @@
           <input id="appSearch" class="field" placeholder="Search apps…" autocomplete="off">
           <div id="appList" class="list sunken tall"></div>
           <p class="hint">Click <b>Add</b>, or drag a row onto the phone.</p>
+        </div>
+
+        <div id="tab-files" class="tabpage hidden">
+          <div class="fsbar">
+            <button id="fsUp" class="small" title="Up one level"><img src="icons/folder.png" alt="">&nbsp;Up</button>
+            <div id="fsPath" class="field fspath">C:\</div>
+            <button id="fsRefresh" class="small" title="Refresh">&#x21bb;</button>
+          </div>
+          <div id="fsList" class="list sunken tall fslist"></div>
+          <div id="fsNewRow" class="fsbar hidden">
+            <input id="fsNewName" class="field" placeholder="New Folder" autocomplete="off" spellcheck="false">
+            <button id="fsNewOk" class="small default">OK</button>
+            <button id="fsNewCancel" class="small">Cancel</button>
+          </div>
+          <div class="fsbuttons">
+            <button id="fsUpload">Send to phone&hellip;</button>
+            <button id="fsDownload" disabled>Save to PC</button>
+            <button id="fsNewFolder">New Folder</button>
+            <button id="fsDelete" disabled>Delete</button>
+          </div>
+          <div id="fsProgress" class="hidden">
+            <div id="fsProgressText" class="fsmsg"></div>
+            <div class="bar sunken"><div id="fsProgressBar"></div></div>
+          </div>
+          <div id="fsStatus" class="fsmsg"></div>
+          <p class="hint">Drag files from your PC onto the list to send them to the phone. Double-click a file to save it to your PC.</p>
+          <input type="file" id="fsPick" multiple hidden>
         </div>
       </aside>
     </div>

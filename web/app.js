@@ -152,6 +152,7 @@ function onClosed(sock, addr, code) {
   ws = null;
   clearInterval(pingTimer);
   setLive(false);
+  fsFailAll('The connection to the phone was lost.');
   if (!wantConnected) { show('connect'); return; }
   if (everConnected) {
     show('connect');
@@ -197,6 +198,9 @@ function onMessage(msg) {
       break;
     case 'config':
       applyIncoming(msg.config);
+      break;
+    case 'fs.list': case 'fs.data': case 'fs.ok': case 'fs.error':
+      fsReply(msg);
       break;
     case 'error':
       lastError = msg.message || 'The phone refused the connection.';
@@ -683,6 +687,259 @@ async function setupInstall() {
   $('#install').classList.remove('hidden');
 }
 
+// ---------------------------------------------------------------------------------------------
+// Files: browse the phone's storage, send files to it, save files from it
+// ---------------------------------------------------------------------------------------------
+
+const FS_CHUNK = 256 * 1024; // the phone sends and accepts at most this much per message
+const FS = { path: '', entries: [], sel: null, loaded: false, busy: false, reqs: new Map(), nextReq: 1 };
+
+/** One request to the phone; resolves with its reply (fs.list / fs.data / fs.ok), rejects on fs.error. */
+function fsRequest(obj) {
+  return new Promise((resolve, reject) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) { reject(new Error('Not connected to the phone.')); return; }
+    const req = FS.nextReq++;
+    const timer = setTimeout(() => {
+      FS.reqs.delete(req);
+      reject(new Error('The phone did not answer.'));
+    }, 60000);
+    FS.reqs.set(req, { resolve, reject, timer });
+    send({ ...obj, req });
+  });
+}
+
+function fsReply(msg) {
+  const p = FS.reqs.get(msg.req);
+  if (!p) return;
+  FS.reqs.delete(msg.req);
+  clearTimeout(p.timer);
+  if (msg.type === 'fs.error') p.reject(new Error(msg.message || 'The phone refused.'));
+  else p.resolve(msg);
+}
+
+function fsFailAll(why) {
+  for (const p of FS.reqs.values()) { clearTimeout(p.timer); p.reject(new Error(why)); }
+  FS.reqs.clear();
+  FS.loaded = false;
+}
+
+const fsJoin = (dir, name) => (dir ? dir + '/' : '') + name;
+const fsDos = (path) => 'C:\\' + path.replace(/\//g, '\\');
+
+function fsSize(n) {
+  if (n < 1024) return n + ' bytes';
+  if (n < 1048576) return Math.round(n / 1024) + 'KB';
+  if (n < 1073741824) return (n / 1048576).toFixed(1) + 'MB';
+  return (n / 1073741824).toFixed(2) + 'GB';
+}
+
+function fsIcon(e) {
+  if (e.dir) return 'icons/folder.png';
+  const ext = (e.name.split('.').pop() || '').toLowerCase();
+  if (/^(jpe?g|png|gif|bmp|webp|heic|heif)$/.test(ext)) return 'icons/file_image.png';
+  if (/^(mp4|mkv|mov|avi|webm|3gp)$/.test(ext)) return 'icons/file_video.png';
+  if (/^(mp3|wav|ogg|flac|m4a|aac|opus|midi?)$/.test(ext)) return 'icons/file_audio.png';
+  if (/^(txt|md|log|csv|json|xml|html?|pdf|docx?)$/.test(ext)) return 'icons/file_text.png';
+  if (/^(zip|rar|7z|tar|gz)$/.test(ext)) return 'icons/file_zip.png';
+  if (/^(apks?|xapk)$/.test(ext)) return 'icons/file_apk.png';
+  return 'icons/file_blank.png';
+}
+
+function fsStatus(text, err = false) {
+  const el = $('#fsStatus');
+  el.textContent = text;
+  el.classList.toggle('err', err);
+}
+
+function fsProgress(text, frac) {
+  $('#fsProgress').classList.toggle('hidden', text == null);
+  if (text == null) return;
+  $('#fsProgressText').textContent = text;
+  $('#fsProgressBar').style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
+}
+
+async function fsOpen(path) {
+  try {
+    const m = await fsRequest({ type: 'fs.list', path });
+    FS.path = m.path;
+    FS.entries = m.entries;
+    FS.sel = null;
+    FS.loaded = true;
+    fsStatus(m.entries.length + ' object(s)');
+  } catch (e) {
+    fsStatus(e.message, true);
+  }
+  fsRender();
+}
+
+function fsRender() {
+  $('#fsPath').textContent = fsDos(FS.path);
+  $('#fsUp').disabled = !FS.path || FS.busy;
+  const sel = FS.entries.find((e) => e.name === FS.sel);
+  $('#fsDownload').disabled = !sel || sel.dir || FS.busy;
+  $('#fsDelete').disabled = !sel || FS.busy;
+  $('#fsUpload').disabled = FS.busy;
+  $('#fsNewFolder').disabled = FS.busy;
+  const list = $('#fsList');
+  list.replaceChildren(...FS.entries.map((e) => h('div', {
+    class: 'row' + (e.name === FS.sel ? ' sel' : ''),
+    title: e.dir ? e.name : e.name + ' (' + fsSize(e.size) + ')',
+    onclick: () => { FS.sel = e.name; fsRender(); },
+    ondblclick: () => { if (FS.busy) return; if (e.dir) fsOpen(fsJoin(FS.path, e.name)); else fsDownload(e); },
+  }, h('img', { src: fsIcon(e), alt: '' }), h('span', { class: 'name', text: e.name }),
+     e.dir ? null : h('span', { class: 'size', text: fsSize(e.size) }))));
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToB64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+/** Phone -> PC: pulls the file in chunks, then hands it to the browser as a download. */
+async function fsDownload(e) {
+  FS.busy = true;
+  fsRender();
+  const path = fsJoin(FS.path, e.name);
+  const parts = [];
+  let offset = 0;
+  try {
+    for (;;) {
+      const m = await fsRequest({ type: 'fs.read', path, offset });
+      const bytes = b64ToBytes(m.data);
+      parts.push(bytes);
+      offset += bytes.length;
+      fsProgress('Copying ' + e.name + ' to your PC…  ' + fsSize(offset) + ' of ' + fsSize(m.size), m.size ? offset / m.size : 1);
+      if (m.eof || bytes.length === 0) break;
+    }
+    const url = URL.createObjectURL(new Blob(parts));
+    const a = h('a', { href: url, download: e.name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    fsStatus('Saved ' + e.name + ' to your PC.');
+  } catch (err) {
+    fsStatus('Could not copy ' + e.name + ': ' + err.message, true);
+  }
+  fsProgress(null);
+  FS.busy = false;
+  fsRender();
+}
+
+/** PC -> phone: sends each file in chunks into the folder being shown. */
+async function fsUpload(files) {
+  files = [...files].filter((f) => f.size >= 0);
+  if (!files.length || FS.busy) return;
+  if (!FS.loaded) { fsStatus('Open a folder on the phone first.', true); return; }
+  FS.busy = true;
+  fsRender();
+  const dir = FS.path;
+  let sent = 0;
+  const total = files.reduce((n, f) => n + f.size, 0) || 1;
+  let done = 0;
+  try {
+    for (const file of files) {
+      let offset = 0;
+      do {
+        const slice = new Uint8Array(await file.slice(offset, offset + FS_CHUNK).arrayBuffer());
+        const last = offset + slice.length >= file.size;
+        await fsRequest({ type: 'fs.write', path: fsJoin(dir, file.name), offset, data: bytesToB64(slice), last });
+        offset += slice.length;
+        sent += slice.length;
+        fsProgress('Sending ' + file.name + ' to the phone…  ' + fsSize(offset) + ' of ' + fsSize(file.size), sent / total);
+      } while (offset < file.size);
+      done++;
+    }
+    fsStatus('Sent ' + done + ' file(s) to ' + fsDos(dir) + '.');
+  } catch (err) {
+    fsStatus('Sent ' + done + ' of ' + files.length + ' file(s). ' + err.message, true);
+  }
+  fsProgress(null);
+  FS.busy = false;
+  if (FS.path === dir) {
+    const status = $('#fsStatus').textContent;
+    const isErr = $('#fsStatus').classList.contains('err');
+    await fsOpen(dir);
+    fsStatus(status, isErr);
+  } else fsRender();
+}
+
+async function fsNewFolder(name) {
+  name = name.trim();
+  if (!name) return;
+  try {
+    await fsRequest({ type: 'fs.mkdir', path: fsJoin(FS.path, name) });
+    await fsOpen(FS.path);
+    FS.sel = name;
+    fsRender();
+  } catch (e) {
+    fsStatus(e.message, true);
+  }
+}
+
+async function fsDelete() {
+  const e = FS.entries.find((x) => x.name === FS.sel);
+  if (!e) return;
+  const what = e.dir ? 'the folder "' + e.name + '" and everything in it' : '"' + e.name + '"';
+  if (!confirm('Permanently delete ' + what + ' from the phone?')) return;
+  try {
+    await fsRequest({ type: 'fs.delete', path: fsJoin(FS.path, e.name) });
+    await fsOpen(FS.path);
+    fsStatus('Deleted ' + e.name + '.');
+  } catch (err) {
+    fsStatus(err.message, true);
+  }
+}
+
+function setupFiles() {
+  $('#fsUp').addEventListener('click', () => fsOpen(FS.path.split('/').slice(0, -1).join('/')));
+  $('#fsRefresh').addEventListener('click', () => fsOpen(FS.path));
+  $('#fsUpload').addEventListener('click', () => $('#fsPick').click());
+  $('#fsPick').addEventListener('change', (e) => { fsUpload(e.target.files); e.target.value = ''; });
+  $('#fsDownload').addEventListener('click', () => {
+    const e = FS.entries.find((x) => x.name === FS.sel);
+    if (e && !e.dir) fsDownload(e);
+  });
+  $('#fsDelete').addEventListener('click', fsDelete);
+
+  const newRow = $('#fsNewRow');
+  const closeNew = () => newRow.classList.add('hidden');
+  $('#fsNewFolder').addEventListener('click', () => {
+    newRow.classList.remove('hidden');
+    $('#fsNewName').value = 'New Folder';
+    $('#fsNewName').select();
+  });
+  $('#fsNewOk').addEventListener('click', () => { fsNewFolder($('#fsNewName').value); closeNew(); });
+  $('#fsNewCancel').addEventListener('click', closeNew);
+  $('#fsNewName').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { fsNewFolder($('#fsNewName').value); closeNew(); }
+    if (e.key === 'Escape') closeNew();
+  });
+
+  // Drag files from the PC onto the list
+  const list = $('#fsList');
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  list.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); list.classList.add('drop'); });
+  list.addEventListener('dragleave', () => list.classList.remove('drop'));
+  list.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    list.classList.remove('drop');
+    fsUpload(e.dataTransfer.files);
+  });
+  // A file dropped anywhere else must not make the browser navigate away from the editor
+  window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); });
+}
+
 function init() {
   buildThemeTab();
   setupInstall();
@@ -703,7 +960,10 @@ function init() {
     S.tab = tab.dataset.tab;
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === tab));
     document.querySelectorAll('.tabpage').forEach((p) => p.classList.toggle('hidden', p.id !== 'tab-' + S.tab));
+    if (S.tab === 'files' && !FS.loaded) fsOpen(FS.path);
   });
+
+  setupFiles();
 
   $('#appSearch').addEventListener('input', (e) => { S.appFilter = e.target.value; renderLists(); });
 
