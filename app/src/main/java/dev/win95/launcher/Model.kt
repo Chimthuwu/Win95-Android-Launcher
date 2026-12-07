@@ -37,6 +37,7 @@ sealed class WinKind(val title: String) {
     data object ShutDown : WinKind("Shut Down Windows")
     data object DateTime : WinKind("Date/Time Properties")
     data object Network : WinKind("Network")
+    data object SetHome : WinKind("Win95 Launcher Setup")
     data class Message(val caption: String, val text: String, val icon: MsgIcon) : WinKind(caption)
 }
 

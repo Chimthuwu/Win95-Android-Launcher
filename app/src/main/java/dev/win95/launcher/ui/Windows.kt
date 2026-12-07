@@ -60,6 +60,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.ShutDown -> Art.shutdown
     WinKind.DateTime -> Art.controlPanel
     WinKind.Network -> Art.network
+    WinKind.SetHome -> Art.flag
     is WinKind.Message -> icon.art()
 }
 
@@ -109,6 +110,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.ShutDown -> ShutDownContent(vm, close)
                             WinKind.DateTime -> DateTimeContent(close)
                             WinKind.Network -> NetworkContent(vm, close)
+                            WinKind.SetHome -> SetHomeContent(vm, close)
                             is WinKind.Message -> MessageContent(k, close)
                         }
                     }
@@ -132,6 +134,31 @@ private fun MessageContent(k: WinKind.Message, close: () -> Unit) {
     Spacer(Modifier.height(8.dp))
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         W95Button(onClick = close, isDefault = true) { W95Text("OK") }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Become the default Home app
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun SetHomeContent(vm: LauncherViewModel, close: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
+        PixelIcon(Art.flag, 40.dp)
+        Spacer(Modifier.width(14.dp))
+        W95Text(
+            "Win95 Launcher is not your Home screen yet, so the Home button still opens your old one." +
+                "
+
+Make it the default to always come back to Windows.",
+            maxLines = 14,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        W95Button(onClick = { vm.makeDefaultHome() }, isDefault = true) { W95Text("Make default") }
+        W95Button(onClick = close) { W95Text("Not now") }
     }
 }
 

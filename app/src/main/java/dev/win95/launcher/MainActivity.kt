@@ -1,5 +1,6 @@
 package dev.win95.launcher
 
+import android.app.role.RoleManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -8,12 +9,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import dev.win95.launcher.ui.LauncherApp
 
 class MainActivity : ComponentActivity() {
 
     private val vm: LauncherViewModel by viewModels()
+
+    // Android's own "Set as default Home app" dialog. If it was dismissed, or the system no longer
+    // shows it (after "don't ask again"), fall back to the Home app list in Settings.
+    private val homeRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (!vm.isDefaultHome()) vm.openHomeSettings()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,7 +37,29 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
 
+        vm.requestHomeRole = ::requestHomeRole
         setContent { LauncherApp(vm) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.checkDefaultHome()
+    }
+
+    override fun onDestroy() {
+        vm.requestHomeRole = null
+        super.onDestroy()
+    }
+
+    private fun requestHomeRole() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME)) {
+                homeRole.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                return
+            }
+        }
+        vm.openHomeSettings()
     }
 
     /** Pressing Home while we're already on top lands here (launchMode = singleTask). */

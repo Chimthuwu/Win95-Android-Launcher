@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -594,6 +595,36 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun openHomeSettings() {
         closeMenus()
         start(Intent(Settings.ACTION_HOME_SETTINGS), "Taskbar Properties")
+    }
+
+    // ------------------------------------------------------------------ default Home app
+
+    /** Set by MainActivity: shows Android's "make this your default Home app" dialog. */
+    var requestHomeRole: (() -> Unit)? = null
+    private var askedForHome = false
+
+    fun isDefaultHome(): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val r = ctx.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
+        return r?.activityInfo?.packageName == ctx.packageName
+    }
+
+    /** Each time we come to the front: offer (once per run) to become the Home app until we are. */
+    fun checkDefaultHome() {
+        if (isDefaultHome()) {
+            windows.removeAll { it.kind == WinKind.SetHome }
+            return
+        }
+        if (!askedForHome) {
+            askedForHome = true
+            openWindow(WinKind.SetHome)
+        }
+    }
+
+    fun makeDefaultHome() {
+        closeMenus()
+        windows.removeAll { it.kind == WinKind.SetHome }
+        requestHomeRole?.invoke() ?: openHomeSettings()
     }
 
     private fun uninstall(app: AppEntry) {

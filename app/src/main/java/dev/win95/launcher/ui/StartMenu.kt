@@ -195,7 +195,7 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
                 MenuItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() },
                 MenuItem("Display...", Art.computer) { vm.openWindow(WinKind.Display) },
                 MenuItem("Network...", Art.network) { vm.openWindow(WinKind.Network) },
-                MenuItem("Default Home App...", Art.flag) { vm.openHomeSettings() },
+                MenuItem("Default Home App...", Art.flag) { vm.makeDefaultHome() },
                 MenuSeparator,
                 MenuItem("About Windows...", Art.info) { vm.about() },
             ),
