@@ -10,6 +10,16 @@ const val SYS_COMPUTER = "sys:computer"
 const val SYS_DOCS = "sys:docs"
 const val SYS_BIN = "sys:bin"
 
+/** How the Start menu's Programs submenu fits on a phone screen (Display Properties). */
+enum class ProgramsMenuStyle(val label: String) {
+    /** Full width, sliding over the Start menu where needed. */
+    Wide("Wide"),
+    /** The Start menu shrinks to its icons, leaving room beside it for the full program names. */
+    Narrow("Narrow"),
+    /** Programs as a grid of icons only, beside the Start menu. */
+    Icons("Mini icons"),
+}
+
 /** How app icons are drawn. Set for all programs, and per program, in Start > Settings > Icons... */
 enum class IconStyle(val label: String) {
     /** A matching original Windows 95 icon where there is one, else Pixelated. */

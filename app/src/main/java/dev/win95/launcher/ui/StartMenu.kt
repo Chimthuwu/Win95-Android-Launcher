@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,9 +47,18 @@ import dev.win95.launcher.MenuItem
 import dev.win95.launcher.MenuSeparator
 import dev.win95.launcher.MsgIcon
 import dev.win95.launcher.WinKind
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import dev.win95.launcher.ProgramsMenuStyle
+import dev.win95.launcher.Visual
 import kotlin.math.roundToInt
 
 private val MAIN_WIDTH = 230.dp
+private val MAIN_COMPACT = 52.dp
 private val MAIN_ROW = 54.dp
 private val SUB_ROW = 46.dp
 
@@ -84,7 +94,9 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
                 .pointerInput(Unit) { detectTapGestures { /* swallow taps on the menu chrome */ } }
         ) {
             StartBanner(Modifier.width(34.dp).fillMaxHeight())
-            Column(Modifier.width(MAIN_WIDTH)) {
+            // Narrow style: while a submenu is open, the Start menu shrinks to its icons to make room.
+            val compact = vm.programsMenuStyle == ProgramsMenuStyle.Narrow && vm.startSub != null
+            Column(Modifier.width(if (compact) MAIN_COMPACT else MAIN_WIDTH)) {
                 StartRow(vm, itemTops, "programs", "Programs", Art.programs, hasSub = true)
                 StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = true)
                 StartRow(vm, itemTops, "settings", "Settings", Art.controlPanel, hasSub = true)
@@ -102,12 +114,11 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
             }
         }
 
-        // ---- submenu, placed beside the item that opened it and clamped to the screen. On a narrow
-        // screen it keeps its full width and slides left over the main menu, as Windows 95 did at the
-        // screen edge, rather than squeezing its labels. Display Properties can switch back to the
-        // classic narrow menu that always sits beside the Start menu.
+        // ---- submenu, placed beside the item that opened it and clamped to the screen. Wide style: it
+        // keeps its full width and slides left over the main menu where needed, as Windows 95 did at
+        // the screen edge. Narrow and Mini icons: it always sits beside the Start menu.
         val sub = vm.startSub
-        val narrow = vm.narrowSubmenus
+        val narrow = vm.programsMenuStyle != ProgramsMenuStyle.Wide
         if (sub != null) {
             Box(
                 Modifier.layout { measurable, c ->
@@ -141,13 +152,14 @@ private fun StartRow(
     hasSub: Boolean,
     onClick: () -> Unit = {},
 ) {
+    val compact = vm.programsMenuStyle == ProgramsMenuStyle.Narrow && vm.startSub != null
     MenuRow(
-        label = label,
+        label = if (compact) "" else label,
         icon = icon,
         iconSize = 32.dp,
         rowHeight = MAIN_ROW,
         textSize = 17.sp,
-        hasArrow = hasSub,
+        hasArrow = hasSub && !compact,
         highlighted = vm.startSub == key,
         modifier = Modifier.onGloballyPositioned { tops[key] = it.positionInRoot().y },
         onClick = {
@@ -219,6 +231,10 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
 
 @Composable
 private fun ProgramsMenu(vm: LauncherViewModel) {
+    if (vm.programsMenuStyle == ProgramsMenuStyle.Icons) {
+        ProgramsIconGrid(vm)
+        return
+    }
     Column(Modifier.bevel(raised = true).width(272.dp)) {
         MenuRow("Windows Explorer", icon = Art.computer, iconSize = 28.dp, rowHeight = SUB_ROW) {
             vm.openWindow(WinKind.MyComputer)
@@ -229,6 +245,62 @@ private fun ProgramsMenu(vm: LauncherViewModel) {
             items(vm.apps, key = { it.id }) { app -> ProgramRow(vm, app) }
         }
     }
+}
+
+/** Mini icons: every program as an icon only, as many columns as fit beside the Start menu. */
+@Composable
+private fun ProgramsIconGrid(vm: LauncherViewModel) {
+    BoxWithConstraints {
+        val cell = 56.dp
+        val cols = ((maxWidth - 8.dp) / cell).toInt().coerceIn(1, 6)
+        Column(Modifier.bevel(raised = true).width(cell * cols + 8.dp).padding(4.dp)) {
+            Row {
+                IconCell("Windows Explorer", cell, { VisualIcon(Visual.Art(Art.computer), 34.dp) }) { vm.openWindow(WinKind.MyComputer) }
+                IconCell("MS-DOS Prompt", cell, { VisualIcon(Visual.Art(Art.dos), 34.dp) }) { vm.dosMode() }
+            }
+            MenuSeparatorLine()
+            LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                items(vm.apps, key = { it.id }) { app ->
+                    val origin = remember { arrayOf(Offset.Zero) }
+                    IconCell(
+                        app.label, cell, { VisualIcon(vm.appVisual(app), 34.dp) },
+                        modifier = Modifier.onGloballyPositioned { origin[0] = it.positionInRoot() },
+                        onLongPress = { at -> vm.showContext(origin[0] + at, vm.programMenu(app)) },
+                    ) { vm.launch(app) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IconCell(
+    label: String,
+    size: Dp,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongPress: ((Offset) -> Unit)? = null,
+    onTap: () -> Unit,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    Box(
+        modifier
+            .size(size)
+            .background(if (pressed) LocalW95Theme.current.highlight else W95.Face)
+            .semantics { contentDescription = label }
+            .pointerInput(label) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { onTap() },
+                    onLongPress = onLongPress?.let { f -> { at: Offset -> f(at) } },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) { icon() }
 }
 
 @Composable

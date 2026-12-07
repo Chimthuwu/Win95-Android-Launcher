@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val KEY_CONFIG = "config"
 private const val KEY_SEEDED = "seeded"
@@ -57,7 +58,10 @@ private const val KEY_BRIDGE_TOKEN = "bridge_token"
 private const val KEY_BRIDGE_ALIAS = "bridge_alias"
 private const val SITE_URL = "https://windows-95.pages.dev"
 private const val KEY_ICON_SCALE = "icon_scale"
-private const val KEY_NARROW_SUBMENUS = "narrow_submenus"
+private const val KEY_NARROW_SUBMENUS = "narrow_submenus" // old on/off setting, read once
+private const val KEY_PROGRAMS_MENU = "programs_menu_style"
+private const val KEY_LAST_GRID = "last_grid"
+private const val KEY_GRID_LAYOUTS = "grid_layouts"
 
 /** Desktop icon sizes offered in Display Properties: label to scale factor. */
 val ICON_SCALES = listOf("Small" to 0.8f, "Normal" to 1f, "Large" to 1.25f)
@@ -136,8 +140,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var iconScale by mutableStateOf(1f)
         private set
 
-    /** Classic Start submenus: squeezed beside the Start menu instead of full width over it. */
-    var narrowSubmenus by mutableStateOf(false)
+    var programsMenuStyle by mutableStateOf(ProgramsMenuStyle.Wide)
         private set
 
     fun changeIconScale(scale: Float) {
@@ -179,9 +182,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridge?.broadcastItems(bridgeItems())
     }
 
-    fun changeNarrowSubmenus(on: Boolean) {
-        narrowSubmenus = on
-        prefs.edit().putBoolean(KEY_NARROW_SUBMENUS, on).apply()
+    fun changeProgramsMenuStyle(style: ProgramsMenuStyle) {
+        programsMenuStyle = style
+        prefs.edit().putString(KEY_PROGRAMS_MENU, style.name).remove(KEY_NARROW_SUBMENUS).apply()
     }
     /** The name the user picked for this phone on the network (without ".local"); empty = none. Private to this phone. */
     var aliasName by mutableStateOf("")
@@ -236,7 +239,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridgeToken = tokenRaw
         aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
         iconScale = prefs.getFloat(KEY_ICON_SCALE, 1f)
-        narrowSubmenus = prefs.getBoolean(KEY_NARROW_SUBMENUS, false)
+        programsMenuStyle = ProgramsMenuStyle.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_MENU, null) }
+            ?: if (prefs.getBoolean(KEY_NARROW_SUBMENUS, false)) ProgramsMenuStyle.Narrow else ProgramsMenuStyle.Wide
         iconStyle = IconStyle.entries.firstOrNull { it.name == prefs.getString(KEY_ICON_STYLE, null) } ?: IconStyle.Win95
         try {
             val j = JSONObject(prefs.getString(KEY_APP_ICON_STYLES, null) ?: "{}")
@@ -462,6 +466,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (fromScreen) layoutKnown = true
         // First-run "bottom row" shortcuts wait for the real grid, then go to its last row.
         if (!layoutKnown && desktop.any { it.row == ROW_BOTTOM }) return
+        if (fromScreen) {
+            // The grid changed size (icon size, screen size): carry the arrangement over instead of
+            // re-flowing it. Each grid size keeps its own arrangement, so switching back restores it.
+            val key = "${cols}x$rows"
+            val prev = prefs.getString(KEY_LAST_GRID, null) ?: key
+            if (prev != key && desktop.none { it.row == ROW_BOTTOM }) carryLayout(prev, cols, rows)
+            if (prev != key) prefs.edit().putString(KEY_LAST_GRID, key).apply()
+        }
         var pinned = false
         for (i in desktop.indices) {
             val s = desktop[i]
@@ -494,6 +506,58 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             desktop.addAll(result)
         }
         if (changed || pinned) persist()
+    }
+
+    private fun loadGridLayouts(): MutableMap<String, Map<String, Pair<Int, Int>>> {
+        val out = HashMap<String, Map<String, Pair<Int, Int>>>()
+        try {
+            val j = JSONObject(prefs.getString(KEY_GRID_LAYOUTS, null) ?: "{}")
+            for (grid in j.keys()) {
+                val g = j.getJSONObject(grid)
+                out[grid] = g.keys().asSequence().associateWith { id ->
+                    val a = g.getJSONArray(id)
+                    a.getInt(0) to a.getInt(1)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    /**
+     * Moves the icons from the [prevKey] grid ("4x6") onto a cols x rows one: icons get the place they
+     * had last time this grid size was used; others are mapped across proportionally, with icons in
+     * the lower half kept the same distance from the bottom (so a bottom "dock" row stays at the bottom).
+     */
+    private fun carryLayout(prevKey: String, cols: Int, rows: Int) {
+        val (pc, pr) = prevKey.split("x").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return
+        val layouts = loadGridLayouts()
+        layouts[prevKey] = desktop.filter { it.col >= 0 }.associate { it.id to (it.col to it.row) }
+        val saved = layouts["${cols}x$rows"] ?: emptyMap()
+        val taken = HashSet<Long>()
+        val placed = HashMap<String, DesktopSlot>()
+        for (s in desktop) {
+            val p = saved[s.id] ?: continue
+            if (p.first in 0 until cols && p.second in 0 until rows && taken.add(cellKey(p.first, p.second))) {
+                placed[s.id] = DesktopSlot(s.id, p.first, p.second)
+            }
+        }
+        for (s in desktop) {
+            if (s.id in placed || s.col < 0) continue
+            val c = if (pc <= 1) 0 else (s.col * (cols - 1).toFloat() / (pc - 1)).roundToInt()
+            val r = if (s.row * 2 >= pr) rows - (pr - s.row) else s.row
+            val cell = nearestFree(c.coerceIn(0, cols - 1), r.coerceIn(0, rows - 1), taken)
+            if (taken.add(cellKey(cell.first, cell.second))) placed[s.id] = DesktopSlot(s.id, cell.first, cell.second)
+        }
+        for (i in desktop.indices) placed[desktop[i].id]?.let { desktop[i] = it }
+        val j = JSONObject()
+        layouts.forEach { (grid, m) ->
+            val g = JSONObject()
+            m.forEach { (id, p) -> g.put(id, org.json.JSONArray().put(p.first).put(p.second)) }
+            j.put(grid, g)
+        }
+        prefs.edit().putString(KEY_GRID_LAYOUTS, j.toString()).apply()
+        persist()
     }
 
     /** Tell connected PCs how the desktop is laid out, so their preview matches. */

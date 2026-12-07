@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.win95.launcher.IconStyle
+import dev.win95.launcher.ProgramsMenuStyle
 import dev.win95.launcher.LauncherViewModel
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -479,8 +480,16 @@ private fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
                 }
             }
         }
+        Spacer(Modifier.height(8.dp))
+        W95Text("Programs menu:", size = 13.sp)
         Spacer(Modifier.height(4.dp))
-        W95Checkbox(vm.narrowSubmenus, "Classic narrow Programs menu", { vm.changeNarrowSubmenus(it) })
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ProgramsMenuStyle.entries.forEach { style ->
+                W95Button(onClick = { vm.changeProgramsMenuStyle(style) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                    W95Text(style.label, size = 13.sp, bold = vm.programsMenuStyle == style, maxLines = 1)
+                }
+            }
+        }
     }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
