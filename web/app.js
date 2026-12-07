@@ -633,8 +633,43 @@ function syncThemeInputs() {
 // Boot
 // ---------------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------------
+// Install on phone (QR code)
+// ---------------------------------------------------------------------------------------------
+
+// Where the APK can be downloaded from, if anywhere:
+//  * Electron: the desktop app serves it on the Wi-Fi network and tells us the URL (preload.js).
+//  * Hosted on https (windows-95.pages.dev): the APK is published next to this page.
+//  * Served by the phone itself: the launcher is already installed, so no panel.
+async function setupInstall() {
+  let url = null;
+  let where = '';
+  const desk = window.win95Desktop;
+  if (desk && typeof desk.installInfo === 'function') {
+    const info = await desk.installInfo().catch(() => null);
+    if (info && info.url) {
+      url = info.url;
+      where = 'Phone and PC must be on the same Wi-Fi.';
+    }
+  } else if (location.protocol === 'https:') {
+    const candidate = new URL('win95-launcher.apk', location.href).href;
+    const ok = await fetch(candidate, { method: 'HEAD' }).then((r) => r.ok).catch(() => false);
+    if (ok) url = candidate;
+  }
+  if (!url) return;
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  $('#installQr').src = qr.createDataURL(5, 0);
+  $('#installLink').href = url;
+  $('#installLink').textContent = url.length > 40 ? 'Direct link' : url;
+  $('#installWhere').textContent = where;
+  $('#install').classList.remove('hidden');
+}
+
 function init() {
   buildThemeTab();
+  setupInstall();
 
   // Opened from the phone itself (http://<phone-ip>:8095)? Then the address is already known.
   const hosted = location.protocol === 'http:' && !!location.host;

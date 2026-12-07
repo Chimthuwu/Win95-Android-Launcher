@@ -6,7 +6,9 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "mock": "node dev/mock-phone.js"
+    "mock": "node dev/mock-phone.js",
+    "fetch-apk": "node ../tools/release.mjs --no-deploy",
+    "release": "node ../tools/release.mjs"
   },
   "devDependencies": {
     "electron": "^33.2.0",

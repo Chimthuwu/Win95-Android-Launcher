@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ws:;">
+        content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws:;">
   <title>Win95 Launcher Bridge</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -26,6 +26,17 @@
         <div class="buttons">
           <button id="connectBtn" class="default">Connect</button>
         </div>
+      </div>
+    </div>
+
+    <div id="install" class="window hidden" style="width: 260px">
+      <div class="titlebar"><span class="title">Install on your phone</span></div>
+      <div class="body">
+        <p>Point your phone's camera at this code to download the launcher.</p>
+        <div class="qr sunken"><img id="installQr" alt="QR code for the launcher download" width="200" height="200"></div>
+        <p class="hint"><span id="installWhere"></span> <a id="installLink" href="#">Direct link</a></p>
+        <p class="hint">If Android asks, allow your browser to install apps. Then press Home and pick
+           <b>Win95 Launcher</b>.</p>
       </div>
     </div>
   </div>
@@ -71,6 +82,7 @@
     </div>
   </div>
 
+  <script src="vendor/qrcode.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

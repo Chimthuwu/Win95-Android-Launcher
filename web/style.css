@@ -188,3 +188,8 @@ button.small { min-width: 0; padding: 3px 8px; }
 }
 .p-ghost { position: absolute; width: 14px; height: 14px; outline: 2px dashed #ff0; pointer-events: none; display: none; }
 .p-cell-hint { position: absolute; outline: 2px dashed rgba(255,255,255,.7); pointer-events: none; display: none; }
+
+/* Install-on-phone panel beside the connect window */
+#connect { gap: 24px; flex-wrap: wrap; }
+.qr { background: #fff; padding: 8px; width: fit-content; margin: 8px auto; }
+.qr img { display: block; image-rendering: pixelated; }

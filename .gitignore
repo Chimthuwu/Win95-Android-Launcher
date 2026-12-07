@@ -46,3 +46,6 @@ Icons/**/*.[dD][lL][lL]
 Icons/**/*.[eE][xX][eE]
 Icons/**/*.lnk
 .wrangler/
+
+# Release outputs (tools/release.mjs)
+desktop/apk/

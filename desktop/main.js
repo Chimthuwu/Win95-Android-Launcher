@@ -1,5 +1,6 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
+const installServer = require('./install-server');
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -14,6 +15,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
   win.setMenuBarVisibility(false);
@@ -26,6 +28,8 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  installServer.start();
+  ipcMain.handle('install-info', () => installServer.info());
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
