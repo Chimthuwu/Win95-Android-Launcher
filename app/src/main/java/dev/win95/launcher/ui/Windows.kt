@@ -148,9 +148,7 @@ private fun SetHomeContent(vm: LauncherViewModel, close: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         W95Text(
             "Win95 Launcher is not your Home screen yet, so the Home button still opens your old one." +
-                "
-
-Make it the default to always come back to Windows.",
+                "\n\nMake it the default to always come back to Windows.",
             maxLines = 14,
             modifier = Modifier.weight(1f),
         )
