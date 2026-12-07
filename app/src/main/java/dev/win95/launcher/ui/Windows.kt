@@ -424,10 +424,17 @@ private fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Column(Modifier.fillMaxWidth().bevel(raised = false, fill = W95.White).padding(10.dp)) {
             W95Text("Open this in your PC's browser", size = 12.sp, color = W95.Shadow)
-            W95Text(
-                if (vm.bridgeAddress.startsWith("(")) vm.bridgeAddress else "http://" + vm.bridgeAddress,
-                size = 17.sp, bold = true, maxLines = 2,
-            )
+            val alias = vm.bridgeAlias
+            val port = vm.bridgeAddress.substringAfterLast(':', "")
+            if (alias != null && !vm.bridgeAddress.startsWith("(")) {
+                W95Text("http://$alias:$port", size = 17.sp, bold = true, maxLines = 2)
+                W95Text("or http://" + vm.bridgeAddress, size = 13.sp, maxLines = 2)
+            } else {
+                W95Text(
+                    if (vm.bridgeAddress.startsWith("(")) vm.bridgeAddress else "http://" + vm.bridgeAddress,
+                    size = 17.sp, bold = true, maxLines = 2,
+                )
+            }
             Spacer(Modifier.height(8.dp))
             W95Text("(or type the address into the desktop app)", size = 12.sp, color = W95.Shadow, maxLines = 2)
             Spacer(Modifier.height(8.dp))

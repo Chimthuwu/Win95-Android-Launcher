@@ -235,11 +235,14 @@ public final class MiniWebSocketServer {
         out.flush();
     }
 
-    /** Only IP literals and localhost: a hostname here means DNS rebinding or a proxy, neither wanted. */
+    /**
+     * Only IP literals, localhost and our own mDNS name (see MdnsResponder): any other hostname here means
+     * DNS rebinding or a proxy, neither wanted. A *.local name is only answered on the local network.
+     */
     static boolean hostAllowed(String host) {
         if (host == null) return false;
         String name = host.startsWith("[") ? host : host.replaceFirst(":\\d+$", "");
-        return name.equals("localhost") || name.startsWith("[") || name.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+        return name.equals("localhost") || name.equalsIgnoreCase(MdnsResponder.HOST_NAME) || name.startsWith("[") || name.matches("\\d{1,3}(\\.\\d{1,3}){3}");
     }
 
     /**

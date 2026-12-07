@@ -30,6 +30,7 @@ import androidx.lifecycle.viewModelScope
 import dev.win95.launcher.bridge.Bridge
 import dev.win95.launcher.bridge.BridgeHost
 import dev.win95.launcher.bridge.BridgeItem
+import dev.win95.launcher.bridge.MdnsResponder
 import dev.win95.launcher.ui.Art
 import dev.win95.launcher.ui.CELL_H_DP
 import dev.win95.launcher.ui.CELL_W_DP
@@ -104,12 +105,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var bridgeAddress by mutableStateOf("")
         private set
+    /** The name the PC can use instead of the IP (e.g. myphone.local), or null if it couldn't be set up. */
+    var bridgeAlias by mutableStateOf<String?>(null)
+        private set
     var bridgeError by mutableStateOf<String?>(null)
         private set
     var bridgeToken by mutableStateOf("")
         private set
     @Volatile private var tokenRaw: String = ""
     private var bridge: Bridge? = null
+    private var mdns: MdnsResponder? = null
     private var layoutJson: JSONObject? = null
 
     val focusedId: Int? get() = windows.lastOrNull { !it.minimized }?.id
@@ -160,6 +165,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         launcherApps.unregisterCallback(packageCallback)
         bridge?.stop()
         bridge = null
+        mdns?.stop()
+        mdns = null
     }
 
     // ------------------------------------------------------------------ config (single source of truth)
@@ -453,6 +460,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val b = Bridge(bridgeHost, ctx.assets) { tokenRaw }
         if (b.start(Bridge.DEFAULT_PORT)) {
             bridge = b
+            bridgeAlias = if (MdnsResponder(ctx).also { mdns = it }.start()) MdnsResponder.HOST_NAME else null
             bridgeEnabled = true
             bridgeError = null
             refreshBridgeAddress()
@@ -466,6 +474,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopBridge() {
         bridge?.stop()
         bridge = null
+        mdns?.stop()
+        mdns = null
+        bridgeAlias = null
         bridgeEnabled = false
         bridgeClients = 0
         bridgeAddress = ""

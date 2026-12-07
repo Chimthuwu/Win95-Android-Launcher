@@ -76,7 +76,8 @@ function normalizeAddr(raw) {
   let a = raw.trim().replace(/^[a-z]+:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
   if (!a) return '';
   if (!a.includes(':')) a += ':8095';
-  return a;
+  // host:port with a plain host name or IPv4 address, e.g. myphone.local:8095 or 192.168.1.23:8095
+  return /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:\d{1,5}$/.test(a) ? a : '';
 }
 
 function setConnectStatus(text, ok = false) {
@@ -98,6 +99,10 @@ function setLive(on) {
 function connectFromForm() {
   const addr = normalizeAddr($('#addr').value);
   const code = $('#code').value.trim();
+  if ($('#addr').value.trim() && !addr) {
+    setConnectStatus('That address does not look right. Use what the phone shows, e.g. myphone.local or 192.168.1.23:8095.');
+    return;
+  }
   if (!addr || !code) {
     setConnectStatus('Enter the address and pairing code shown on the phone.');
     return;
@@ -681,7 +686,7 @@ function init() {
 
   // Opened from the phone itself (http://<phone-ip>:8095)? Then the address is already known.
   const hosted = location.protocol === 'http:' && !!location.host;
-  $('#addr').value = hosted ? location.host : localStorage.getItem('addr') || '';
+  $('#addr').value = hosted ? location.host : normalizeAddr(localStorage.getItem('addr') || '');
   $('#addrRow').classList.toggle('hidden', hosted);
   $('#code').value = localStorage.getItem('code') || '';
   $('#connectBtn').addEventListener('click', connectFromForm);
@@ -711,7 +716,7 @@ function init() {
   setInterval(() => { if (!S.dragging) renderPhone(); }, 30000);
 
   // reconnect automatically to the last phone
-  if ($('#addr').value && $('#code').value) connectFromForm();
+  if (location.protocol !== 'https:' && $('#addr').value && $('#code').value) connectFromForm();
 }
 
 init();
