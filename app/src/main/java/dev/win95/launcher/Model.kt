@@ -20,8 +20,6 @@ enum class ProgramsMenuStyle(val label: String) {
     Wide("Wide"),
     /** The Start menu shrinks to its icons, leaving room beside it for the full program names. */
     Narrow("Narrow"),
-    /** Programs as a grid of icons only, beside the Start menu. */
-    Icons("Mini icons"),
 }
 
 /** How app icons are drawn. Set for all programs, and per program, in Start > Settings > Icons... */

@@ -98,9 +98,9 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
             val compact = vm.programsMenuStyle == ProgramsMenuStyle.Narrow && vm.startSub != null
             Column(Modifier.width(if (compact) MAIN_COMPACT else MAIN_WIDTH)) {
                 StartRow(vm, itemTops, "programs", "Programs", Art.programs, hasSub = true)
-                StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = true)
+                StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false) { vm.openExplorer() }
                 StartRow(vm, itemTops, "settings", "Settings", Art.controlPanel, hasSub = true)
-                StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = true)
+                StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = false) { vm.openWindow(WinKind.Find) }
                 StartRow(vm, itemTops, "help", "Help", Art.help, hasSub = false) {
                     vm.message("Windows Help", HELP_TEXT, MsgIcon.Question)
                 }
@@ -116,7 +116,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
 
         // ---- submenu, placed beside the item that opened it and clamped to the screen. Wide style: it
         // keeps its full width and slides left over the main menu where needed, as Windows 95 did at
-        // the screen edge. Narrow and Mini icons: it always sits beside the Start menu.
+        // the screen edge. Narrow: it always sits beside the Start menu.
         val sub = vm.startSub
         val narrow = vm.programsMenuStyle != ProgramsMenuStyle.Wide
         if (sub != null) {
@@ -202,11 +202,6 @@ private fun StartBanner(modifier: Modifier) {
 private fun SubMenu(vm: LauncherViewModel, key: String) {
     when (key) {
         "programs" -> ProgramsMenu(vm)
-        "documents" -> W95MenuList(
-            listOf(MenuItem("My Documents", Art.folder) { vm.openExplorer() }),
-            onDismiss = {},
-            rowHeight = SUB_ROW,
-        )
         "settings" -> W95MenuList(
             listOf(
                 MenuItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() },
@@ -222,20 +217,11 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
             onDismiss = {},
             rowHeight = SUB_ROW,
         )
-        "find" -> W95MenuList(
-            listOf(MenuItem("Programs...", Art.find) { vm.openWindow(WinKind.Find) }),
-            onDismiss = {},
-            rowHeight = SUB_ROW,
-        )
     }
 }
 
 @Composable
 private fun ProgramsMenu(vm: LauncherViewModel) {
-    if (vm.programsMenuStyle == ProgramsMenuStyle.Icons) {
-        ProgramsIconGrid(vm)
-        return
-    }
     Column(Modifier.bevel(raised = true).width(272.dp)) {
         MenuRow("Windows Explorer", icon = Art.computer, iconSize = 28.dp, rowHeight = SUB_ROW) {
             vm.openWindow(WinKind.MyComputer)
@@ -244,32 +230,6 @@ private fun ProgramsMenu(vm: LauncherViewModel) {
         MenuSeparatorLine()
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             items(vm.apps, key = { it.id }) { app -> ProgramRow(vm, app) }
-        }
-    }
-}
-
-/** Mini icons: every program as an icon only, as many columns as fit beside the Start menu. */
-@Composable
-private fun ProgramsIconGrid(vm: LauncherViewModel) {
-    BoxWithConstraints {
-        val cell = 56.dp
-        val cols = ((maxWidth - 8.dp) / cell).toInt().coerceIn(1, 6)
-        Column(Modifier.bevel(raised = true).width(cell * cols + 8.dp).padding(4.dp)) {
-            Row {
-                IconCell("Windows Explorer", cell, { VisualIcon(Visual.Art(Art.computer), 34.dp) }) { vm.openWindow(WinKind.MyComputer) }
-                IconCell("MS-DOS Prompt", cell, { VisualIcon(Visual.Art(Art.dos), 34.dp) }) { vm.dosMode() }
-            }
-            MenuSeparatorLine()
-            LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                items(vm.apps, key = { it.id }) { app ->
-                    val origin = remember { arrayOf(Offset.Zero) }
-                    IconCell(
-                        app.label, cell, { VisualIcon(vm.appVisual(app), 34.dp) },
-                        modifier = Modifier.onGloballyPositioned { origin[0] = it.positionInRoot() },
-                        onLongPress = { at -> vm.showContext(origin[0] + at, vm.programMenu(app)) },
-                    ) { vm.launch(app) }
-                }
-            }
         }
     }
 }
