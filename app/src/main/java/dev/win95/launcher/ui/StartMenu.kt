@@ -98,8 +98,8 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
             val compact = vm.programsMenuStyle == ProgramsMenuStyle.Narrow && vm.startSub != null
             Column(Modifier.width(if (compact) MAIN_COMPACT else MAIN_WIDTH)) {
                 StartRow(vm, itemTops, "programs", "Programs", Art.programs, hasSub = true)
-                StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false) { vm.openExplorer() }
                 StartRow(vm, itemTops, "settings", "Settings", Art.controlPanel, hasSub = true)
+                StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false) { vm.openExplorer() }
                 StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = false) { vm.openWindow(WinKind.Find) }
                 StartRow(vm, itemTops, "help", "Help", Art.help, hasSub = false) {
                     vm.message("Windows Help", HELP_TEXT, MsgIcon.Question)
