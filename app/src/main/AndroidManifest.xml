@@ -4,7 +4,7 @@
     <!-- The PC bridge listens on the local network (off by default; toggled in Start > Settings > Network) -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Lets the PC find the phone as myphone.local (mDNS) instead of by IP address -->
+    <!-- Lets the PC find the phone by a name the user picks (mDNS) instead of by IP address -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- Needed for the "Uninstall" entry in icon context menus (ACTION_DELETE on API 28+) -->

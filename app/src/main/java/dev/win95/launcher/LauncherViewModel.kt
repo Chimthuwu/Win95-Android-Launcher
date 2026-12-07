@@ -112,6 +112,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var bridgeError by mutableStateOf<String?>(null)
         private set
+    /** The name the user picked for this phone on the network (without ".local"); empty = none. Private to this phone. */
+    var aliasName by mutableStateOf("")
+        private set
+
     var bridgeToken by mutableStateOf("")
         private set
     @Volatile private var tokenRaw: String = ""
@@ -482,10 +486,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridgeClients = 0
         bridgeAddress = ""
     }
-
-    /** The name the user picked for this phone on the network (without ".local"); empty = none. Private to this phone. */
-    var aliasName by mutableStateOf("")
-        private set
 
     fun setAlias(raw: String) {
         aliasName = MdnsResponder.cleanName(raw) ?: ""
