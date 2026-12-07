@@ -405,13 +405,13 @@ private fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ICON_SCALES.forEach { (name, scale) ->
-                W95Button(onClick = { vm.setIconScale(scale) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                W95Button(onClick = { vm.changeIconScale(scale) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
                     W95Text(name, size = 13.sp, bold = vm.iconScale == scale)
                 }
             }
         }
         Spacer(Modifier.height(4.dp))
-        W95Checkbox(vm.narrowSubmenus, "Classic narrow Programs menu", { vm.setNarrowSubmenus(it) })
+        W95Checkbox(vm.narrowSubmenus, "Classic narrow Programs menu", { vm.changeNarrowSubmenus(it) })
     }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {

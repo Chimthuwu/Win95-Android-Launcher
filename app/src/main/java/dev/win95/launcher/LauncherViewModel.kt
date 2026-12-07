@@ -126,12 +126,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var narrowSubmenus by mutableStateOf(false)
         private set
 
-    fun setIconScale(scale: Float) {
+    fun changeIconScale(scale: Float) {
         iconScale = scale
         prefs.edit().putFloat(KEY_ICON_SCALE, scale).apply()
     }
 
-    fun setNarrowSubmenus(on: Boolean) {
+    fun changeNarrowSubmenus(on: Boolean) {
         narrowSubmenus = on
         prefs.edit().putBoolean(KEY_NARROW_SUBMENUS, on).apply()
     }
