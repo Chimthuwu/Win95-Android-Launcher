@@ -39,3 +39,7 @@ google-services.json
 # Node / Electron
 npm-debug.log*
 dist/
+
+# Local-only: original Windows 95 icon collection (Microsoft-owned art) and Wrangler cache
+Icons/
+.wrangler/
