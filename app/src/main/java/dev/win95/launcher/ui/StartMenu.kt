@@ -199,6 +199,7 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
             listOf(
                 MenuItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() },
                 MenuItem("Display...", Art.computer) { vm.openWindow(WinKind.Display) },
+                MenuItem("Icons...", Art.programs) { vm.openWindow(WinKind.Icons) },
                 MenuItem("Network...", Art.network) { vm.openWindow(WinKind.Network) },
                 MenuItem("Default Home App...", Art.flag) { vm.makeDefaultHome() },
                 MenuSeparator,
@@ -253,7 +254,7 @@ private fun ProgramRow(vm: LauncherViewModel, app: AppEntry) {
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PixelImage(app.icon, 30.dp)
+        VisualIcon(vm.appVisual(app), 30.dp)
         Spacer(Modifier.width(10.dp))
         W95Text(
             app.label,

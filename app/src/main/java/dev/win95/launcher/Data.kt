@@ -77,5 +77,7 @@ fun appIconOverrides(ctx: Context): Map<String, PixelArt> {
         listOf("com.sec.android.app.camera", "com.google.android.GoogleCamera", "com.android.camera2", "com.android.camera"))
     put(Art.appGmail, listOf("com.google.android.gm"))
     put(Art.appStore, listOf("com.android.vending"))
+    put(Art.appSoundcloud, listOf("com.soundcloud.android"))
+    put(Art.appSpotify, listOf("com.spotify.music"))
     return map
 }

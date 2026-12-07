@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -61,6 +62,9 @@ private const val LEGACY_DESKTOP = "desktop"
 
 /** Icons are rasterised at this size, then drawn bigger with no smoothing. */
 private const val ICON_PX = 24
+private const val ORIGINAL_ICON_PX = 96
+private const val KEY_ICON_STYLE = "icon_style"
+private const val KEY_APP_ICON_STYLES = "app_icon_styles"
 
 private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_BIN)
 
@@ -131,6 +135,40 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putFloat(KEY_ICON_SCALE, scale).apply()
     }
 
+    /** Icon style for all programs; [appIconStyles] overrides it per program (app id -> style). */
+    var iconStyle by mutableStateOf(IconStyle.Win95)
+        private set
+    val appIconStyles = mutableStateMapOf<String, IconStyle>()
+
+    fun styleOf(app: AppEntry): IconStyle = appIconStyles[app.id] ?: iconStyle
+
+    /** How a program's icon is drawn everywhere: desktop, menus, My Computer, Find. */
+    fun appVisual(app: AppEntry): Visual = when (styleOf(app)) {
+        IconStyle.Win95 -> app.win95Art?.let { Visual.Art(it) } ?: Visual.Img(app.pixelIcon)
+        IconStyle.Pixel -> Visual.Img(app.pixelIcon)
+        IconStyle.Original -> Visual.Img(app.originalIcon, smooth = true)
+    }
+
+    private fun appImage(app: AppEntry): ImageBitmap = when (val v = appVisual(app)) {
+        is Visual.Art -> v.art.image
+        is Visual.Img -> v.image
+    }
+
+    fun changeIconStyle(style: IconStyle) {
+        iconStyle = style
+        prefs.edit().putString(KEY_ICON_STYLE, style.name).apply()
+        bridge?.broadcastItems(bridgeItems())
+    }
+
+    /** null = follow the style for all programs. */
+    fun changeAppIconStyle(app: AppEntry, style: IconStyle?) {
+        if (style == null) appIconStyles.remove(app.id) else appIconStyles[app.id] = style
+        val j = JSONObject()
+        appIconStyles.forEach { (id, s) -> j.put(id, s.name) }
+        prefs.edit().putString(KEY_APP_ICON_STYLES, j.toString()).apply()
+        bridge?.broadcastItems(bridgeItems())
+    }
+
     fun changeNarrowSubmenus(on: Boolean) {
         narrowSubmenus = on
         prefs.edit().putBoolean(KEY_NARROW_SUBMENUS, on).apply()
@@ -189,6 +227,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
         iconScale = prefs.getFloat(KEY_ICON_SCALE, 1f)
         narrowSubmenus = prefs.getBoolean(KEY_NARROW_SUBMENUS, false)
+        iconStyle = IconStyle.entries.firstOrNull { it.name == prefs.getString(KEY_ICON_STYLE, null) } ?: IconStyle.Win95
+        try {
+            val j = JSONObject(prefs.getString(KEY_APP_ICON_STYLES, null) ?: "{}")
+            j.keys().forEach { id -> IconStyle.entries.firstOrNull { it.name == j.optString(id) }?.let { appIconStyles[id] = it } }
+        } catch (_: Exception) {
+        }
         refreshApps()
         launcherApps.registerCallback(packageCallback)
         if (prefs.getBoolean(KEY_BRIDGE_ON, false)) startBridge()
@@ -304,12 +348,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         return launcherApps.getActivityList(null, Process.myUserHandle())
             .filter { it.componentName.packageName != ctx.packageName }
             .map { info ->
+                val drawable = info.getIcon(0) ?: fallbackIcon
                 AppEntry(
                     id = "app:" + info.componentName.flattenToString(),
                     label = info.label?.toString() ?: info.componentName.shortClassName,
                     component = info.componentName,
-                    icon = overrides[info.componentName.packageName]?.image
-                        ?: (info.getIcon(0) ?: fallbackIcon).toPixelBitmap(ICON_PX),
+                    pixelIcon = drawable.toPixelBitmap(ICON_PX),
+                    originalIcon = drawable.toPixelBitmap(ORIGINAL_ICON_PX),
+                    win95Art = overrides[info.componentName.packageName],
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -353,13 +399,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         iconBitmaps[id]?.let { return Visual.Img(it) }
         return when (id) {
             SYS_COMPUTER, SYS_DOCS, SYS_BIN -> Visual.Art(baseArt(id))
-            else -> apps.firstOrNull { it.id == id }?.let { Visual.Img(it.icon) }
+            else -> apps.firstOrNull { it.id == id }?.let { appVisual(it) }
         }
     }
 
     private fun bridgeItems(): List<BridgeItem> {
         val sys = SYSTEM_IDS.map { id -> BridgeItem(id, baseLabel(id) ?: id, baseArt(id).image.asAndroidBitmap(), "sys") }
-        val installed = apps.map { BridgeItem(it.id, it.label, it.icon.asAndroidBitmap(), "app") }
+        val installed = apps.map { BridgeItem(it.id, it.label, appImage(it).asAndroidBitmap(), "app") }
         return sys + installed
     }
 
@@ -695,12 +741,20 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Build number of the newest APK on the website, once we've seen one newer than ours. */
     var latestVersionCode by mutableStateOf(0)
         private set
-    private var checkedForUpdate = false
+    private var lastUpdateCheck = 0L
+    /** A version the user said "Later" to: not offered again, only newer ones. */
+    private var declinedVersionCode = 0
 
-    /** Once per run: is there a newer APK on the website than this one? (Local dev builds don't ask.) */
+    /**
+     * Each time the launcher comes to the front, at most every 30 minutes: is there a newer APK on
+     * the website than this one? (A launcher rarely restarts, so once per run would be almost never.)
+     * Local dev builds don't ask.
+     */
     fun checkForUpdate() {
-        if (checkedForUpdate || BuildConfig.VERSION_NAME.endsWith("-dev")) return
-        checkedForUpdate = true
+        if (BuildConfig.VERSION_NAME.endsWith("-dev")) return
+        val now = System.currentTimeMillis()
+        if (now - lastUpdateCheck < 30 * 60 * 1000L) return
+        lastUpdateCheck = now
         viewModelScope.launch {
             val latest = withContext(Dispatchers.IO) {
                 try {
@@ -713,11 +767,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     0
                 }
             }
-            if (latest > BuildConfig.VERSION_CODE) {
+            if (latest > BuildConfig.VERSION_CODE && latest > declinedVersionCode) {
                 latestVersionCode = latest
                 openWindow(WinKind.Update)
             }
         }
+    }
+
+    fun declineUpdate() {
+        declinedVersionCode = latestVersionCode
+        windows.removeAll { it.kind == WinKind.Update }
     }
 
     /** Downloads the new APK in the browser; tapping it then offers Android's "Update" button. */

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.win95.launcher.IconStyle
 import dev.win95.launcher.LauncherViewModel
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -73,6 +74,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Network -> Art.network
     WinKind.SetHome -> Art.flag
     WinKind.Update -> Art.computer
+    WinKind.Icons -> Art.controlPanel
     is WinKind.Message -> icon.art()
 }
 
@@ -124,6 +126,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Network -> NetworkContent(vm, close)
                             WinKind.SetHome -> SetHomeContent(vm, close)
                             WinKind.Update -> UpdateContent(vm, close)
+                            WinKind.Icons -> IconsContent(vm, close)
                             is WinKind.Message -> MessageContent(k, close)
                         }
                     }
@@ -174,6 +177,49 @@ private fun SetHomeContent(vm: LauncherViewModel, close: () -> Unit) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Icons: the style for all programs, and per program
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
+    W95Text("Show program icons as:", size = 13.sp)
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        IconStyle.entries.forEach { style ->
+            W95Button(onClick = { vm.changeIconStyle(style) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                W95Text(style.label, size = 12.sp, bold = vm.iconStyle == style, maxLines = 1)
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    W95Text("Tap a program's button to give it its own style.", size = 12.sp, maxLines = 2)
+    Spacer(Modifier.height(4.dp))
+    LazyColumn(Modifier.fillMaxWidth().height(320.dp).bevel(raised = false, fill = W95.White)) {
+        items(vm.apps, key = { it.id }) { app ->
+            val own = vm.appIconStyles[app.id]
+            // Cycle: follow the general style -> each style in turn (Windows 95 only if the app has one)
+            val choices = listOf<IconStyle?>(null) + IconStyle.entries.filter { it != IconStyle.Win95 || app.win95Art != null }
+            Row(
+                Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VisualIcon(vm.appVisual(app), 30.dp)
+                Spacer(Modifier.width(8.dp))
+                W95Text(app.label, size = 14.sp, modifier = Modifier.weight(1f))
+                W95Button(
+                    onClick = { vm.changeAppIconStyle(app, choices[(choices.indexOf(own) + 1) % choices.size]) },
+                    minWidth = 96.dp,
+                ) { W95Text(own?.label ?: "Default", size = 12.sp, bold = own != null, maxLines = 1) }
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        W95Button(onClick = close, isDefault = true) { W95Text("OK") }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Windows Update
 // ---------------------------------------------------------------------------------------------
 
@@ -192,7 +238,7 @@ private fun UpdateContent(vm: LauncherViewModel, close: () -> Unit) {
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         W95Button(onClick = { vm.installUpdate() }, isDefault = true) { W95Text("Update") }
-        W95Button(onClick = close) { W95Text("Later") }
+        W95Button(onClick = { vm.declineUpdate() }) { W95Text("Later") }
     }
 }
 
@@ -313,7 +359,7 @@ private fun AppItem(vm: LauncherViewModel, app: AppEntry, choosing: Boolean, che
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
-            PixelImage(app.icon, 40.dp)
+            VisualIcon(vm.appVisual(app), 40.dp)
             if (choosing) {
                 Box(
                     Modifier
@@ -496,7 +542,7 @@ private fun FindContent(vm: LauncherViewModel) {
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PixelImage(app.icon, 28.dp)
+                    VisualIcon(vm.appVisual(app), 28.dp)
                     Spacer(Modifier.width(8.dp))
                     W95Text(app.label, size = 14.sp, modifier = Modifier.weight(1f))
                 }

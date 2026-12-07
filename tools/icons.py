@@ -39,6 +39,8 @@ MAP = {
     "app_gmail": RND / "MAIL10.ICO",
     "app_camera": RND / "CAMERA1.ICO",
     "app_store": RND / "BAG.ICO",
+    "app_soundcloud": RND / "MUSIC8.ICO",
+    "app_spotify": RND / "MUSIC11.ICO",
 }
 
 

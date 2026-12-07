@@ -210,7 +210,7 @@ private fun DesktopIcon(
 fun VisualIcon(visual: Visual, iconSize: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
     when (visual) {
         is Visual.Art -> PixelIcon(visual.art, iconSize, modifier, tint)
-        is Visual.Img -> PixelImage(visual.image, iconSize, modifier, tint)
+        is Visual.Img -> PixelImage(visual.image, iconSize, modifier, tint, smooth = visual.smooth)
     }
 }
 

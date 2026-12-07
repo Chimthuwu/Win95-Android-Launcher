@@ -58,12 +58,12 @@ private val PALETTE: Map<Char, Int> = mapOf(
 
 /** Draws a bitmap with nearest-neighbour scaling so the pixels stay crisp and chunky. */
 @Composable
-fun PixelImage(image: ImageBitmap, iconSize: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
+fun PixelImage(image: ImageBitmap, iconSize: Dp, modifier: Modifier = Modifier, tint: Color? = null, smooth: Boolean = false) {
     Canvas(modifier.size(iconSize)) {
         drawImage(
             image = image,
             dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-            filterQuality = FilterQuality.None,
+            filterQuality = if (smooth) FilterQuality.Medium else FilterQuality.None,
             colorFilter = tint?.let { ColorFilter.tint(it, BlendMode.SrcAtop) },
         )
     }
@@ -117,4 +117,6 @@ object Art {
     val appGmail = ResArt(R.drawable.w95_app_gmail)
     val appCamera = ResArt(R.drawable.w95_app_camera)
     val appStore = ResArt(R.drawable.w95_app_store)
+    val appSoundcloud = ResArt(R.drawable.w95_app_soundcloud)
+    val appSpotify = ResArt(R.drawable.w95_app_spotify)
 }

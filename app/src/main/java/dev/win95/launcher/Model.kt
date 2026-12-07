@@ -10,11 +10,26 @@ const val SYS_COMPUTER = "sys:computer"
 const val SYS_DOCS = "sys:docs"
 const val SYS_BIN = "sys:bin"
 
+/** How app icons are drawn. Set for all programs, and per program, in Start > Settings > Icons... */
+enum class IconStyle(val label: String) {
+    /** A matching original Windows 95 icon where there is one, else Pixelated. */
+    Win95("Windows 95"),
+    /** The app's own icon, shrunk and drawn with chunky pixels. */
+    Pixel("Pixelated"),
+    /** The app's own icon, smooth. */
+    Original("Original"),
+}
+
 data class AppEntry(
     val id: String,
     val label: String,
     val component: ComponentName,
-    val icon: ImageBitmap,
+    /** The app's icon at low resolution, drawn without smoothing. */
+    val pixelIcon: ImageBitmap,
+    /** The app's icon at full detail. */
+    val originalIcon: ImageBitmap,
+    /** A Windows 95 stand-in, for apps that have one. */
+    val win95Art: PixelArt?,
 ) {
     val pkg: String get() = component.packageName
 }
@@ -24,7 +39,8 @@ data class DesktopSlot(val id: String, val col: Int, val row: Int)
 
 sealed interface Visual {
     data class Art(val art: PixelArt) : Visual
-    data class Img(val image: ImageBitmap) : Visual
+    /** smooth: draw scaled with filtering (original app icons) instead of chunky pixels. */
+    data class Img(val image: ImageBitmap, val smooth: Boolean = false) : Visual
 }
 
 enum class MsgIcon { Info, Warning, Error, Question }
@@ -39,6 +55,7 @@ sealed class WinKind(val title: String) {
     data object Network : WinKind("Network")
     data object SetHome : WinKind("Win95 Launcher Setup")
     data object Update : WinKind("Windows Update")
+    data object Icons : WinKind("Icons")
     data class Message(val caption: String, val text: String, val icon: MsgIcon) : WinKind(caption)
 }
 
