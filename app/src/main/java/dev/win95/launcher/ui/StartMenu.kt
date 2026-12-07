@@ -202,6 +202,7 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
                 MenuItem("Icons...", Art.programs) { vm.openWindow(WinKind.Icons) },
                 MenuItem("Network...", Art.network) { vm.openWindow(WinKind.Network) },
                 MenuItem("Default Home App...", Art.flag) { vm.makeDefaultHome() },
+                MenuItem("Windows Update...", Art.computer) { vm.checkForUpdate(manual = true) },
                 MenuSeparator,
                 MenuItem("About Windows...", Art.info) { vm.about() },
             ),

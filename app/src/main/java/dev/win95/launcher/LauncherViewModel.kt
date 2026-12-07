@@ -809,9 +809,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         start(Intent.createChooser(intent, "Send To"), f.name)
     }
 
+    /** Returns null when done, or what went wrong. */
+    fun renameFile(f: File, newName: String): String? {
+        val name = newName.trim()
+        if (name.isEmpty()) return "You must type a file name."
+        if (name.any { it in "/\\:*?\"<>|" }) return "A file name cannot contain any of these characters:\n/ \\ : * ? \" < > |"
+        if (name == f.name) return null
+        val target = File(f.parentFile, name)
+        if (target.exists()) return "Cannot rename ${f.name}: a file with the name you specified already exists."
+        if (!f.renameTo(target)) return "Cannot rename ${f.name}: access is denied."
+        explorerDir?.let { browse(it) }
+        return null
+    }
+
+    /** Deletes for good (folders with everything in them). Returns null when done, or what went wrong. */
+    fun deleteFile(f: File): String? {
+        val ok = if (f.isDirectory) f.deleteRecursively() else f.delete()
+        explorerDir?.let { browse(it) }
+        return if (ok) null else "Cannot delete ${f.name}: access is denied, or it is in use."
+    }
+
     fun fileMenu(f: File): List<MenuEntry> = listOf(
         MenuItem("Open", bold = true) { closeMenus(); if (f.isDirectory) browse(f) else openFile(f) },
         MenuItem("Send To...") { closeMenus(); shareFile(f) },
+        MenuSeparator,
+        MenuItem("Delete") { closeMenus(); openWindow(WinKind.Delete(f.absolutePath)) },
+        MenuItem("Rename") { closeMenus(); openWindow(WinKind.Rename(f.absolutePath)) },
         MenuSeparator,
         MenuItem("Properties") {
             val kind = if (f.isDirectory) "File Folder" else (f.extension.uppercase().ifEmpty { "No" } + " File")
@@ -860,20 +883,31 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Build number of the newest APK on the website, once we've seen one newer than ours. */
     var latestVersionCode by mutableStateOf(0)
         private set
+    /** null: idle; 0..100: downloading; 101: handing it to Android's installer. */
+    var updateProgress by mutableStateOf<Int?>(null)
+        private set
     private var lastUpdateCheck = 0L
     /** A version the user said "Later" to: not offered again, only newer ones. */
     private var declinedVersionCode = 0
+    /** The user went to allow "Install unknown apps"; carry on when they come back. */
+    private var installAfterPermission = false
 
     /**
-     * Each time the launcher comes to the front, at most every 30 minutes: is there a newer APK on
-     * the website than this one? (A launcher rarely restarts, so once per run would be almost never.)
-     * Local dev builds don't ask.
+     * Each time the launcher comes to the front, at most every 5 minutes: is there a newer APK on the
+     * website? If the launcher installed the current copy itself, the update goes in silently;
+     * otherwise the Windows Update box asks. [manual]: from Start > Settings > Windows Update...
      */
-    fun checkForUpdate() {
-        if (BuildConfig.VERSION_NAME.endsWith("-dev")) return
+    fun checkForUpdate(manual: Boolean = false) {
+        if (installAfterPermission && Updater.allowed(ctx)) {
+            installAfterPermission = false
+            installUpdate()
+            return
+        }
+        if (!manual && BuildConfig.VERSION_NAME.endsWith("-dev")) return
         val now = System.currentTimeMillis()
-        if (now - lastUpdateCheck < 30 * 60 * 1000L) return
+        if (!manual && now - lastUpdateCheck < 5 * 60 * 1000L) return
         lastUpdateCheck = now
+        if (manual) closeMenus()
         viewModelScope.launch {
             val latest = withContext(Dispatchers.IO) {
                 try {
@@ -881,14 +915,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     conn.connectTimeout = 5000
                     conn.readTimeout = 5000
                     conn.useCaches = false
+                    conn.setRequestProperty("Cache-Control", "no-cache")
                     conn.inputStream.bufferedReader().use { JSONObject(it.readText()).optInt("versionCode", 0) }
                 } catch (e: Exception) {
-                    0
+                    -1
                 }
             }
-            if (latest > BuildConfig.VERSION_CODE && latest > declinedVersionCode) {
-                latestVersionCode = latest
-                openWindow(WinKind.Update)
+            when {
+                latest > BuildConfig.VERSION_CODE && (manual || latest > declinedVersionCode) -> {
+                    latestVersionCode = latest
+                    if (!manual && updateProgress == null && Updater.canInstallSilently(ctx)) {
+                        installUpdate(silent = true)
+                    } else if (windows.none { it.kind == WinKind.Update }) {
+                        openWindow(WinKind.Update)
+                    }
+                }
+                !manual -> Unit
+                latest < 0 -> message("Windows Update", "Could not reach the update server.\n\nCheck your connection and try again.", MsgIcon.Warning)
+                else -> message("Windows Update", "You have the latest version of Win95 Launcher (${BuildConfig.VERSION_NAME}).", MsgIcon.Info)
             }
         }
     }
@@ -898,10 +942,41 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         windows.removeAll { it.kind == WinKind.Update }
     }
 
-    /** Downloads the new APK in the browser; tapping it then offers Android's "Update" button. */
-    fun installUpdate() {
-        windows.removeAll { it.kind == WinKind.Update }
-        start(Intent(Intent.ACTION_VIEW, Uri.parse("$SITE_URL/win95-launcher.apk")), "Windows Update")
+    /** Downloads the new APK and installs it over this one. The desktop and settings are kept. */
+    fun installUpdate(silent: Boolean = false) {
+        if (updateProgress != null) return
+        if (!Updater.allowed(ctx)) {
+            // Android needs "Install unknown apps" for the launcher once; checkForUpdate resumes after.
+            installAfterPermission = true
+            start(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)),
+                "Windows Update",
+            )
+            return
+        }
+        Updater.onError = { why ->
+            viewModelScope.launch {
+                updateProgress = null
+                message("Windows Update", "The update could not be installed.\n\n$why", MsgIcon.Error)
+            }
+        }
+        updateProgress = 0
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val apk = Updater.download(ctx, "$SITE_URL/win95-launcher.apk") { pct ->
+                        viewModelScope.launch { if (updateProgress in 0..100) updateProgress = pct }
+                    }
+                    updateProgress = 101
+                    Updater.install(ctx, apk)
+                }
+                if (!silent) windows.removeAll { it.kind == WinKind.Update }
+            } catch (e: Exception) {
+                message("Windows Update", "The update could not be downloaded.\n\n${e.message ?: e.javaClass.simpleName}", MsgIcon.Error)
+            } finally {
+                updateProgress = null
+            }
+        }
     }
 
     fun makeDefaultHome() {

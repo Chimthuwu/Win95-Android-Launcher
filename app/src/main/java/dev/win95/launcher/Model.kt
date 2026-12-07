@@ -58,6 +58,8 @@ sealed class WinKind(val title: String) {
     data object Icons : WinKind("Icons")
     data object Explorer : WinKind("Exploring")
     data class Message(val caption: String, val text: String, val icon: MsgIcon) : WinKind(caption)
+    data class Rename(val path: String) : WinKind("Rename")
+    data class Delete(val path: String) : WinKind("Confirm File Delete")
 }
 
 data class Win(val id: Int, val kind: WinKind, val minimized: Boolean = false)

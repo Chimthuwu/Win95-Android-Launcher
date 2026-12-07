@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -94,6 +97,64 @@ private fun FileRow(vm: LauncherViewModel, f: File) {
         if (!f.isDirectory) {
             Spacer(Modifier.width(6.dp))
             W95Text(sizeText(f.length()), size = 12.sp, color = W95.Shadow, maxLines = 1)
+        }
+    }
+}
+
+/** The Rename box: a text field holding the old name. */
+@Composable
+fun RenameContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
+    var name by remember { mutableStateOf(f.name) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val go = {
+        error = vm.renameFile(f, name)
+        if (error == null) close()
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PixelIcon(fileArt(f), 32.dp)
+        Spacer(Modifier.width(10.dp))
+        W95Text("New name:", size = 14.sp)
+    }
+    Spacer(Modifier.height(6.dp))
+    W95TextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), onDone = { go() })
+    error?.let {
+        Spacer(Modifier.height(6.dp))
+        W95Text(it, size = 13.sp, color = androidx.compose.ui.graphics.Color(0xFF800000), maxLines = 4)
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        W95Button(onClick = { go() }, isDefault = true) { W95Text("OK") }
+        W95Button(onClick = close) { W95Text("Cancel") }
+    }
+}
+
+/** "Are you sure?" before deleting. There is no Recycle Bin for files: it's gone for good. */
+@Composable
+fun DeleteContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
+    var error by remember { mutableStateOf<String?>(null) }
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
+        PixelIcon(Art.warning, 40.dp)
+        Spacer(Modifier.width(14.dp))
+        W95Text(
+            error ?: if (f.isDirectory) {
+                "Are you sure you want to permanently delete the folder '${f.name}' and all of its contents?"
+            } else {
+                "Are you sure you want to permanently delete '${f.name}'?"
+            },
+            maxLines = 8,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        if (error == null) {
+            W95Button(onClick = {
+                error = vm.deleteFile(f)
+                if (error == null) close()
+            }) { W95Text("Yes") }
+            W95Button(onClick = close, isDefault = true) { W95Text("No") }
+        } else {
+            W95Button(onClick = close, isDefault = true) { W95Text("OK") }
         }
     }
 }

@@ -2,6 +2,7 @@ package dev.win95.launcher.ui
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -62,6 +63,7 @@ import java.time.YearMonth
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.io.File
 import kotlin.math.roundToInt
 
 fun WinKind.art(): PixelArt = when (this) {
@@ -130,6 +132,8 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Icons -> IconsContent(vm, close)
                             WinKind.Explorer -> ExplorerContent(vm)
                             is WinKind.Message -> MessageContent(k, close)
+                            is WinKind.Rename -> RenameContent(vm, File(k.path), close)
+                            is WinKind.Delete -> DeleteContent(vm, File(k.path), close)
                         }
                     }
                 }
@@ -230,17 +234,32 @@ private fun UpdateContent(vm: LauncherViewModel, close: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
         PixelIcon(Art.computer, 40.dp)
         Spacer(Modifier.width(14.dp))
+        val p = vm.updateProgress
         W95Text(
-            "A newer version of Win95 Launcher is available (0.1.${vm.latestVersionCode})." +
-                "\n\nDownload it now? Then tap the download and choose Update. Your desktop stays as it is.",
+            when {
+                p == null -> "A newer version of Win95 Launcher is available (0.1.${vm.latestVersionCode})." +
+                    "\n\nInstall it now? Your desktop stays as it is." +
+                    "\n\nThe first time, Android asks you to allow updates; after that they install by themselves."
+                p <= 100 -> "Downloading 0.1.${vm.latestVersionCode}...  $p%"
+                else -> "Installing... Windows will restart in a moment."
+            },
             maxLines = 14,
             modifier = Modifier.weight(1f),
         )
     }
+    val p = vm.updateProgress
+    if (p != null && p <= 100) {
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.fillMaxWidth().height(20.dp).bevel(raised = false, thin = true).padding(2.dp)) {
+            Box(Modifier.fillMaxWidth(p / 100f).fillMaxHeight().background(LocalW95Theme.current.highlight))
+        }
+    }
     Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-        W95Button(onClick = { vm.installUpdate() }, isDefault = true) { W95Text("Update") }
-        W95Button(onClick = { vm.declineUpdate() }) { W95Text("Later") }
+    if (p == null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            W95Button(onClick = { vm.installUpdate() }, isDefault = true) { W95Text("Update") }
+            W95Button(onClick = { vm.declineUpdate() }) { W95Text("Later") }
+        }
     }
 }
 
