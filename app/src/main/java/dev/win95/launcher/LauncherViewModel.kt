@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -40,11 +41,14 @@ import dev.win95.launcher.bridge.BridgeHost
 import dev.win95.launcher.bridge.BridgeItem
 import dev.win95.launcher.bridge.MdnsResponder
 import dev.win95.launcher.bridge.MiniWebSocketServer
+import dev.win95.launcher.bridge.RemoteScreen
 import dev.win95.launcher.ui.Art
 import dev.win95.launcher.ui.IconRes
 import dev.win95.launcher.ui.PixelArt
 import dev.win95.launcher.ui.TASKBAR_DP
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -262,6 +266,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var bridge: Bridge? = null
     private var mdns: MdnsResponder? = null
     private var layoutJson: JSONObject? = null
+    /** Sends `state` to the PC whenever the windows, Start menu or screen change. */
+    private var stateJob: Job? = null
+
+    /** The launcher's window, for the PC's live screen. Set by MainActivity. */
+    var remoteScreen: RemoteScreen? = null
+    /** Whether the launcher is on screen (not behind another app). Set by MainActivity. */
+    var launcherVisible by mutableStateOf(false)
 
     val focusedId: Int? get() = windows.lastOrNull { !it.minimized }?.id
 
@@ -282,6 +293,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             .put("app", "win95-launcher")
             .put("version", "0.1")
             .put("device", JSONObject().put("name", Build.MODEL).put("sdk", Build.VERSION.SDK_INT))
+            // What this phone understands beyond the editor: the PC hides controls the phone can't do.
+            .put("features", org.json.JSONArray().put("state").put("actions").put("screen"))
 
         override fun layout(): JSONObject? = layoutJson
         override fun items(): List<BridgeItem> = bridgeItems()
@@ -292,6 +305,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             bridgeClients = count
             bridgeGuard.clientsChanged(count)
         }
+        override fun state(): JSONObject = remoteState()
+        override fun action(name: String, args: JSONObject) = remoteAction(name, args)
+        override fun screen(): RemoteScreen? = remoteScreen
     }
 
     init {
@@ -838,6 +854,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             bridgeError = null
             bridgeGuard.start()
             refreshBridgeAddress()
+            stateJob = viewModelScope.launch {
+                snapshotFlow { remoteState().toString() }.distinctUntilChanged().collect { json ->
+                    bridge?.broadcastState(JSONObject(json))
+                }
+            }
         } else {
             bridgeEnabled = false
             bridgeError = "Couldn't open a network port."
@@ -846,6 +867,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopBridge() {
+        stateJob?.cancel()
+        stateJob = null
         bridgeGuard.stop()
         bridge?.stop()
         bridge = null
@@ -898,6 +921,99 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridgeToken = t
         secrets.edit().putString(KEY_BRIDGE_TOKEN, t).apply()
         bridge?.kickAll()
+    }
+
+    // ------------------------------------------------------------------ remote control from the PC
+
+    /** What the PC mirrors: screen mode, Start menu, and the open windows (bottom to top). */
+    fun remoteState(): JSONObject {
+        val wins = org.json.JSONArray()
+        val focused = focusedId
+        for (w in windows) {
+            val j = JSONObject()
+                .put("id", w.id)
+                .put("kind", w.kind.javaClass.simpleName)
+                .put("title", titleOf(w.kind))
+                .put("minimized", w.minimized)
+                .put("focused", w.id == focused)
+            (w.kind as? WinKind.Message)?.let { j.put("text", it.text).put("icon", it.icon.name) }
+            wins.put(j)
+        }
+        return JSONObject()
+            .put("type", "state")
+            .put("screen", screen.name)
+            .put("visible", launcherVisible)
+            .put("startOpen", startOpen)
+            .put("windows", wins)
+    }
+
+    /**
+     * A command from the PC. Names mirror what you can tap on the phone; [args] may carry
+     * "id" (a desktop item or app id), "win" (a window id) or "text" (for runCommand).
+     */
+    fun remoteAction(name: String, args: JSONObject) {
+        val id = args.optString("id")
+        val win = args.optInt("win", -1)
+        val app = apps.firstOrNull { it.id == id }
+        when (name) {
+            // Start menu
+            "start" -> toggleStart()
+            "closeMenus" -> closeMenus()
+            "open" -> if (id.isNotEmpty()) openShortcut(id)
+            "programs", "myComputer" -> openWindow(WinKind.MyComputer)
+            "documents" -> { closeMenus(); files.openExplorer() }
+            "find" -> openWindow(WinKind.Find)
+            "help" -> message("Windows Help", dev.win95.launcher.ui.HELP_TEXT, MsgIcon.Question)
+            "run" -> openWindow(WinKind.Run)
+            "runCommand" -> { closeMenus(); runCommand(args.optString("text").take(500)) }
+            "shutDownDialog" -> openWindow(WinKind.ShutDown)
+            // Settings submenu
+            "controlPanel" -> openAndroidSettings()
+            "display" -> openWindow(WinKind.Display)
+            "icons" -> openWindow(WinKind.Icons)
+            "lockScreen" -> openWindow(WinKind.LockScreen)
+            "network" -> openWindow(WinKind.Network)
+            "defaultHome" -> makeDefaultHome()
+            "windowsUpdate" -> { closeMenus(); update.checkForUpdate(manual = true) }
+            "about" -> about()
+            "dateTime" -> openWindow(WinKind.DateTime)
+            "recycleBin" -> { closeMenus(); files.openRecycleBin() }
+            "dos" -> dosMode()
+            // power
+            "shutDown" -> shutDown()
+            "restart" -> restart()
+            "wake" -> wake()
+            // windows and taskbar
+            "winToggle" -> toggleWindow(win)
+            "winFront" -> { closeMenus(); bringToFront(win) }
+            "winMinimize" -> minimizeWindow(win)
+            "winClose" -> closeWindow(win)
+            // desktop and icons
+            "createShortcut" -> if (app != null) addShortcut(app.id)
+            "deleteShortcut" -> removeShortcut(id)
+            "uninstall" -> app?.let { uninstall(it) }
+            "appInfo" -> app?.let { appInfo(it) }
+            "newFolder" -> { closeMenus(); createFolder(null, null) }
+            "lineUp" -> lineUp()
+            "refresh" -> refreshApps()
+            // the phone itself
+            "back" -> onBack()
+            "home" -> { onHomePressed(); showLauncher() }
+            "notifications" -> expandNotifications()
+        }
+    }
+
+    /** Brings the launcher back in front of whatever app is open, like pressing Home. */
+    private fun showLauncher() {
+        if (launcherVisible) return
+        try {
+            ctx.startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(ctx.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            )
+        } catch (_: Exception) {
+            // Android may refuse an app in the background; pressing Home on the phone still works.
+        }
     }
 
     // ------------------------------------------------------------------ menus

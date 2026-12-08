@@ -40,6 +40,7 @@ every push; download it from the run's *Artifacts* and sideload it.
 | Shut Down | "It's now safe to turn off your computer", restart (boot screen), or restart in MS-DOS mode. |
 | MS-DOS Prompt | Tiny fake shell: `dir`, `start <app>`, `ver`, `cls`, `exit`. |
 | Network | Start -> Settings -> Network...: opt-in switch for the PC bridge, shows the address and pairing code. |
+| Using the phone from the PC | In the PC editor, the preview's Start menu, taskbar, clock and icon menus work the phone's launcher (double-click an icon to open it). *Live screen* shows the launcher's real screen: click, drag, right-click (press and hold), scroll and type. |
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.

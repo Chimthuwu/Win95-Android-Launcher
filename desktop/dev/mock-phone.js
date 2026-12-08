@@ -118,6 +118,79 @@ function normalise(c) {
   return out;
 }
 
+// ---------- launcher state, for the remote-control messages ----------
+const TITLES = {
+  myComputer: 'My Computer', programs: 'My Computer', documents: 'Exploring', find: 'Find: Programs', run: 'Run',
+  shutDownDialog: 'Shut Down Windows', display: 'Display Properties', icons: 'Icons', lockScreen: 'Lock Screen Properties',
+  network: 'Network', windowsUpdate: 'Windows Update', about: 'About Windows', help: 'Windows Help', dateTime: 'Date/Time Properties',
+  recycleBin: 'Recycle Bin',
+};
+const SYS_WINDOWS = { 'sys:computer': 'My Computer', 'sys:docs': 'Exploring', 'sys:bin': 'Recycle Bin' };
+let screen = 'Desktop';
+let startOpen = false;
+let visible = true;
+let nextWin = 1;
+let windows = []; // bottom to top: {id, title, minimized}
+
+function stateMsg() {
+  const top = [...windows].reverse().find((w) => !w.minimized);
+  return JSON.stringify({
+    type: 'state', screen, visible, startOpen,
+    windows: windows.map((w) => ({ id: w.id, kind: 'Mock', title: w.title, minimized: w.minimized, focused: !!top && top.id === w.id })),
+  });
+}
+function openWin(title) {
+  startOpen = false;
+  const i = windows.findIndex((w) => w.title === title);
+  if (i >= 0) windows.push({ ...windows.splice(i, 1)[0], minimized: false });
+  else windows.push({ id: nextWin++, title, minimized: false });
+}
+function front(id) {
+  const i = windows.findIndex((w) => w.id === id);
+  if (i >= 0) windows.push({ ...windows.splice(i, 1)[0], minimized: false });
+}
+function doAction(m) {
+  const top = [...windows].reverse().find((w) => !w.minimized);
+  switch (m.name) {
+    case 'start': startOpen = !startOpen; break;
+    case 'closeMenus': startOpen = false; break;
+    case 'open': if (SYS_WINDOWS[m.id]) openWin(SYS_WINDOWS[m.id]); else { startOpen = false; visible = false; console.log('launch', m.id); } break;
+    case 'winToggle': {
+      const w = windows.find((x) => x.id === m.win);
+      if (!w) break;
+      if (w.minimized || !top || top.id !== w.id) front(w.id); else w.minimized = true;
+      break;
+    }
+    case 'winFront': front(m.win); break;
+    case 'winMinimize': windows.forEach((w) => { if (w.id === m.win) w.minimized = true; }); break;
+    case 'winClose': windows = windows.filter((w) => w.id !== m.win); break;
+    case 'shutDown': windows = []; startOpen = false; screen = 'SafeToTurnOff'; break;
+    case 'dos': windows = []; startOpen = false; screen = 'Dos'; break;
+    case 'restart': case 'wake': screen = 'Desktop'; break;
+    case 'home': startOpen = false; visible = true; break;
+    case 'back': if (startOpen) startOpen = false; else if (top) windows = windows.filter((w) => w !== top); break;
+    default:
+      if (TITLES[m.name]) openWin(TITLES[m.name]);
+      else console.log('action', m.name, m.id || '');
+  }
+}
+
+/** A rough picture of the launcher screen, for the live view. */
+function frame() {
+  const W = 270, H = 600, TB = 30;
+  const wall = [0, 128, 128];
+  const open = windows.filter((w) => !w.minimized);
+  return png(W, H, (x, y) => {
+    if (y >= H - TB) return y === H - TB ? [255, 255, 255, 255] : (x < 60 && y > H - TB + 4 && y < H - 4) ? (startOpen ? [160, 160, 160, 255] : [210, 210, 210, 255]) : [192, 192, 192, 255];
+    if (startOpen && x < 150 && y > H - TB - 260) return x < 18 ? [0, 0, 128, 255] : [192, 192, 192, 255];
+    for (let i = open.length - 1; i >= 0; i--) {
+      const ox = 20 + i * 14, oy = 60 + i * 24;
+      if (x >= ox && x < ox + 220 && y >= oy && y < oy + 200) return y < oy + 18 ? [0, 0, 128, 255] : [192, 192, 192, 255];
+    }
+    return [...wall, 255];
+  }).toString('base64');
+}
+
 // Serve the editor from ../../web like the real phone does, so http://127.0.0.1:PORT/ works in a browser.
 const WEB = path.join(__dirname, '..', '..', 'web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
@@ -150,10 +223,11 @@ wss.on('connection', (sock, req) => {
       }
       clearTimeout(timer);
       authed.add(sock);
-      sock.send(JSON.stringify({ type: 'welcome', protocol: 1, app: 'win95-launcher', version: 'mock', device: { name: 'Mock Phone', sdk: 34 } }));
+      sock.send(JSON.stringify({ type: 'welcome', protocol: 1, app: 'win95-launcher', version: 'mock', device: { name: 'Mock Phone', sdk: 34 }, features: ['state', 'actions', 'screen'] }));
       sock.send(JSON.stringify(layout));
       sock.send(JSON.stringify({ type: 'items', items }));
       sendCfg(sock);
+      sock.send(stateMsg());
       return;
     }
     switch (m.type) {
@@ -163,7 +237,17 @@ wss.on('connection', (sock, req) => {
         break;
       case 'getConfig': sendCfg(sock); break;
       case 'getItems': sock.send(JSON.stringify({ type: 'items', items })); break;
-      case 'launch': console.log('launch', m.id); break;
+      case 'launch': doAction({ name: 'open', id: m.id }); authed.forEach((s) => s.send(stateMsg())); break;
+      case 'getState': sock.send(stateMsg()); break;
+      case 'action': doAction(m); authed.forEach((s) => s.send(stateMsg())); break;
+      case 'frame': sock.send(JSON.stringify(visible ? { type: 'frame', w: 270, h: 600, png: frame() } : { type: 'frame', off: true })); break;
+      case 'touch':
+        console.log('touch', m.action, m.x.toFixed(2), m.y.toFixed(2));
+        if (m.action === 'up' && m.y > 0.95 && m.x < 0.22) { startOpen = !startOpen; authed.forEach((s) => s.send(stateMsg())); }
+        break;
+      case 'scroll': console.log('scroll', m.dy.toFixed(2)); break;
+      case 'type': console.log('type', JSON.stringify(m.text)); break;
+      case 'key': console.log('key', m.key); break;
       case 'ping': sock.send('{"type":"pong"}'); break;
     }
   });

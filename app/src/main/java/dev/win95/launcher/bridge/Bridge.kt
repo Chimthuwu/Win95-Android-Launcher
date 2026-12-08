@@ -30,6 +30,12 @@ interface BridgeHost {
     fun applyRemote(config: LauncherConfig)
     fun launch(id: String)
     fun onClientCount(count: Int)
+    /** What the launcher is showing: open windows, Start menu, screen mode. Sent as `state`. */
+    fun state(): JSONObject
+    /** A launcher command from the PC, e.g. "start" or "winClose" (see LauncherViewModel.remoteAction). */
+    fun action(name: String, args: JSONObject)
+    /** The launcher's window, for the live screen; null while the activity doesn't exist. */
+    fun screen(): RemoteScreen?
 }
 
 /**
@@ -47,10 +53,13 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
     private val main = Handler(Looper.getMainLooper())
     private val sender = Executors.newSingleThreadExecutor { r -> Thread(r, "win95-bridge-send").apply { isDaemon = true } }
     private val authed = CopyOnWriteArrayList<MiniWebSocketServer.Connection>()
+    /** Connections waiting for a screen frame: at most one each, so a slow PC never piles them up. */
+    private val framePending = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<MiniWebSocketServer.Connection, Boolean>())
     private val server = MiniWebSocketServer(object : MiniWebSocketServer.Listener {
         override fun onOpen(c: MiniWebSocketServer.Connection) {}
         override fun onText(c: MiniWebSocketServer.Connection, text: String) = handleText(c, text)
         override fun onClose(c: MiniWebSocketServer.Connection) {
+            framePending.remove(c)
             if (authed.remove(c)) notifyCount()
         }
     })
@@ -101,6 +110,7 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
         files?.stop()
         authed.clear()
         sender.shutdownNow()
+        framePending.clear()
         port = -1
     }
 
@@ -118,6 +128,9 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
     }
 
     fun broadcastLayout(layout: JSONObject) = broadcast(layout.toString())
+
+    /** [state] must already carry "type":"state". */
+    fun broadcastState(state: JSONObject) = broadcast(state.toString())
 
     fun broadcastItems(items: List<BridgeItem>) {
         if (authed.isEmpty()) return
@@ -206,6 +219,68 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
                 if (id.isNotEmpty() && id.length <= 300) main.post { host.launch(id) }
             }
             "ping" -> submit { sendNow(c, "{\"type\":\"pong\"}") }
+
+            // ---- remote control of the launcher
+            "getState" -> main.post {
+                val state = host.state().toString()
+                submit { sendNow(c, state) }
+            }
+            "action" -> {
+                val name = msg.optString("name")
+                if (name.isNotEmpty() && name.length <= 40) main.post { host.action(name, msg) }
+            }
+            "frame" -> requestFrame(c)
+            "touch" -> {
+                val action = msg.optString("action")
+                val x = msg.optDouble("x", Double.NaN).toFloat()
+                val y = msg.optDouble("y", Double.NaN).toFloat()
+                if (!x.isNaN() && !y.isNaN()) main.post { host.screen()?.touch(action, x, y) }
+            }
+            "scroll" -> {
+                val x = msg.optDouble("x", Double.NaN).toFloat()
+                val y = msg.optDouble("y", Double.NaN).toFloat()
+                val dy = msg.optDouble("dy", Double.NaN).toFloat()
+                if (!x.isNaN() && !y.isNaN() && !dy.isNaN()) main.post { host.screen()?.scroll(x, y, dy) }
+            }
+            "type" -> {
+                val text = msg.optString("text")
+                if (text.isNotEmpty() && text.length <= 2000) main.post { host.screen()?.type(text) }
+            }
+            "key" -> {
+                val key = msg.optString("key")
+                if (key.isNotEmpty() && key.length <= 20) main.post { host.screen()?.key(key) }
+            }
+        }
+    }
+
+    /** One picture of the launcher's screen, as `frame {w,h,jpg}`; `frame {off:true}` when it isn't showing. */
+    private fun requestFrame(c: MiniWebSocketServer.Connection) {
+        if (!framePending.add(c)) return
+        main.post {
+            val screen = host.screen()
+            if (screen == null) {
+                submit { framePending.remove(c); sendNow(c, FRAME_OFF) }
+                return@post
+            }
+            screen.capture(RemoteScreen.FRAME_WIDTH) { bmp ->
+                submit {
+                    try {
+                        if (bmp == null) {
+                            sendNow(c, FRAME_OFF)
+                        } else {
+                            val buf = ByteArrayOutputStream()
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 70, buf)
+                            val msg = JSONObject().put("type", "frame")
+                                .put("w", bmp.width).put("h", bmp.height)
+                                .put("jpg", Base64.encodeToString(buf.toByteArray(), Base64.NO_WRAP))
+                            bmp.recycle()
+                            sendNow(c, msg.toString())
+                        }
+                    } finally {
+                        framePending.remove(c)
+                    }
+                }
+            }
         }
     }
 
@@ -244,11 +319,13 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
             val layout = host.layout()?.toString()
             val items = host.items()
             val config = JSONObject().put("type", "config").put("config", host.config().toJson()).toString()
+            val state = host.state().toString()
             submit {
                 sendNow(c, welcome)
                 if (layout != null) sendNow(c, layout)
                 sendNow(c, encodeItems(items))
                 sendNow(c, config)
+                sendNow(c, state)
             }
         }
     }
@@ -270,6 +347,7 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
 
     companion object {
         const val DEFAULT_PORT = 8095
+        private const val FRAME_OFF = "{\"type\":\"frame\",\"off\":true}"
 
         /** "192.168.0.5" from a socket address like "/192.168.0.5:51234" (IPv6 kept in brackets). */
         fun remoteHost(address: String): String {
