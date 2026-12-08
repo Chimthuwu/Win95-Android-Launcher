@@ -579,9 +579,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             // The grid changed size (icon size, screen size): carry the arrangement over instead of
             // re-flowing it. Each grid size keeps its own arrangement, so switching back restores it.
             val key = "${cols}x$rows"
-            val prev = prefs.getString(KEY_LAST_GRID, null) ?: key
+            // The grid size the current arrangement belongs to. It must be recorded from the very first
+            // layout: without it, the first rotation can't tell it left portrait and squashes the icons.
+            val stored = prefs.getString(KEY_LAST_GRID, null)
+            val prev = stored ?: key
             if (prev != key && desktop.none { it.row == ROW_BOTTOM }) carryLayout(prev, cols, rows)
-            if (prev != key) prefs.edit().putString(KEY_LAST_GRID, key).apply()
+            if (stored != key) prefs.edit().putString(KEY_LAST_GRID, key).apply()
         }
         var pinned = false
         for (i in desktop.indices) {
