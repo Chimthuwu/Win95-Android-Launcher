@@ -3,6 +3,9 @@ package dev.win95.launcher.ui
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -260,6 +263,36 @@ fun ProgramsBarStrip(vm: LauncherViewModel, topInset: Dp, modifier: Modifier = M
     }
 }
 
+/** The swiped-out Programs bar at full size: every program with its name, like the Programs menu. */
+@Composable
+fun ProgramsBarPanel(vm: LauncherViewModel, topInset: Dp, modifier: Modifier = Modifier, onPicked: () -> Unit = {}) {
+    Column(
+        modifier
+            .fillMaxHeight()
+            .fillMaxWidth(0.82f)
+            .widthIn(max = 380.dp)
+            .background(W95.Face)
+            .bevel(raised = true)
+            .padding(top = topInset + 2.dp, start = 3.dp, end = 3.dp, bottom = 3.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(SUB_ROW).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                onPicked()
+                vm.openWindow(WinKind.MyComputer)
+            }.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VisualIcon(Visual.Art(Art.computer), 30.dp)
+            Spacer(Modifier.width(10.dp))
+            W95Text("My Computer", size = 15.sp, bold = true, modifier = Modifier.weight(1f))
+        }
+        MenuSeparatorLine()
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            items(vm.apps, key = { it.id }) { app -> ProgramRow(vm, app, onPicked) }
+        }
+    }
+}
+
 @Composable
 private fun IconCell(
     label: String,
@@ -291,7 +324,7 @@ private fun IconCell(
 }
 
 @Composable
-private fun ProgramRow(vm: LauncherViewModel, app: AppEntry) {
+private fun ProgramRow(vm: LauncherViewModel, app: AppEntry, onPicked: () -> Unit = {}) {
     var pressed by remember { mutableStateOf(false) }
     val origin = remember { arrayOf(Offset.Zero) }
     Row(
@@ -307,7 +340,10 @@ private fun ProgramRow(vm: LauncherViewModel, app: AppEntry) {
                         tryAwaitRelease()
                         pressed = false
                     },
-                    onTap = { vm.launch(app) },
+                    onTap = {
+                        onPicked()
+                        vm.launch(app)
+                    },
                     onLongPress = { at -> vm.showContext(origin[0] + at, vm.programMenu(app)) },
                 )
             }

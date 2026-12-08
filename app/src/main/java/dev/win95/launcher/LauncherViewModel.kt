@@ -67,6 +67,8 @@ private const val KEY_PROGRAMS_MENU = "programs_menu_style"
 private const val KEY_PROGRAMS_BAR = "programs_bar"
 /** Programs bar docked and always visible; off by default (then a swipe shows it). */
 private const val KEY_PROGRAMS_BAR_ALWAYS = "programs_bar_always_show"
+/** Swiped-out Programs bar: a full-size list with names instead of the mini icon strip. */
+private const val KEY_PROGRAMS_BAR_FULL = "programs_bar_full"
 
 /** Width of the Programs bar (icon cell + border), in dp. The PC editor draws it too. */
 const val PROGRAMS_BAR_DP = 68f
@@ -195,6 +197,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean(KEY_PROGRAMS_BAR_ALWAYS, on).apply()
     }
 
+    /** Swipe mode: the bar comes out as a full-size list with program names (else the mini strip). */
+    var programsBarFull by mutableStateOf(false)
+        private set
+
+    fun changeProgramsBarFull(full: Boolean) {
+        programsBarFull = full
+        prefs.edit().putBoolean(KEY_PROGRAMS_BAR_FULL, full).apply()
+    }
+
     /** The bar takes desktop space only when it's docked and always shown. */
     val programsBarDocked: Boolean get() = programsBar != ProgramsBar.Off && !programsBarSwipe
 
@@ -308,6 +319,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         aliasName = prefs.getString(KEY_BRIDGE_ALIAS, null) ?: ""
         iconScale = prefs.getFloat(KEY_ICON_SCALE, 1f)
         programsBarSwipe = !prefs.getBoolean(KEY_PROGRAMS_BAR_ALWAYS, false)
+        programsBarFull = prefs.getBoolean(KEY_PROGRAMS_BAR_FULL, false)
         programsBar = ProgramsBar.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_BAR, null) } ?: ProgramsBar.Off
         programsMenuStyle = ProgramsMenuStyle.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_MENU, null) }
             ?: if (prefs.getBoolean(KEY_NARROW_SUBMENUS, false)) ProgramsMenuStyle.Narrow else ProgramsMenuStyle.Wide

@@ -268,6 +268,15 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
             W95Checkbox(!vm.programsBarSwipe, "Always show", { vm.toggleProgramsBarAlwaysShow(it) })
             if (vm.programsBarSwipe) {
                 W95Text("Swipe $toward on the desktop to show it.", size = 12.sp, color = W95.Shadow, maxLines = 2)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    W95Text("Size:", size = 13.sp)
+                    listOf(false to "Mini", true to "Full size").forEach { (full, name) ->
+                        W95Button(onClick = { vm.changeProgramsBarFull(full) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                            W95Text(name, size = 13.sp, bold = vm.programsBarFull == full, maxLines = 1)
+                        }
+                    }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

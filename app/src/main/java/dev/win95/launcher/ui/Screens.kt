@@ -143,10 +143,8 @@ private fun ProgramsBarPopout(vm: LauncherViewModel, statusTop: androidx.compose
             enter = slideInHorizontally(tween(160)) { if (fromRight) it else -it },
             exit = slideOutHorizontally(tween(140)) { if (fromRight) it else -it },
         ) {
-            ProgramsBarStrip(
-                vm, statusTop,
-                // Swiping it back towards its edge also hides it.
-                modifier = Modifier.pointerInput(fromRight) {
+            // Swiping it back towards its edge also hides it.
+            val hideSwipe = Modifier.pointerInput(fromRight) {
                     var total = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { total = 0f },
@@ -157,9 +155,12 @@ private fun ProgramsBarPopout(vm: LauncherViewModel, statusTop: androidx.compose
                             }
                         },
                     )
-                },
-                onPicked = { vm.programsBarShown = false },
-            )
+                }
+            if (vm.programsBarFull) {
+                ProgramsBarPanel(vm, statusTop, modifier = hideSwipe, onPicked = { vm.programsBarShown = false })
+            } else {
+                ProgramsBarStrip(vm, statusTop, modifier = hideSwipe, onPicked = { vm.programsBarShown = false })
+            }
         }
     }
 }

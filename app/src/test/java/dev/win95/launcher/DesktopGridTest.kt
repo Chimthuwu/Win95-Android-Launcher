@@ -78,4 +78,14 @@ class DesktopGridTest {
         val old = LauncherConfig.parse("{\"labels\":{}}", base = cfg)!!
         assertEquals(cfg.folders, old.folders)
     }
+
+    @Test fun rotatingAndRotatingBackRestoresEveryIcon() {
+        // A full portrait desktop (4x7), turned to landscape (9x3) and back.
+        val portrait = (0 until 4).flatMap { c -> (0 until 7).map { r -> DesktopSlot("i$c$r", c, r) } }
+        val saved = portrait.associate { it.id to (it.col to it.row) }
+        val landscape = DesktopGrid.carry(portrait, 4, 7, 9, 3, emptyMap())
+        assertTrue(landscape.filter { it.col >= 0 }.all { it.col < 9 && it.row < 3 })
+        val back = DesktopGrid.carry(landscape, 9, 3, 4, 7, saved)
+        assertEquals(portrait, back)
+    }
 }
