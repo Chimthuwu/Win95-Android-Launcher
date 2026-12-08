@@ -16,6 +16,8 @@ import dev.win95.launcher.ui.LauncherApp
 class MainActivity : ComponentActivity() {
 
     private val vm: LauncherViewModel by viewModels()
+    /** The PC's live view of this window, and its taps and typing (bridge/RemoteScreen). */
+    private val remote = dev.win95.launcher.bridge.RemoteScreen(this)
 
     // Android's own "Set as default Home app" dialog. If it was dismissed, or the system no longer
     // shows it (after "don't ask again"), fall back to the Home app list in Settings.
@@ -39,7 +41,20 @@ class MainActivity : ComponentActivity() {
         }
 
         vm.requestHomeRole = ::requestHomeRole
+        vm.remoteScreen = remote
         setContent { LauncherApp(vm) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        remote.visible = true
+        vm.launcherVisible = true
+    }
+
+    override fun onStop() {
+        remote.visible = false
+        vm.launcherVisible = false
+        super.onStop()
     }
 
     override fun onResume() {
@@ -52,6 +67,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         vm.requestHomeRole = null
+        if (vm.remoteScreen === remote) vm.remoteScreen = null
         super.onDestroy()
     }
 

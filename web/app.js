@@ -58,6 +58,18 @@ const S = {
   appFilter: '',
 };
 
+/** Using the phone from the PC (see "Using the phone from the PC" below). */
+const R = {
+  features: new Set(), // what this phone's launcher supports, from welcome
+  state: null,         // the phone's windows, Start menu and screen, from `state`
+  startOpen: false,
+  sub: null,           // open Start submenu: 'programs' | 'settings'
+  menu: null,          // context menu in the preview: {x, y, entries}
+  mode: 'edit',        // 'edit' (desktop preview) | 'live' (the phone's real screen)
+  framePending: false,
+  frameWatchdog: null,
+};
+
 let ws = null;
 let wantConnected = false;
 let everConnected = false;
@@ -166,6 +178,7 @@ function onClosed(sock, addr, code) {
 }
 
 function disconnect() {
+  setMode('edit');
   wantConnected = false;
   clearTimeout(reconnectTimer);
   if (ws) ws.close();
@@ -183,6 +196,14 @@ function onMessage(msg) {
       S.welcome = msg;
       everConnected = true;
       $('#deviceName').textContent = (msg.device && msg.device.name) || 'Phone';
+      R.features = new Set(Array.isArray(msg.features) ? msg.features : []);
+      R.state = null;
+      R.startOpen = false;
+      R.menu = null;
+      $('#modeBar').classList.toggle('hidden', !R.features.has('screen'));
+      $('#phoneKeys').classList.toggle('hidden', !R.features.has('actions'));
+      R.framePending = false;
+      if (R.mode === 'live') setMode(R.features.has('screen') ? 'live' : 'edit');
       setLive(true);
       clearInterval(pingTimer);
       pingTimer = setInterval(() => send({ type: 'ping' }), 15000);
@@ -198,6 +219,12 @@ function onMessage(msg) {
       break;
     case 'config':
       applyIncoming(msg.config);
+      break;
+    case 'state':
+      onState(msg);
+      break;
+    case 'frame':
+      onFrame(msg);
       break;
     case 'fs.list': case 'fs.data': case 'fs.ok': case 'fs.error':
       fsReply(msg);
@@ -374,7 +401,14 @@ function renderPhone() {
 
   const desk = h('div', { class: 'p-desk', style: `height:${L.desktopH}px;background:${t.wallpaper}` });
   desk.addEventListener('pointerdown', (e) => {
-    if (e.target === desk) { S.selected = null; renderPhone(); renderSelected(); renderLists(); }
+    if (e.target !== desk) return;
+    if (closePreviewMenus()) return;
+    S.selected = null; renderPhone(); renderSelected(); renderLists();
+  });
+  desk.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (e.target !== desk || !R.features.has('actions')) return;
+    openMenu(e, desktopMenu());
   });
 
   const hint = h('div', { class: 'p-cell-hint', style: `width:${L.cellW}px;height:${L.cellH}px` });
@@ -397,14 +431,27 @@ function renderPhone() {
       }),
     );
     icon.addEventListener('pointerdown', (e) => startIconDrag(e, slot.id, icon, hint));
+    icon.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      S.selected = slot.id;
+      renderSelected();
+      renderLists();
+      openMenu(e, iconMenu(slot.id));
+    });
     desk.append(icon);
   }
 
   const taskbar = h(
     'div',
     { class: 'p-taskbar', style: `height:${L.taskbar + L.nav}px` },
-    h('div', { class: 'raised p-start' }, flagSvg(), 'Start'),
-    h('div', { class: 'p-tray', text: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }),
+    h('div', { class: 'raised p-start' + (R.startOpen ? ' on' : ''), title: 'Open the Start menu on your phone', onclick: toggleStart }, flagSvg(), 'Start'),
+    taskButtons(),
+    h('div', {
+      class: 'p-tray',
+      title: R.features.has('actions') ? 'Date/Time Properties' : '',
+      text: new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+      onclick: () => { if (R.features.has('actions')) act('dateTime'); },
+    }),
   );
 
   if (barW) {
@@ -417,6 +464,7 @@ function renderPhone() {
   } else {
     phone.append(desk, taskbar);
   }
+  addPhoneOverlays(phone, desk);
 
   // drop target for rows dragged in from the Apps tab
   phone.ondragover = (e) => { e.preventDefault(); };
@@ -457,8 +505,12 @@ function cellAt(x, y) {
   return [col, row];
 }
 
+let lastIconTap = { id: null, at: 0 };
+
 function startIconDrag(e, id, node, hint) {
+  if (e.button !== 0) return; // right-click: the context menu
   e.preventDefault();
+  if (closePreviewMenus()) return;
   node.setPointerCapture(e.pointerId);
   const L = layout();
   const startX = e.clientX;
@@ -503,6 +555,15 @@ function startIconDrag(e, id, node, hint) {
       const [c, r] = cellAt(baseLeft + dx + L.cellW / 2, baseTop + dy + L.cellH / 2);
       dropOnCell(id, c, r);
     } else {
+      // Double-click opens it on the phone, like double-clicking an icon on a PC.
+      const now = Date.now();
+      if (lastIconTap.id === id && now - lastIconTap.at < 450) {
+        lastIconTap = { id: null, at: 0 };
+        send({ type: 'launch', id });
+        note('Opening ' + labelOf(id) + ' on your phone…');
+      } else {
+        lastIconTap = { id, at: now };
+      }
       renderPhone();
     }
   };
@@ -1059,6 +1120,386 @@ function makeDraggable(win, handle) {
   });
 }
 
+// ---------------------------------------------------------------------------------------------
+// Using the phone from the PC: Start menu, taskbar, icon menus, and the live screen
+// ---------------------------------------------------------------------------------------------
+
+/** Ask the phone's launcher to do something (LauncherViewModel.remoteAction). */
+function act(name, extra = {}) {
+  send({ type: 'action', name, ...extra });
+}
+
+let noteTimer = null;
+/** A short message under the phone preview. */
+function note(text) {
+  const el = $('#stageNote');
+  el.textContent = text;
+  el.classList.remove('hidden');
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+}
+
+function needsUpdate() {
+  note('Update the launcher on your phone (Start > Settings > Windows Update) to use this from your PC.');
+}
+
+function onState(msg) {
+  R.state = msg;
+  R.startOpen = !!msg.startOpen;
+  if (!R.startOpen) R.sub = null;
+  if (!S.dragging) renderPhone();
+}
+
+function toggleStart(e) {
+  if (e) e.stopPropagation();
+  if (!R.features.has('actions')) { needsUpdate(); return; }
+  R.menu = null;
+  R.startOpen = !R.startOpen; // shown at once; the phone's state confirms it
+  R.sub = null;
+  act('start');
+  renderPhone();
+}
+
+/** Closes the preview's Start menu or context menu. Returns true if one was open. */
+function closePreviewMenus() {
+  if (!R.startOpen && !R.menu) return false;
+  if (R.startOpen) act('closeMenus');
+  R.startOpen = false;
+  R.sub = null;
+  R.menu = null;
+  renderPhone();
+  return true;
+}
+
+/** Run a menu entry: close the menus here (the phone closes its own) and do it. */
+function pick(fn) {
+  R.startOpen = false;
+  R.sub = null;
+  R.menu = null;
+  fn();
+  renderPhone();
+}
+
+function appIds() {
+  return [...S.items.values()]
+    .filter((i) => i.kind === 'app')
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }))
+    .map((i) => i.id);
+}
+
+function programMenu(id) {
+  return [
+    { label: 'Open', bold: true, run: () => act('open', { id }) },
+    '-',
+    { label: 'Create Shortcut', run: () => act('createShortcut', { id }) },
+    { label: 'Uninstall...', run: () => act('uninstall', { id }) },
+    '-',
+    { label: 'Properties', run: () => act('appInfo', { id }) },
+  ];
+}
+
+function desktopMenu() {
+  return [
+    { label: 'New Folder', icon: 'icons/folder.png', run: () => act('newFolder') },
+    '-',
+    { label: 'Line Up Icons', run: () => act('lineUp') },
+    { label: 'Refresh', run: () => { act('refresh'); send({ type: 'getItems' }); } },
+    '-',
+    { label: 'Properties', bold: true, run: () => act('display') },
+  ];
+}
+
+function iconMenu(id) {
+  const open = { label: 'Open', bold: true, run: () => send({ type: 'launch', id }) };
+  if (!R.features.has('actions')) return [open, '-', { label: 'Delete', run: () => removeFromDesktop(id) }];
+  if (id.startsWith('app:')) {
+    return [
+      open,
+      '-',
+      { label: 'Delete', run: () => removeFromDesktop(id) },
+      { label: 'Uninstall...', run: () => act('uninstall', { id }) },
+      '-',
+      { label: 'Properties', run: () => act('appInfo', { id }) },
+    ];
+  }
+  return [open];
+}
+
+/** A context menu at the mouse, in phone coordinates. */
+function openMenu(e, entries) {
+  const rect = $('#phone').getBoundingClientRect();
+  R.startOpen = false;
+  R.menu = { x: (e.clientX - rect.left) / S.scale, y: (e.clientY - rect.top) / S.scale, entries };
+  renderPhone();
+}
+
+function menuEntries(entries, onSub) {
+  return entries.map((en) => {
+    if (en === '-') return h('div', { class: 'p-msep' });
+    const row = h('div', { class: 'p-mi' + (en.bold ? ' bold' : '') + (en.sub ? ' sub' : '') + (en.sub && R.sub === en.sub ? ' open' : '') },
+      en.icon ? h('img', { src: en.icon, alt: '' }) : h('span', { class: 'p-noicon' }),
+      h('span', { text: en.label }));
+    if (en.sub) {
+      row.addEventListener('click', (ev) => { ev.stopPropagation(); onSub(en.sub); });
+      row.addEventListener('pointerenter', () => { if (R.sub !== en.sub) onSub(en.sub); });
+    } else {
+      row.addEventListener('click', (ev) => { ev.stopPropagation(); pick(en.run); });
+      if (onSub) row.addEventListener('pointerenter', () => { if (R.sub && !en.keepSub) onSub(null); });
+      if (en.menu) {
+        row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); openMenu(ev, en.menu); });
+      }
+    }
+    return row;
+  });
+}
+
+const START_ENTRIES = [
+  { label: 'Programs', icon: 'icons/folder.png', sub: 'programs' },
+  { label: 'Settings', icon: 'icons/drive.png', sub: 'settings' },
+  { label: 'Documents', icon: 'icons/file_text.png', run: () => act('documents') },
+  { label: 'Find', run: () => act('find') },
+  { label: 'Help', run: () => act('help') },
+  { label: 'Run...', run: () => act('run') },
+  '-',
+  { label: 'Shut Down...', run: () => act('shutDownDialog') },
+];
+
+const SETTINGS_ENTRIES = [
+  { label: 'Control Panel', run: () => act('controlPanel') },
+  { label: 'Display...', run: () => act('display') },
+  { label: 'Icons...', run: () => act('icons') },
+  { label: 'Lock Screen...', run: () => act('lockScreen') },
+  { label: 'Network...', run: () => act('network') },
+  { label: 'Default Home App...', run: () => act('defaultHome') },
+  { label: 'Windows Update...', run: () => act('windowsUpdate') },
+  '-',
+  { label: 'About Windows...', run: () => act('about') },
+];
+
+function programEntries() {
+  const list = appIds().map((id) => ({
+    label: labelOf(id),
+    icon: iconSrc(id),
+    keepSub: true,
+    run: () => act('open', { id }),
+    menu: programMenu(id),
+  }));
+  return [
+    { label: 'My Computer', icon: baseIconSrc('sys:computer') || undefined, keepSub: true, run: () => act('myComputer') },
+    { label: 'MS-DOS Prompt', keepSub: true, run: () => act('dos') },
+    '-',
+    ...list,
+  ];
+}
+
+function startMenuEl() {
+  const L = layout();
+  const bottom = L.taskbar + L.nav - 4;
+  const setSub = (sub) => { R.sub = sub; renderPhone(); };
+  const menu = h('div', { class: 'p-menu p-startmenu window', style: `left:2px;bottom:${bottom}px` },
+    h('div', { class: 'p-banner' }, h('span', {}, h('b', { text: 'Windows' }), '95')),
+    h('div', { class: 'p-items' }, ...menuEntries(START_ENTRIES, setSub)));
+  menu.addEventListener('pointerdown', (e) => e.stopPropagation());
+  const out = [menu];
+  if (R.sub) {
+    const entries = R.sub === 'programs' ? programEntries() : SETTINGS_ENTRIES;
+    const sub = h('div', {
+      class: 'p-menu p-submenu window',
+      style: `left:${R.sub === 'programs' ? 120 : 190}px;bottom:${bottom}px;max-height:${L.desktopH - 8}px;max-width:${L.desktopW - 124}px`,
+    }, ...menuEntries(entries, null));
+    sub.addEventListener('pointerdown', (e) => e.stopPropagation());
+    out.push(sub);
+  }
+  return out;
+}
+
+function contextMenuEl() {
+  const L = layout();
+  const m = h('div', { class: 'p-menu window' }, ...menuEntries(R.menu.entries, null));
+  m.addEventListener('pointerdown', (e) => e.stopPropagation());
+  m.style.left = Math.max(2, Math.min(R.menu.x, L.desktopW - 190)) + 'px';
+  m.style.top = Math.max(2, Math.min(R.menu.y, L.desktopH + L.taskbar - 40 - 34 * R.menu.entries.length)) + 'px';
+  return m;
+}
+
+function taskButtons() {
+  const wrap = h('div', { class: 'p-tasks' });
+  const st = R.state;
+  if (!st || st.screen !== 'Desktop') return wrap;
+  for (const w of st.windows || []) {
+    const b = h('div', { class: 'raised p-task' + (w.focused ? ' on' : ''), title: w.title }, h('span', { text: w.title }));
+    b.addEventListener('click', () => { closePreviewMenus(); act('winToggle', { win: w.id }); });
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openMenu(e, [
+        { label: 'Restore', run: () => act('winFront', { win: w.id }) },
+        { label: 'Minimize', run: () => act('winMinimize', { win: w.id }) },
+        '-',
+        { label: 'Close', bold: true, run: () => act('winClose', { win: w.id }) },
+      ]);
+    });
+    wrap.append(b);
+  }
+  return wrap;
+}
+
+/** Start menu, context menu and what the phone is busy with, drawn over the preview. */
+function addPhoneOverlays(phone, desk) {
+  const st = R.state;
+  if (st && st.screen && st.screen !== 'Desktop') {
+    const cover = h('div', { class: 'p-cover' + (st.screen === 'Dos' ? ' dos' : '') });
+    if (st.screen === 'SafeToTurnOff') {
+      cover.append(h('div', { text: "It's now safe to turn off your computer." }),
+        h('button', { text: 'Start Windows again', onclick: () => act('restart') }));
+    } else if (st.screen === 'Dos') {
+      cover.append(h('div', { text: 'The phone is in MS-DOS mode.' }),
+        h('div', { class: 'modebar' },
+          R.features.has('screen') ? h('button', { text: 'Type in it (Live screen)', onclick: () => setMode('live') }) : null,
+          h('button', { text: 'Back to Windows', onclick: () => act('wake') })));
+    } else {
+      cover.append(h('div', { text: 'Starting Windows 95...' }));
+    }
+    desk.append(cover);
+    return;
+  }
+  if (st && st.visible === false) {
+    desk.append(h('div', { class: 'p-note' },
+      h('span', { text: 'Your phone is showing another app.' }),
+      h('button', { text: 'Go Home', onclick: () => act('home') })));
+  }
+  const open = st ? (st.windows || []).filter((w) => !w.minimized) : [];
+  if (open.length && st.visible !== false && !R.startOpen && !R.menu) {
+    const top = open[open.length - 1];
+    desk.append(h('div', { class: 'p-note', style: 'top:auto;bottom:0;border-top:1px solid #000;border-bottom:0' },
+      h('span', { text: `"${top.title}" is open on the phone.` }),
+      R.features.has('screen') ? h('button', { text: 'Use it', onclick: () => setMode('live') }) : null,
+      h('button', { text: 'Close', onclick: () => act('winClose', { win: top.id }) })));
+  }
+  if (R.startOpen) phone.append(...startMenuEl());
+  if (R.menu) phone.append(contextMenuEl());
+}
+
+// ---- live screen ----
+
+function setMode(mode) {
+  if (mode === 'live' && !R.features.has('screen')) mode = 'edit';
+  R.mode = mode;
+  $('#modeEdit').classList.toggle('pressed', mode === 'edit');
+  $('#modeLive').classList.toggle('pressed', mode === 'live');
+  $('#phoneBox').classList.toggle('hidden', mode === 'live');
+  $('#liveBox').classList.toggle('hidden', mode !== 'live');
+  if (mode === 'live') {
+    closePreviewMenus();
+    requestFrame();
+  } else {
+    fit();
+  }
+}
+
+function requestFrame() {
+  if (R.mode !== 'live' || R.framePending || !ws) return;
+  R.framePending = true;
+  send({ type: 'frame' });
+  clearTimeout(R.frameWatchdog);
+  // A reply lost to a reconnect would stop the picture for good: ask again after a while.
+  R.frameWatchdog = setTimeout(() => { R.framePending = false; requestFrame(); }, 4000);
+}
+
+function onFrame(msg) {
+  R.framePending = false;
+  clearTimeout(R.frameWatchdog);
+  if (R.mode !== 'live') return;
+  $('#liveOff').classList.toggle('hidden', !msg.off);
+  if (!msg.off && (msg.jpg || msg.png)) {
+    $('#liveImg').src = msg.jpg ? 'data:image/jpeg;base64,' + msg.jpg : 'data:image/png;base64,' + msg.png;
+  }
+  setTimeout(requestFrame, msg.off ? 1000 : 60);
+}
+
+function setupRemote() {
+  $('#modeEdit').addEventListener('click', () => setMode('edit'));
+  $('#modeLive').addEventListener('click', () => setMode('live'));
+  $('#pBack').addEventListener('click', () => act('back'));
+  $('#pHome').addEventListener('click', () => act('home'));
+  $('#pNotif').addEventListener('click', () => act('notifications'));
+  $('#liveHome').addEventListener('click', () => act('home'));
+
+  const img = $('#liveImg');
+  const at = (e) => {
+    const r = img.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+  };
+  let down = false;
+  let moveQueued = null;
+  const flushMove = () => {
+    if (moveQueued && down) send({ type: 'touch', action: 'move', ...moveQueued });
+    moveQueued = null;
+  };
+  img.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    img.setPointerCapture(e.pointerId);
+    down = true;
+    send({ type: 'touch', action: 'down', ...at(e) });
+  });
+  img.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    if (!moveQueued) requestAnimationFrame(flushMove);
+    moveQueued = at(e);
+  });
+  const up = (e) => {
+    if (!down) return;
+    flushMove();
+    down = false;
+    send({ type: 'touch', action: e.type === 'pointercancel' ? 'cancel' : 'up', ...at(e) });
+  };
+  img.addEventListener('pointerup', up);
+  img.addEventListener('pointercancel', up);
+  // Right-click = press and hold (the phone's context menus).
+  img.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (down) return;
+    const p = at(e);
+    send({ type: 'touch', action: 'down', ...p });
+    setTimeout(() => send({ type: 'touch', action: 'up', ...p }), 700);
+  });
+  let wheel = 0;
+  let wheelAt = null;
+  let wheelTimer = null;
+  img.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (down) return;
+    wheel += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    wheelAt = at(e);
+    if (wheelTimer) return;
+    wheelTimer = setTimeout(() => {
+      const r = img.getBoundingClientRect();
+      if (r.height) send({ type: 'scroll', ...wheelAt, dy: Math.max(-0.6, Math.min(0.6, wheel / r.height)) });
+      wheel = 0;
+      wheelTimer = null;
+    }, 120);
+  }, { passive: false });
+
+  const NAMED = new Set(['Enter', 'Backspace', 'Delete', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
+  const typingHere = () => /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+  window.addEventListener('keydown', (e) => {
+    if (R.mode !== 'live' || typingHere() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length === 1) {
+      send({ type: 'type', text: e.key });
+      e.preventDefault();
+    } else if (NAMED.has(e.key)) {
+      send({ type: 'key', key: e.key });
+      e.preventDefault();
+    }
+  });
+  window.addEventListener('paste', (e) => {
+    if (R.mode !== 'live' || typingHere()) return;
+    const text = (e.clipboardData && e.clipboardData.getData('text')) || '';
+    if (text) send({ type: 'type', text: text.slice(0, 2000) });
+    e.preventDefault();
+  });
+}
+
 function init() {
   buildThemeTab();
   setupInstall();
@@ -1084,12 +1525,15 @@ function init() {
   });
 
   setupFiles();
+  setupRemote();
 
   $('#appSearch').addEventListener('input', (e) => { S.appFilter = e.target.value; renderLists(); });
 
   window.addEventListener('resize', fit);
   window.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
+    if (R.mode === 'live') return; // keys go to the phone (setupRemote)
+    if (!typing && e.key === 'Escape' && closePreviewMenus()) return;
     if (!typing && (e.key === 'Delete' || e.key === 'Backspace') && S.selected && S.config && onDesktop(S.selected)) {
       removeFromDesktop(S.selected);
     }

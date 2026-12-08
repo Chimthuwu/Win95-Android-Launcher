@@ -59,11 +59,18 @@ and drops silent clients after 60 s.
 | PC -> phone | `fs.write {req,path,offset,data,last}` | append to `<name>.part`; on `last` it is renamed (to `name (2).ext` if taken) -> `fs.ok` |
 | PC -> phone | `fs.mkdir {req,path}`, `fs.delete {req,path}` | new folder / delete (folders recursively) -> `fs.ok` |
 | phone -> PC | `fs.error {req,message}` | a file request failed; paths outside shared storage are always refused |
-| phone -> PC | `welcome {protocol, app, version, device}` | login OK |
+| phone -> PC | `welcome {protocol, app, version, device, features}` | login OK |
 | phone -> PC | `layout {desktopW, desktopH, top, nav, padX, cellW, cellH, taskbar, cols, rows}` | grid geometry in dp |
 | phone -> PC | `items {items:[{id,label,kind,icon}]}` | launchable things; `icon` is base64 PNG |
 | phone -> PC | `config {config}` | current config; sent after login and on every change |
 | phone -> PC | `error {message}`, `pong` | |
+| PC -> phone | `getState` | ask for `state` (also sent after login and whenever it changes) |
+| PC -> phone | `action {name, id?, win?, text?}` | do what a tap on the phone would. Start menu: `start`, `closeMenus`, `open {id}`, `myComputer`, `documents`, `find`, `help`, `run`, `runCommand {text}`, `shutDownDialog`, `dos`. Settings: `controlPanel`, `display`, `icons`, `lockScreen`, `network`, `defaultHome`, `windowsUpdate`, `about`, `dateTime`, `recycleBin`. Power: `shutDown`, `restart`, `wake`. Windows: `winToggle`, `winFront`, `winMinimize`, `winClose` `{win}`. Icons: `createShortcut`, `deleteShortcut`, `uninstall`, `appInfo` `{id}`, `newFolder`, `lineUp`, `refresh`. Phone: `back`, `home`, `notifications` |
+| PC -> phone | `frame` | one picture of the launcher's screen -> `frame {w,h,jpg}`, or `frame {off:true}` while another app is in front. Ask for the next one after each reply |
+| PC -> phone | `touch {action,x,y}` | finger `down` / `move` / `up` / `cancel`; x, y are fractions (0-1) of the screen |
+| PC -> phone | `scroll {x,y,dy}` | mouse wheel, played as a short drag of `dy` screen heights |
+| PC -> phone | `type {text}`, `key {key}` | typing into the focused box; keys: Enter, Backspace, Delete, Tab, Escape (= Back), arrows, Home, End |
+| phone -> PC | `state {screen, visible, startOpen, windows:[{id,kind,title,minimized,focused}]}` | what the launcher shows; `screen` is Desktop, SafeToTurnOff, Booting or Dos; `visible` is false while another app is in front |
 
 Config: `{"v":1,"theme":{wallpaper,titleStart,titleEnd,label,highlight as "#RRGGBB"},"desktop":[{id,col,row}],"labels":{id:text},"icons":{id:base64 PNG}}`.
 Ids look like `sys:computer`, `sys:docs`, `sys:bin`, `app:<package>/<activity>`.

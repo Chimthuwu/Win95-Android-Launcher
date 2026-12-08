@@ -160,12 +160,34 @@
     <div id="topbar">
       <span id="deviceName">Phone</span>
       <span id="live" class="live" title="connection"></span>
+      <span id="modeBar" class="modebar hidden">
+        <button id="modeEdit" class="small pressed" title="Arrange the desktop. Click Start, the taskbar and icons to use the phone.">Desktop</button>
+        <button id="modeLive" class="small" title="See the phone's screen and use it with your mouse and keyboard">Live screen</button>
+      </span>
       <span class="spacer"></span>
+      <span id="phoneKeys" class="modebar hidden">
+        <button id="pBack" class="small" title="The phone's Back button (Esc)">Back</button>
+        <button id="pHome" class="small" title="The phone's Home button">Home</button>
+        <button id="pNotif" class="small" title="Pull down the phone's notifications">Notifications</button>
+      </span>
       <button id="disconnectBtn">Disconnect</button>
     </div>
 
     <div id="main">
-      <section id="stage"><div id="phoneBox"><div id="phone"></div></div></section>
+      <section id="stage">
+        <div id="phoneBox"><div id="phone"></div></div>
+        <div id="liveBox" class="hidden">
+          <div id="liveFrame">
+            <img id="liveImg" alt="Your phone's screen" draggable="false">
+            <div id="liveOff" class="hidden">
+              <p>Your phone is showing another app.</p>
+              <button id="liveHome" class="default">Go to the Windows 95 desktop</button>
+            </div>
+          </div>
+          <p class="hint liveHint">Click to tap, drag to swipe, right-click to press and hold, scroll with the wheel. Type on your keyboard to type on the phone.</p>
+        </div>
+        <div id="stageNote" class="stagenote hidden"></div>
+      </section>
 
       <aside id="panel" class="window">
         <div class="tabs" id="tabs">
