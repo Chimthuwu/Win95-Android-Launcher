@@ -91,6 +91,7 @@ object DesktopGrid {
             val cell = nearestFree(c.coerceIn(0, cols - 1), r.coerceIn(0, rows - 1), cols, rows, taken)
             if (taken.add(cellKey(cell.first, cell.second))) placed[s.id] = DesktopSlot(s.id, cell.first, cell.second)
         }
-        return slots.map { placed[it.id] ?: it }
+        // No room left on the new grid: hidden until there is (it gets its place back on the old size).
+        return slots.map { placed[it.id] ?: if (it.col < 0) it else DesktopSlot(it.id, -1, -1) }
     }
 }
