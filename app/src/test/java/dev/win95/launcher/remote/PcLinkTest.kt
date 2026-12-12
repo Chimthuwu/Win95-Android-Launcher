@@ -20,6 +20,12 @@ class PcLinkTest {
         )
     }
 
+    @Test fun theCodeBoxCapitalisesAndGroups() {
+        assertEquals("ABCDEFGHJKMNPQRS", PcLink.typedCode("abcd-efgh jkmn pqrs extra"))
+        assertEquals("ABCD-EFGH-JK", PcLink.groupCode("ABCDEFGHJK"))
+        assertEquals("", PcLink.groupCode(""))
+    }
+
     @Test fun addresses() {
         assertEquals("192.168.1.5" to PcLink.PORT, PcLink.parseAddress(" 192.168.1.5 "))
         assertEquals("pc.local" to 9000, PcLink.parseAddress("pc.local:9000"))

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -210,6 +211,8 @@ fun W95TextField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onDone: (() -> Unit)? = null,
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
+    visual: VisualTransformation = VisualTransformation.None,
 ) {
     Box(modifier.bevel(raised = false, fill = W95.White).padding(horizontal = 4.dp, vertical = 7.dp)) {
         BasicTextField(
@@ -218,7 +221,8 @@ fun W95TextField(
             singleLine = true,
             textStyle = TextStyle(color = W95.Black, fontSize = 15.sp, fontFamily = W95.Font),
             cursorBrush = SolidColor(W95.Black),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardOptions = keyboard.copy(imeAction = ImeAction.Done),
+            visualTransformation = visual,
             keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             modifier = Modifier.fillMaxWidth(),
         )

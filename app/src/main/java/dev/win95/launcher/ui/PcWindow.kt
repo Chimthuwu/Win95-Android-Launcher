@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.win95.launcher.LauncherViewModel
@@ -31,13 +38,28 @@ import dev.win95.launcher.remote.PcLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Shows the code grouped in fours without the dashes being part of what's typed. */
+private val CodeDashes = VisualTransformation { text ->
+    val length = text.length
+    val shown = PcLink.groupCode(text.text)
+    TransformedText(
+        AnnotatedString(shown),
+        object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) =
+                if (offset == 0) 0 else (offset + (offset - 1) / 4).coerceAtMost(shown.length)
+
+            override fun transformedToOriginal(offset: Int) = (offset - offset / 5).coerceIn(0, length)
+        },
+    )
+}
+
 /** Network Neighborhood > Remote PC: pick the computer on your Wi-Fi, type its pairing code once, and control it. */
 @Composable
 fun RemotePcContent(vm: LauncherViewModel, close: () -> Unit) {
     var found by remember { mutableStateOf<List<PcLink.Pc>?>(null) }
     var search by remember { mutableIntStateOf(0) }
     var address by remember { mutableStateOf(vm.pcAddress) }
-    var code by remember { mutableStateOf(vm.pcCode) }
+    var code by remember { mutableStateOf(PcLink.typedCode(vm.pcCode)) }
 
     LaunchedEffect(search) {
         found = null
@@ -96,11 +118,22 @@ fun RemotePcContent(vm: LauncherViewModel, close: () -> Unit) {
     W95TextField(address, { address = it }, Modifier.fillMaxWidth())
     Spacer(Modifier.height(6.dp))
     W95Text("Pairing code shown on the PC:", size = 13.sp)
-    W95TextField(code, { code = it }, Modifier.fillMaxWidth())
+    // Always capitals, and the dashes appear by themselves.
+    W95TextField(
+        code,
+        { code = PcLink.typedCode(it) },
+        Modifier.fillMaxWidth(),
+        keyboard = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Characters,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Ascii,
+        ),
+        visual = CodeDashes,
+    )
     Spacer(Modifier.height(10.dp))
 
     val target = PcLink.parseAddress(address)
-    val ready = target != null && PcLink.normalizeCode(code).length == PcLink.CODE_LENGTH
+    val ready = target != null && code.length == PcLink.CODE_LENGTH
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
         W95Button(onClick = { search++ }, minWidth = 0.dp) { W95Text("Search again") }
         W95Button(

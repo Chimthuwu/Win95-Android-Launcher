@@ -33,6 +33,12 @@ object PcLink {
 
     fun normalizeCode(code: String): String = code.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
 
+    /** What the pairing code box holds: capitals and digits only, no longer than a code. */
+    fun typedCode(text: String): String = normalizeCode(text).take(CODE_LENGTH)
+
+    /** As the PC shows it: ABCD-EFGH-JKMN-PQRS. */
+    fun groupCode(code: String): String = code.chunked(4).joinToString("-")
+
     fun mac(code: String, kind: String, nonce: String, sdp: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(normalizeCode(code).toByteArray(), "HmacSHA256"))
