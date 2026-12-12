@@ -91,6 +91,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     // The QR scanner for connecting to a PC. Part of Google Play services, so no camera permission.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // It would bring a years-old androidx.fragment with it, which lint rejects.
+    implementation("androidx.fragment:fragment:1.8.5")
 
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in unit tests; use the real thing.
