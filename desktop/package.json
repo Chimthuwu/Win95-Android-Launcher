@@ -1,6 +1,6 @@
 {
   "name": "win95-launcher-bridge",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Desktop editor and file transfer for the Win95 Launcher Android app",
   "main": "main.js",
   "private": true,
@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/remote.test.js",
+    "test": "node --test test/remote.test.js test/phone.test.js",
     "test:remote": "electron test/remote-e2e.js",
     "test:anywhere": "node --test --test-concurrency=1 test/anywhere.test.js",
     "mock": "node dev/mock-phone.js",
@@ -32,6 +32,7 @@
     "files": [
       "discover.js",
       "main.js",
+      "phone.js",
       "preload.js",
       "update.js",
       "install-server.js",

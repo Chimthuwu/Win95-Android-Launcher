@@ -11,6 +11,12 @@ contextBridge.exposeInMainWorld('win95Desktop', {
     onReady: (fn) => ipcRenderer.on('update-ready', (_e, version) => fn(version)),
     restart: () => ipcRenderer.invoke('update-restart'),
   },
+  /** "Control Phone" (phone.js): the phone's screen in a window on this PC. */
+  phone: {
+    start: (address) => ipcRenderer.invoke('phone-start', String(address || '')),
+    pair: (address, code) => ipcRenderer.invoke('phone-pair', String(address || ''), String(code || '')),
+    onProgress: (fn) => ipcRenderer.on('phone-progress', (_e, text) => fn(text)),
+  },
   /** Phone remote control (remote/agent.js): its settings, and the phone once it has linked. */
   remote: {
     status: () => ipcRenderer.invoke('remote-status'),

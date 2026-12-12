@@ -1037,6 +1037,44 @@ async function setupTaskbar() {
 
 let topWindow = 1; // the last window touched goes in front
 
+/** Desktop app only: shows the phone's screen on this PC (desktop/phone.js does the work). */
+function setupControlPhone() {
+  const phone = window.win95Desktop && window.win95Desktop.phone;
+  if (!phone) return;
+  const modal = $('#control');
+  const win = modal.querySelector('.window');
+  const setup = $('#controlSetup');
+  const actions = [$('#controlStart'), $('#controlPair')];
+  const say = (text, err = false) => {
+    $('#controlStatus').textContent = text;
+    $('#controlStatus').classList.toggle('ok', !err);
+  };
+  const close = () => modal.classList.add('hidden');
+  const run = async (work) => {
+    actions.forEach((b) => { b.disabled = true; });
+    const r = await work().catch((e) => ({ ok: false, message: e.message }));
+    actions.forEach((b) => { b.disabled = false; });
+    say(r.message, !r.ok);
+    if (r.setup) setup.classList.remove('hidden');
+    else if (r.ok) setup.classList.add('hidden');
+  };
+  const start = () => run(() => phone.start($('#controlAddr').value));
+  phone.onProgress(say);
+  document.querySelectorAll('.controlPhone').forEach((b) => {
+    b.classList.remove('hidden');
+    b.addEventListener('click', () => {
+      win.style.left = win.style.top = '0px';
+      modal.classList.remove('hidden');
+      start();
+    });
+  });
+  $('#controlStart').addEventListener('click', start);
+  $('#controlPair').addEventListener('click', () => run(() => phone.pair($('#pairToAddr').value, $('#pairToCode').value)));
+  modal.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  makeDraggable(win, win.querySelector('.titlebar'));
+}
+
 /** Lets a window be moved by dragging [handle] (mouse, pen or touch); kept on screen. */
 function makeDraggable(win, handle) {
   win.addEventListener('pointerdown', () => { win.style.zIndex = topWindow = Math.min(29, topWindow + 1); });
@@ -1105,6 +1143,7 @@ function init() {
   });
 
   setupFiles();
+  setupControlPhone();
 
   $('#appSearch').addEventListener('input', (e) => { S.appFilter = e.target.value; renderLists(); });
 

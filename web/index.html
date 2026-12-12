@@ -55,6 +55,7 @@
         <div id="pairWarning" class="status hidden"></div>
         <div id="pairStatus" class="status ok"></div>
         <div class="buttons">
+          <button class="controlPhone hidden" type="button">Control Phone...</button>
           <button id="pairNew" type="button" title="Every paired phone has to type the new code">New code</button>
         </div>
       </div>
@@ -156,6 +157,38 @@
     </div>
   </div>
 
+  <!-- ============ Control Phone (desktop app) ============ -->
+  <div id="control" class="modal hidden">
+    <div class="window" style="width: 430px" role="dialog" aria-labelledby="controlTitle">
+      <div class="titlebar drag"><span class="title" id="controlTitle">Control Phone</span>
+        <span class="spacer"></span><button class="small close" data-close aria-label="Close">&times;</button></div>
+      <div class="body">
+        <div id="controlStatus" class="status"></div>
+        <div id="controlSetup" class="hidden">
+          <p><b>One-time setup on the phone:</b> in Settings &rarr; About phone, tap <b>Build number</b> 7
+             times. Then open <b>Developer options</b>.</p>
+          <p><b>By cable:</b> turn on <b>USB debugging</b>, plug the phone in, tap <b>Allow</b> and press
+             <b>Start</b>.</p>
+          <p><b>By Wi-Fi</b> (Android 11 or newer): turn on <b>Wireless debugging</b>, tap <b>Pair device with
+             pairing code</b> and copy what it shows:</p>
+          <label>Pairing address
+            <input id="pairToAddr" class="field" placeholder="192.168.1.23:37000" autocomplete="off" spellcheck="false">
+          </label>
+          <label>Wi-Fi pairing code
+            <input id="pairToCode" class="field" placeholder="123456" autocomplete="off" inputmode="numeric" maxlength="6">
+          </label>
+          <div class="buttons left"><button id="controlPair" type="button">Pair</button></div>
+          <label>Already paired and not found? "IP address &amp; port" from the Wireless debugging screen
+            <input id="controlAddr" class="field" placeholder="192.168.1.23:41000" autocomplete="off" spellcheck="false">
+          </label>
+          <p class="hint">Turn debugging off again on Wi-Fi you don't trust.</p>
+        </div>
+        <div class="buttons"><button id="controlStart" class="default" type="button">Start</button>
+          <button type="button" data-close>Close</button></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ About ============ -->
   <div id="about" class="modal hidden">
     <div class="window" style="width: 460px" role="dialog" aria-labelledby="aboutTitle">
@@ -197,6 +230,7 @@
       <span id="deviceName">Phone</span>
       <span id="live" class="live" title="connection"></span>
       <span class="spacer"></span>
+      <button class="controlPhone hidden" type="button">Control Phone...</button>
       <button id="disconnectBtn">Disconnect</button>
     </div>
 

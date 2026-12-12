@@ -42,6 +42,14 @@ code; `box` is the bridge's port and password, AES-256-GCM encrypted. Input trav
 channel (`remote/protocol.js`) to `remote/input.ps1` (`SendInput`). The QR code is
 `win95pc://pair?host=&port=&code=&name=`; the phone only accepts home-network addresses from it.
 
+## Control Phone (the phone on the PC)
+
+**Control Phone** runs [scrcpy](https://github.com/Genymobile/scrcpy) (`phone.js`): the phone's screen in a
+window, driven by the PC's mouse and keyboard. The first press downloads the pinned release into the app's
+settings folder and checks its SHA-256. The phone needs **USB debugging** (cable) or, on Android 11+,
+**Wireless debugging** (paired once from the same window). This is Android's debugging link, separate from
+the launcher's pairing code. Home-network addresses only.
+
 ## Updates
 
 The installed app (0.3.0 on) updates itself: `update.js` reads `latest.yml` from the website, downloads the

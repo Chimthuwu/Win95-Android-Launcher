@@ -270,6 +270,7 @@ a.button:active { box-shadow: inset 1px 1px #000, inset -1px -1px #fff, inset 2p
 /* draggable windows */
 .titlebar.drag { cursor: move; touch-action: none; }
 .modal > .window { position: relative; }
+#control .body { max-height: calc(100vh - 80px); overflow-y: auto; }
 
 /* ---- Downloads window ---- */
 .dlItem { display: flex; gap: 14px; align-items: flex-start; }

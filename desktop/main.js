@@ -4,6 +4,7 @@ const installServer = require('./install-server');
 const { findPhones } = require('./discover');
 const { createAgent } = require('./remote/agent');
 const { startUpdates } = require('./update');
+const { createPhoneControl } = require('./phone');
 
 const SITE = 'https://windows-95.pages.dev';
 // The editor's web files: in a checkout, ../web; installed, the copy built into the app. Never
@@ -18,6 +19,7 @@ const ICON = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'i
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 
 let agent = null;
+let phone = null;
 let tray = null;
 let editor = null;
 let update = ''; // the version that is downloaded and waiting
@@ -108,6 +110,9 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('update-status', () => update);
   ipcMain.handle('update-restart', () => restart && restart());
+  phone = createPhoneControl(path.join(app.getPath('userData'), 'scrcpy'), (text) => editor && editor.webContents.send('phone-progress', text));
+  ipcMain.handle('phone-start', (_e, address) => phone.start(address));
+  ipcMain.handle('phone-pair', (_e, address, code) => phone.pair(address, code));
   createTray();
   if (app.isPackaged) restart = startUpdates(updateReady);
   await agent.resume();
@@ -117,7 +122,10 @@ app.whenReady().then(async () => {
   });
 });
 
-app.on('will-quit', () => agent && agent.stop());
+app.on('will-quit', () => {
+  if (agent) agent.stop();
+  if (phone) phone.stop();
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

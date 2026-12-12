@@ -1,0 +1,192 @@
+// "Control Phone": shows the phone's screen in a window on this PC, using scrcpy
+// (https://github.com/Genymobile/scrcpy, Apache 2.0) over USB or Android's Wireless debugging.
+// scrcpy is downloaded on first use, pinned to one release and checked against its SHA-256.
+const { execFile, spawn } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const net = require('net');
+const path = require('path');
+
+const VERSION = 'v5.1';
+const NAME = `scrcpy-win64-${VERSION}`;
+const URL_ZIP = `https://github.com/Genymobile/scrcpy/releases/download/${VERSION}/${NAME}.zip`;
+const SHA256 = 'c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4';
+
+/** "host:port" on a home network, or '' if it isn't one. Only these are ever handed to adb. */
+function homeAddress(raw) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(String(raw || '').trim());
+  if (!m) return '';
+  const [a, b, c, d, port] = m.slice(1).map(Number);
+  if ([a, b, c, d].some((n) => n > 255) || port < 1 || port > 65535) return '';
+  // private ranges, link-local, and 100.64/10 (Tailscale and other private overlays)
+  const home = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+    (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  return home ? `${a}.${b}.${c}.${d}:${port}` : '';
+}
+
+/** `adb devices` -> [{serial, state}], USB first. */
+function parseDevices(out) {
+  const wireless = (d) => d.serial.includes(':') || d.serial.includes('_adb-tls');
+  return out.split(/\r?\n/).map((l) => /^(\S+)\t(\S+)/.exec(l)).filter(Boolean)
+    .map((m) => ({ serial: m[1], state: m[2] }))
+    .sort((x, y) => wireless(x) - wireless(y));
+}
+
+/** `adb mdns services` -> the addresses phones announce for Wireless debugging. */
+function parseServices(out) {
+  return out.split(/\r?\n/).map((l) => (/_adb-tls-connect\._tcp\S*\s+(\S+)/.exec(l) || [])[1])
+    .map(homeAddress).filter(Boolean);
+}
+
+const NEED_SETUP = 'No phone found. Plug it in with a USB cable (USB debugging on), or set up Wireless debugging below.';
+
+/** dir: where scrcpy is kept. progress(text): what's happening, while it takes a moment. */
+function createPhoneControl(dir, progress = () => {}) {
+  const home = path.join(dir, NAME);
+  const exe = (name) => path.join(home, name);
+  let child = null;
+  let startedAdb = false;
+  let busy = null;
+
+  async function install() {
+    if (fs.existsSync(exe('scrcpy.exe'))) return;
+    progress('Downloading scrcpy (11 MB, first time only)...');
+    const res = await fetch(URL_ZIP, { signal: AbortSignal.timeout(180000) });
+    if (!res.ok) throw new Error(`Could not download scrcpy (HTTP ${res.status}).`);
+    const zip = Buffer.from(await res.arrayBuffer());
+    if (crypto.createHash('sha256').update(zip).digest('hex') !== SHA256) {
+      throw new Error('The scrcpy download was damaged or altered, so it was not used.');
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = fs.mkdtempSync(path.join(dir, 'unpack-'));
+    try {
+      const file = path.join(tmp, 'scrcpy.zip');
+      fs.writeFileSync(file, zip);
+      // Windows' own tar reads zip files (Windows 10 1803 on).
+      const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+      await run(tar, ['-xf', file, '-C', tmp]);
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.renameSync(path.join(tmp, NAME), home);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  function run(file, args, timeout = 30000) {
+    return new Promise((resolve, reject) => {
+      execFile(file, args, { timeout, windowsHide: true }, (err, stdout, stderr) => {
+        if (err) reject(new Error((stderr || stdout || err.message).trim()));
+        else resolve(`${stdout}${stderr}`);
+      });
+    });
+  }
+
+  const adb = (...args) => run(exe('adb.exe'), args);
+
+  // Remember whether the adb server is ours, so quitting doesn't stop one that was already running.
+  async function startAdb() {
+    const running = await new Promise((resolve) => {
+      const s = net.connect(5037, '127.0.0.1');
+      s.on('connect', () => { s.destroy(); resolve(true); });
+      s.on('error', () => resolve(false));
+    });
+    if (running) return;
+    // Its output is ignored: the server it leaves running would otherwise hold the pipes open.
+    await new Promise((resolve, reject) => {
+      const p = spawn(exe('adb.exe'), ['start-server'], { stdio: 'ignore', windowsHide: true });
+      p.on('error', reject);
+      p.on('exit', resolve);
+    });
+    startedAdb = true;
+  }
+
+  const devices = async () => parseDevices(await adb('devices'));
+
+  /** The phone to show: one already attached, else the address typed, else one that announces itself. */
+  async function findPhone(address) {
+    let list = await devices();
+    if (!list.some((d) => d.state === 'device')) {
+      const targets = address ? [address] : parseServices(await adb('mdns', 'services').catch(() => ''));
+      for (const t of targets) await adb('connect', t).catch(() => {});
+      if (targets.length) list = await devices();
+    }
+    const ready = list.find((d) => d.state === 'device');
+    if (ready) return ready.serial;
+    if (list.some((d) => d.state === 'unauthorized')) {
+      throw new Error('Unlock your phone and tap Allow on the USB debugging question, then press Start again.');
+    }
+    return '';
+  }
+
+  function show(serial) {
+    return new Promise((resolve) => {
+      const p = spawn(exe('scrcpy.exe'), ['-s', serial, '--window-title', 'Phone'], { cwd: home, windowsHide: true });
+      child = p;
+      let log = '';
+      const keep = (d) => { log = (log + d).slice(-4000); };
+      p.stdout.on('data', keep);
+      p.stderr.on('data', keep);
+      // Still running after a few seconds: it's up.
+      const up = setTimeout(() => resolve({ ok: true, message: 'Your phone is in the "Phone" window.' }), 3000);
+      const gone = (why) => {
+        if (child === p) child = null;
+        clearTimeout(up);
+        resolve({ ok: false, message: why });
+      };
+      p.on('error', (e) => gone(e.message));
+      p.on('exit', (code) => gone(code ? (/ERROR: (.*)/.exec(log) || [])[1] || `scrcpy stopped (code ${code}).` : ''));
+    });
+  }
+
+  async function open(address) {
+    if (child) return { ok: true, message: 'Your phone is already open in the "Phone" window.' };
+    await install();
+    progress('Looking for your phone...');
+    await startAdb();
+    const serial = await findPhone(address);
+    if (!serial) return { ok: false, setup: true, message: NEED_SETUP };
+    progress('Opening the phone window...');
+    return show(serial);
+  }
+
+  // One thing at a time: a second press gets the first one's answer.
+  function once(work) {
+    if (!busy) {
+      busy = work().catch((e) => ({ ok: false, setup: true, message: e.message })).finally(() => { busy = null; });
+    }
+    return busy;
+  }
+
+  return {
+    /** address: the "IP address & port" from the phone's Wireless debugging screen, or ''. */
+    start: (address) => once(async () => {
+      const typed = String(address || '').trim();
+      if (typed && !homeAddress(typed)) throw new Error('That address should look like 192.168.1.23:37000.');
+      return open(homeAddress(typed));
+    }),
+    /** The one-time pairing: the address and 6 digits from "Pair device with pairing code". */
+    pair: (address, code) => once(async () => {
+      const to = homeAddress(address);
+      const digits = String(code || '').trim();
+      if (!to) throw new Error('The pairing address should look like 192.168.1.23:37000.');
+      if (!/^\d{6}$/.test(digits)) throw new Error('The pairing code is 6 digits.');
+      await install();
+      await startAdb();
+      const out = await adb('pair', to, digits);
+      if (!/Successfully paired/i.test(out)) throw new Error('Pairing failed: check the address and code on the phone.');
+      // Give the phone a moment to announce itself.
+      for (let i = 0; i < 5; i++) {
+        if (await findPhone('')) return open('');
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      return { ok: false, setup: true, message: 'Paired. Now type the "IP address & port" from the Wireless debugging screen and press Start.' };
+    }),
+    stop() {
+      if (child) child.kill();
+      if (startedAdb) spawn(exe('adb.exe'), ['kill-server'], { stdio: 'ignore', windowsHide: true, detached: true }).unref();
+      startedAdb = false;
+    },
+  };
+}
+
+module.exports = { createPhoneControl, homeAddress, parseDevices, parseServices };
