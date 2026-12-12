@@ -102,7 +102,7 @@
             android:showWhenLocked="true"
             android:theme="@style/Theme.Win95.Lock" />
 
-        <!-- My PC: the remote-controlled computer's screen. Rotating keeps the connection. -->
+        <!-- Remote PC: the remote-controlled computer's screen. Rotating keeps the connection. -->
         <activity
             android:name=".remote.RemoteActivity"
             android:exported="false"

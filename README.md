@@ -63,12 +63,12 @@ app/src/main/java/dev/win95/launcher/
   ui/Screens.kt            root composable, shutdown / boot / DOS screens
 ```
 
-## Control your PC from the phone (My PC)
+## Control your PC from the phone (My Computer > Remote PC)
 
 1. On the PC: `cd desktop`, `npm install`, `npm run remote` (or the tray icon of the installed companion >
    *Phone remote control*). Tick **Allow my phone to control this PC**. If Windows Firewall asks, allow
    private networks only.
-2. On the phone: open **My PC**, pick the computer, type the 16-character code once, press Connect.
+2. On the phone: open **My Computer > Remote PC**, pick the computer, type the 16-character code once, press Connect.
 
 Tap = click, press and hold = right click, drag = drag, two fingers = scroll, pinch = zoom. **Keyboard**
 shows the phone keyboard plus Ctrl / Alt / Shift / Win, arrows and shortcuts. **Touch / Trackpad**
@@ -83,8 +83,7 @@ prompts or programs running as administrator.
 ## Games
 
 **Minesweeper** (tap to uncover, hold to flag; three levels, best times) and **Solitaire** (Klondike, draw
-1 or 3, undo; tap a card to send it where it fits, or drag it). Both are on the desktop and in Start >
-Programs, work offline, and keep the game in progress.
+1 or 3, undo; tap a card to send it where it fits, or drag it). Both are in Start > Programs, work offline, and keep the game in progress.
 
 ## Easy things to change
 

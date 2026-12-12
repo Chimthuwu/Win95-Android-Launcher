@@ -82,7 +82,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Explorer -> Art.folder
     WinKind.RecycleBin -> Art.bin
     WinKind.LockScreen -> Art.logonKey
-    WinKind.MyPc -> Art.remotePc
+    WinKind.RemotePc -> Art.remotePc
     WinKind.Minesweeper -> Art.mine
     WinKind.Solitaire -> Art.cards
     is WinKind.Message -> icon.art()
@@ -145,7 +145,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Explorer -> ExplorerContent(vm)
                             WinKind.RecycleBin -> RecycleBinContent(vm)
                             WinKind.LockScreen -> LockScreenContent(vm, close)
-                            WinKind.MyPc -> MyPcContent(vm, close)
+                            WinKind.RemotePc -> RemotePcContent(vm, close)
                             WinKind.Minesweeper -> MinesweeperContent(vm)
                             WinKind.Solitaire -> SolitaireContent(vm)
                             is WinKind.Message -> MessageContent(k, close)
@@ -257,6 +257,7 @@ private fun MyComputerContent(vm: LauncherViewModel) {
                         }
                     }
                     item { ComputerItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() } }
+                    item { ComputerItem("Remote PC", Art.remotePc) { vm.openWindow(WinKind.RemotePc) } }
                 }
                 items(vm.apps, key = { it.id }) { app ->
                     val onDesktop = vm.desktop.any { it.id == app.id }
@@ -267,7 +268,7 @@ private fun MyComputerContent(vm: LauncherViewModel) {
             Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true).padding(horizontal = 4.dp, vertical = 2.dp)) {
                 val onDesk = vm.apps.count { app -> vm.desktop.any { it.id == app.id } }
                 W95Text(
-                    if (choosing) "$onDesk of ${vm.apps.size} program(s) on the desktop" else "${vm.apps.size + 3} object(s)",
+                    if (choosing) "$onDesk of ${vm.apps.size} program(s) on the desktop" else "${vm.apps.size + 4} object(s)",
                     size = 13.sp,
                 )
             }

@@ -74,6 +74,10 @@ MAP = {
     "folder_music": CAT / "Discs" / "Music Disc.ico",
     "folder_briefcase": CAT / "Briefcases" / "Briefcase.ico",
     "folder_book": CAT / "Books" / "Book.ico",
+    # My Computer's Remote PC, and the games
+    "remote_pc": RND / "NETWORK2.ICO",
+    "mine": RND / "MINE2.ICO",
+    "cards": RND / "CARDS.ICO",
     # File types in Explorer
     "file_image": CAT / "Sheets" / "Color triangle sheet (white).ico",
     "file_video": CAT / "Sheets" / "Movie sheet.ico",

@@ -31,9 +31,9 @@ import dev.win95.launcher.remote.PcLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** My PC: pick the computer on your Wi-Fi, type its pairing code once, and control it. */
+/** My Computer > Remote PC: pick the computer on your Wi-Fi, type its pairing code once, and control it. */
 @Composable
-fun MyPcContent(vm: LauncherViewModel, close: () -> Unit) {
+fun RemotePcContent(vm: LauncherViewModel, close: () -> Unit) {
     var found by remember { mutableStateOf<List<PcLink.Pc>?>(null) }
     var search by remember { mutableIntStateOf(0) }
     var address by remember { mutableStateOf(vm.pcAddress) }
