@@ -219,8 +219,10 @@ button.small { min-width: 0; padding: 3px 8px; }
 .bar > div { height: 100%; width: 0; background: var(--navy); }
 
 /* ---- start-screen taskbar ---- */
-#connect { position: relative; gap: 16px; flex-wrap: wrap; padding-bottom: 52px; overflow: auto; align-content: safe center; }
-#connect > .window:not(#startMenu) { position: relative; max-width: 100%; }
+#connect { position: relative; gap: 16px 44px; flex-wrap: wrap; padding-bottom: 52px; overflow: auto; align-content: safe center; }
+#connect > .window:not(#startMenu), .stack > .window { position: relative; max-width: 100%; }
+/* Connect to Phone above Downloads, "Install on your phone" beside the pair. */
+.stack { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 480px; max-width: 100%; }
 #taskbar {
   position: fixed; left: 0; right: 0; bottom: 0; height: 40px; z-index: 30;
   display: flex; align-items: center; gap: 6px; padding: 4px 6px;

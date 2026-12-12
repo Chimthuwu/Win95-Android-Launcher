@@ -1083,7 +1083,7 @@ function init() {
   setupInstall();
   setupTaskbar();
   setupUpdate();
-  document.querySelectorAll('#connect > .window > .titlebar.drag').forEach((bar) => makeDraggable(bar.parentElement, bar));
+  document.querySelectorAll('#connect .window > .titlebar.drag').forEach((bar) => makeDraggable(bar.parentElement, bar));
 
   // Opened from the phone itself (http://<phone-ip>:8095)? Then the address is already known.
   const hosted = location.protocol === 'http:' && !!location.host;

@@ -32,39 +32,7 @@
 
   <!-- ============ connect ============ -->
   <div id="connect" class="screen">
-    <!-- Downloads: on the website only, open beside the others -->
-    <div id="downloads" class="window hidden" style="width: 480px" aria-labelledby="dlTitle">
-      <div class="titlebar drag"><img src="icons/drive.png" alt="" class="tbIcon"><span class="title" id="dlTitle">Downloads</span>
-        <span class="spacer"></span><button class="small close" data-close aria-label="Close">&times;</button></div>
-      <div class="body about">
-        <div class="dlItem">
-          <img src="icons/file_apk.png" alt="" class="aboutLogo">
-          <div class="dlText">
-            <div class="aboutName">Win95 Launcher <span class="hint">for Android</span></div>
-            <p>The launcher itself. It replaces your phone's home screen with a Windows 95 desktop.</p>
-            <p class="hint">Android 8.0 or newer &middot; <span id="dlApkInfo"></span></p>
-            <div class="buttons left"><a class="button" href="win95-launcher.apk" download>Download APK</a></div>
-            <p class="hint">Easiest from your phone: scan the QR code on this page.</p>
-          </div>
-        </div>
-        <hr>
-        <div class="dlItem">
-          <img src="favicon.png" alt="" class="aboutLogo">
-          <div class="dlText">
-            <div class="aboutName">Win95 Launcher Bridge <span class="hint">for Windows</span></div>
-            <p>The companion app for your PC. Arrange your phone's desktop and theme, open apps on the phone,
-               and send files between your PC and phone over Wi-Fi.</p>
-            <p class="hint">Windows 10 or 11 &middot; <span id="dlExeInfo">installer</span></p>
-            <div class="buttons left"><a class="button" id="dlExe" href="#">Download installer</a></div>
-            <p class="hint">The installer isn't code-signed, so Windows may say <i>"Windows protected your PC"</i>
-               the first time: click <b>More info &rarr; Run anyway</b>. You can also skip the install and use
-               this page in any browser.</p>
-          </div>
-        </div>
-        <div class="buttons"><button class="default" data-close>Close</button></div>
-      </div>
-    </div>
-
+    <div class="stack">
     <div id="connectWin" class="window" style="width: 480px">
       <div class="titlebar drag"><span class="title">Connect to Phone</span></div>
       <!-- Desktop app: one pairing, typed on the phone; this window then edits the phone by itself -->
@@ -108,6 +76,40 @@
           <button id="connectBtn" class="default">Connect</button>
         </div>
       </div>
+    </div>
+
+    <!-- Downloads: on the website only, open beside the others -->
+    <div id="downloads" class="window hidden" style="width: 480px" aria-labelledby="dlTitle">
+      <div class="titlebar drag"><img src="icons/drive.png" alt="" class="tbIcon"><span class="title" id="dlTitle">Downloads</span>
+        <span class="spacer"></span><button class="small close" data-close aria-label="Close">&times;</button></div>
+      <div class="body about">
+        <div class="dlItem">
+          <img src="icons/file_apk.png" alt="" class="aboutLogo">
+          <div class="dlText">
+            <div class="aboutName">Win95 Launcher <span class="hint">for Android</span></div>
+            <p>The launcher itself. It replaces your phone's home screen with a Windows 95 desktop.</p>
+            <p class="hint">Android 8.0 or newer &middot; <span id="dlApkInfo"></span></p>
+            <div class="buttons left"><a class="button" href="win95-launcher.apk" download>Download APK</a></div>
+            <p class="hint">Easiest from your phone: scan the QR code on this page.</p>
+          </div>
+        </div>
+        <hr>
+        <div class="dlItem">
+          <img src="favicon.png" alt="" class="aboutLogo">
+          <div class="dlText">
+            <div class="aboutName">Win95 Launcher Bridge <span class="hint">for Windows</span></div>
+            <p>The companion app for your PC. Arrange your phone's desktop and theme, open apps on the phone,
+               and send files between your PC and phone over Wi-Fi.</p>
+            <p class="hint">Windows 10 or 11 &middot; <span id="dlExeInfo">installer</span></p>
+            <div class="buttons left"><a class="button" id="dlExe" href="#">Download installer</a></div>
+            <p class="hint">The installer isn't code-signed, so Windows may say <i>"Windows protected your PC"</i>
+               the first time: click <b>More info &rarr; Run anyway</b>. You can also skip the install and use
+               this page in any browser.</p>
+          </div>
+        </div>
+        <div class="buttons"><button class="default" data-close>Close</button></div>
+      </div>
+    </div>
     </div>
 
     <div id="install" class="window hidden" style="width: 260px">
