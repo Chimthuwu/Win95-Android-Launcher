@@ -1,0 +1,16 @@
+name = "win95-anywhere"
+main = "worker.js"
+compatibility_date = "2026-05-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "RENDEZVOUS"
+class_name = "Rendezvous"
+
+# SQLite-backed, which is what the free plan offers. Nothing is stored in it.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Rendezvous"]
+
+[observability]
+enabled = false

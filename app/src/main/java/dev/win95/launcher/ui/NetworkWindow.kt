@@ -65,7 +65,13 @@ internal fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
 
     Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
         val linked = vm.linkedPc
-        if (linked != null) LinkedContent(vm, linked) else PickPc(vm)
+        LaunchedEffect(linked) { if (linked == null) { vm.loadAwayPc(); vm.checkAwayPc() } }
+        if (linked != null) {
+            LinkedContent(vm, linked)
+        } else {
+            vm.awayPc?.let { AwayContent(vm, it) }
+            PickPc(vm)
+        }
         vm.linkError?.let {
             Spacer(Modifier.height(6.dp))
             W95Text(it, size = 13.sp, color = Color(0xFFB00000), maxLines = 4)
@@ -98,6 +104,35 @@ private fun LinkedContent(vm: LauncherViewModel, pc: LauncherViewModel.LinkedPc)
         W95Button(onClick = { vm.unlinkPc() }, minWidth = 76.dp) { W95Text("Disconnect") }
         W95Button(onClick = { vm.controlPc() }, isDefault = true) { W95Text("Control PC") }
     }
+}
+
+/** The PC paired earlier, reachable over the internet. */
+@Composable
+private fun AwayContent(vm: LauncherViewModel, pc: LauncherViewModel.AwayPc) {
+    val online = vm.awayOnline
+    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        PixelIcon(Art.remotePc, 32.dp)
+        Spacer(Modifier.width(10.dp))
+        W95Text(
+            "${pc.name}: " + when (online) {
+                null -> "checking..."
+                true -> "online"
+                false -> "offline"
+            } + (vm.awayError?.let { "\n$it" } ?: ""),
+            size = 13.sp,
+            maxLines = 4,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+        W95Button(onClick = { vm.forgetPc() }, minWidth = 0.dp) { W95Text("Forget") }
+        W95Button(onClick = { vm.checkAwayPc() }, minWidth = 0.dp) { W95Text("Refresh") }
+        W95Button(onClick = { vm.controlAwayPc() }, enabled = online == true, isDefault = true) {
+            W95Text("Control PC", color = if (online == true) W95.Black else W95.Shadow)
+        }
+    }
+    Spacer(Modifier.height(10.dp))
 }
 
 /** Pick the computer on your Wi-Fi and type its code (once). */

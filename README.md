@@ -80,6 +80,9 @@ The screen is streamed with WebRTC (encrypted), and the set-up is signed with th
 The editing connection is the older WebSocket bridge, which is **not encrypted**. Limits: main screen only,
 no sound; Windows doesn't let it control the lock screen, UAC prompts or programs running as administrator.
 
+**From another network:** built, but it needs a small Cloudflare service that isn't deployed yet. See
+[cloud/README.md](cloud/README.md).
+
 ## Games
 
 **Minesweeper** (tap to uncover, hold to flag; three levels, best times) and **Solitaire** (Klondike, draw

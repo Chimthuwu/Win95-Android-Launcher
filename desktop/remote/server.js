@@ -1,7 +1,8 @@
 // What the phone talks to before the WebRTC connection exists:
 //   UDP 8195: "is there a PC here?"  -> {app, name, port}
 //   TCP 8195: one JSON line per connection, either
-//     {t:"link", nonce, box, mac}  -> {t:"linked", mac}       (the PC may now edit this phone)
+//     {t:"link", nonce, box, mac}  -> {t:"linked", mac, box}  (the PC may now edit this phone; the
+//                                     two also swap device keys for Win95 Anywhere, see cloud.js)
 //     {t:"offer", nonce, sdp, mac} -> {t:"answer", sdp, mac}  (the phone wants to see the PC)
 //   or {t:"error", message}.
 const dgram = require('dgram');
@@ -14,7 +15,7 @@ const MAX_TRIES = 5;
 const LOCK_MS = 60 * 1000;
 const MAX_NONCES = 1000;
 
-/** code(): the current pairing code. answer(offerSdp): resolves to the answer SDP. link(address, token). */
+/** code(): the current pairing code. answer(offerSdp): resolves to the answer SDP. link(address, token, device) may return what to tell the phone. */
 function createServer({ code, answer, link = () => {}, port = p.PORT, allow = p.isLanAddress }) {
   const failures = new Map(); // ip -> {count, until}
   const nonces = new Set();
@@ -48,8 +49,10 @@ function createServer({ code, answer, link = () => {}, port = p.PORT, allow = p.
           throw new Error('bad link');
         }
         // Always the address the message came from, so it can't point the PC anywhere else.
-        link(`${ip.replace(/^::ffff:/, '')}:${phone.port}`, phone.token);
-        return reply(socket, { t: 'linked', mac: p.mac(code(), 'linked', m.nonce, m.box) });
+        const info = link(`${ip.replace(/^::ffff:/, '')}:${phone.port}`, phone.token, phone.device);
+        // The nonce inside ties this reply to this request.
+        const box = info && typeof info === 'object' ? p.seal(code(), { ...info, nonce: m.nonce }) : undefined;
+        return reply(socket, { t: 'linked', mac: p.mac(code(), 'linked', m.nonce, m.box), box });
       } catch (e) {
         console.error('remote link:', e.message);
         return fail(socket, 'Bad request.');

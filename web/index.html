@@ -44,6 +44,11 @@
           <p class="hint">Same Wi-Fi only (this PC is <span id="pairAddress"></span>). Windows must have
              that network set to <b>Private</b>.</p>
         </div>
+        <div id="pairAnywhere" class="hidden">
+          <label class="check"><input type="checkbox" id="anywhereOn"> Also allow from anywhere (internet)</label>
+          <p class="hint" id="anywhereState"></p>
+          <ul id="pairedList" class="paired"></ul>
+        </div>
         <div id="pairWarning" class="status hidden"></div>
         <div id="pairStatus" class="status ok"></div>
         <div class="buttons">

@@ -20,12 +20,13 @@ const gathered = (pc) => new Promise((resolve) => {
   setTimeout(resolve, 3000);
 });
 
-async function answer(sdp, sourceId) {
+// iceServers: none on the LAN; STUN and TURN for a phone coming in over the internet.
+async function answer(sdp, sourceId, iceServers) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: 30, maxWidth: 2560, maxHeight: 1440 } },
   });
-  const pc = new RTCPeerConnection({ iceServers: [] });
+  const pc = new RTCPeerConnection({ iceServers: iceServers || [] });
   const session = { pc, stream };
   let timer = null;
 
@@ -71,8 +72,8 @@ async function answer(sdp, sourceId) {
   return pc.localDescription.sdp;
 }
 
-window.host.onOffer((id, sdp, sourceId) => {
-  answer(sdp, sourceId).then(
+window.host.onOffer((id, sdp, sourceId, iceServers) => {
+  answer(sdp, sourceId, iceServers).then(
     (a) => window.host.answer(id, a, null),
     (e) => window.host.answer(id, null, String((e && e.message) || e)),
   );

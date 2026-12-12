@@ -59,6 +59,10 @@ private const val KEY_NETWORK_ADDED = "network_icon_added"
 /** The PC's last address and pairing code; kept with the other secrets, out of backups. */
 private const val KEY_PC_ADDRESS = "pc_address"
 private const val KEY_PC_CODE = "pc_code"
+/** For reaching that PC from away: its name, public key and the service's address. */
+private const val KEY_PC_NAME = "pc_name"
+private const val KEY_PC_KEY = "pc_key"
+private const val KEY_PC_CLOUD = "pc_cloud"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
 /** Settings file for the pairing code; excluded from backups (res/xml/backup_rules*.xml). */
@@ -925,6 +929,54 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val pcAddress: String get() = secrets.getString(KEY_PC_ADDRESS, null) ?: ""
     val pcCode: String get() = secrets.getString(KEY_PC_CODE, null) ?: ""
 
+    /** A paired PC that can be reached from away: kept when the phone leaves the Wi-Fi. */
+    data class AwayPc(val name: String, val pcKey: String, val cloud: String)
+
+    var awayPc by mutableStateOf<AwayPc?>(null)
+        private set
+
+    /** null while asking; otherwise whether [awayPc] is online. */
+    var awayOnline by mutableStateOf<Boolean?>(null)
+        private set
+    var awayError by mutableStateOf<String?>(null)
+        private set
+
+    fun loadAwayPc() {
+        val key = secrets.getString(KEY_PC_KEY, null).orEmpty()
+        val cloud = secrets.getString(KEY_PC_CLOUD, null).orEmpty()
+        awayPc = if (key.isEmpty() || cloud.isEmpty()) null else AwayPc(secrets.getString(KEY_PC_NAME, null) ?: "PC", key, cloud)
+    }
+
+    fun checkAwayPc() {
+        val pc = awayPc ?: return
+        awayOnline = null
+        awayError = null
+        viewModelScope.launch {
+            try {
+                awayOnline = withContext(Dispatchers.IO) {
+                    dev.win95.launcher.remote.Anywhere(pc.cloud, pc.pcKey, dev.win95.launcher.remote.DeviceKey).status().online
+                }
+            } catch (e: Exception) {
+                awayOnline = false
+                awayError = if (e is dev.win95.launcher.remote.PcLink.Refused) e.message else "No internet connection, or the service is down."
+            }
+        }
+    }
+
+    /** Away from the Wi-Fi: control the PC through the service (the Wi-Fi route is still tried first). */
+    fun controlAwayPc() {
+        val pc = awayPc ?: return
+        val (host, port) = dev.win95.launcher.remote.PcLink.parseAddress(pcAddress) ?: return
+        start(RemoteActivity.intent(ctx, host, port, pcCode, pc.pcKey, pc.cloud), "Remote PC")
+    }
+
+    /** Drops this phone's memory of the PC. To stop the phone being allowed at all, remove it on the PC. */
+    fun forgetPc() {
+        secrets.edit().remove(KEY_PC_CODE).remove(KEY_PC_KEY).remove(KEY_PC_CLOUD).remove(KEY_PC_NAME).apply()
+        awayPc = null
+        unlinkPc()
+    }
+
     /**
      * The one connection to the PC: opens this phone's bridge and tells the PC (signed, and the
      * bridge's password encrypted) where it is. Remembered, so next time it's one tap.
@@ -943,7 +995,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         linkError = null
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { dev.win95.launcher.remote.PcLink.link(host, port, code, b.port, bridgeToken) }
+                val paired = withContext(Dispatchers.IO) {
+                    val key = runCatching { dev.win95.launcher.remote.DeviceKey.publicKey }.getOrNull()
+                    dev.win95.launcher.remote.PcLink.link(host, port, code, b.port, bridgeToken, key, Build.MODEL)
+                }
+                secrets.edit()
+                    .putString(KEY_PC_NAME, name)
+                    .putString(KEY_PC_KEY, paired?.pcKey.orEmpty())
+                    .putString(KEY_PC_CLOUD, paired?.cloud.orEmpty())
+                    .apply()
+                loadAwayPc()
                 linkedPc = LinkedPc(name, host, port, code)
             } catch (e: Exception) {
                 linkError = if (e is dev.win95.launcher.remote.PcLink.Refused) e.message else
@@ -958,7 +1019,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** See and control the linked PC's screen. */
     fun controlPc() {
         val pc = linkedPc ?: return
-        start(RemoteActivity.intent(ctx, pc.host, pc.port, pc.code), "Remote PC")
+        start(RemoteActivity.intent(ctx, pc.host, pc.port, pc.code, awayPc?.pcKey.orEmpty(), awayPc?.cloud.orEmpty()), "Remote PC")
     }
 
     fun unlinkPc() {

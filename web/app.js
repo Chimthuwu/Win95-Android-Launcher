@@ -1129,6 +1129,18 @@ function setupPair() {
     $('#pairName').textContent = s.name;
     $('#pairCode').textContent = s.code;
     $('#pairAddress').textContent = s.address || 'not on a network';
+    $('#pairAnywhere').classList.toggle('hidden', !(s.enabled && s.anywhereAvailable));
+    $('#anywhereOn').checked = s.anywhere;
+    $('#anywhereState').textContent = !s.anywhere ? 'Phones paired here can only connect on this Wi-Fi.'
+      : {
+        online: 'This PC can be reached from anywhere by the phones below.',
+        connecting: 'Connecting to the service…',
+        refused: 'The service refused this PC. Its setup secret is wrong.',
+        offline: "Can't reach the service. Trying again…",
+      }[s.cloudState];
+    $('#pairedList').replaceChildren(...s.devices.map((d) => h('li', {},
+      h('span', { text: d.name }),
+      h('button', { type: 'button', class: 'small', text: 'Remove', onclick: () => remote.removeDevice(d.id) }))));
     $('#pairWarning').classList.toggle('hidden', !s.publicNetwork);
     $('#pairWarning').textContent = s.publicNetwork
       ? `Your phone is blocked: Windows has "${s.publicNetwork}" set to Public. Open Windows Settings > ` +
@@ -1150,6 +1162,7 @@ function setupPair() {
   remote.phone().then(link);
   $('#pairOn').addEventListener('change', (e) => remote.enable(e.target.checked));
   $('#pairNew').addEventListener('click', () => remote.newCode());
+  $('#anywhereOn').addEventListener('change', (e) => remote.anywhere(e.target.checked));
 }
 
 /**

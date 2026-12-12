@@ -30,6 +30,8 @@ class RemoteActivity : ComponentActivity() {
     private var host = ""
     private var port = PcLink.PORT
     private var code = ""
+    /** Set if this PC can also be reached from away, through the service. */
+    private var away: Anywhere? = null
 
     /** Goes up each time the page is (re)loaded, so a slow reply for an old page is dropped. */
     @Volatile private var generation = 0
@@ -41,6 +43,15 @@ class RemoteActivity : ComponentActivity() {
         port = intent.getIntExtra(EXTRA_PORT, PcLink.PORT)
         code = intent.getStringExtra(EXTRA_CODE).orEmpty()
         if (host.isEmpty()) return finish()
+        val cloud = intent.getStringExtra(EXTRA_CLOUD).orEmpty()
+        val pcKey = intent.getStringExtra(EXTRA_PC_KEY).orEmpty()
+        if (cloud.isNotEmpty() && pcKey.isNotEmpty()) {
+            away = try {
+                Anywhere(cloud, pcKey, DeviceKey)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         web = WebView(this).apply {
@@ -88,18 +99,50 @@ class RemoteActivity : ComponentActivity() {
 
     /** What the page sees as window.Win95Pc. Called on a WebView thread. */
     private inner class Bridge {
+        /** Before the offer is made: which STUN and relay servers WebRTC may use (none on Wi-Fi only). */
+        @JavascriptInterface
+        fun prepare() {
+            reply("pc-prepare") {
+                val servers = try {
+                    away?.status()?.iceServers
+                } catch (_: Exception) {
+                    null // no internet, say: the Wi-Fi route doesn't need them
+                }
+                "window.onPrepared(${JSONObject.quote(servers ?: "[]")})"
+            }
+        }
+
+        /** Wi-Fi first; if the PC isn't there, through the service. */
         @JavascriptInterface
         fun offer(sdp: String) {
-            val mine = generation
-            thread(name = "pc-offer") {
-                val script = try {
-                    "window.onAnswer(${JSONObject.quote(PcLink.offer(host, port, code, sdp))})"
+            reply("pc-offer") {
+                try {
+                    var route = "lan"
+                    val answer = try {
+                        PcLink.offer(host, port, code, sdp)
+                    } catch (lan: Exception) {
+                        val service = away ?: throw lan
+                        route = "internet"
+                        service.connect(sdp)
+                    }
+                    "window.onAnswer(${JSONObject.quote(answer)}, '$route')"
                 } catch (e: PcLink.Refused) {
                     "window.onFail(${JSONObject.quote(e.message)}, ${!e.retry})"
                 } catch (e: Exception) {
-                    val why = "Can't reach the PC. Check that it's on the same Wi-Fi and that remote control is switched on."
+                    val why = if (away == null) {
+                        "Can't reach the PC. Check that it's on the same Wi-Fi and that remote control is switched on."
+                    } else {
+                        "Can't reach the PC. Check that this phone has internet and the PC is on."
+                    }
                     "window.onFail(${JSONObject.quote(why)}, false)"
                 }
+            }
+        }
+
+        private fun reply(name: String, work: () -> String) {
+            val mine = generation
+            thread(name = name) {
+                val script = work()
                 runOnUiThread {
                     if (mine == generation && !isDestroyed) web.evaluateJavascript(script, null)
                 }
@@ -116,11 +159,15 @@ class RemoteActivity : ComponentActivity() {
         private const val EXTRA_HOST = "host"
         private const val EXTRA_PORT = "port"
         private const val EXTRA_CODE = "code"
+        private const val EXTRA_PC_KEY = "pcKey"
+        private const val EXTRA_CLOUD = "cloud"
 
-        fun intent(context: Context, host: String, port: Int, code: String): Intent =
+        fun intent(context: Context, host: String, port: Int, code: String, pcKey: String = "", cloud: String = ""): Intent =
             Intent(context, RemoteActivity::class.java)
                 .putExtra(EXTRA_HOST, host)
                 .putExtra(EXTRA_PORT, port)
                 .putExtra(EXTRA_CODE, code)
+                .putExtra(EXTRA_PC_KEY, pcKey)
+                .putExtra(EXTRA_CLOUD, cloud)
     }
 }

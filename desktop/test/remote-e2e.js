@@ -2,6 +2,8 @@
 // Electron window standing in for the WebView), over the real pairing protocol. Input is recorded
 // instead of performed, so it never touches your mouse or keyboard.
 //   npm run test:remote [-- screenshot.png]
+// With --anywhere it then does it again through the rendezvous service (run locally by wrangler, so
+// wrangler must be installed): same machine, so it proves the plumbing, not NAT traversal.
 const { app, BrowserWindow, ipcMain } = require('electron');
 const assert = require('assert');
 const crypto = require('crypto');
@@ -11,10 +13,17 @@ const os = require('os');
 const path = require('path');
 const p = require('../remote/protocol');
 const { createInput } = require('../remote/input');
+const id = require('../remote/identity');
+const { spawn, execSync } = require('child_process');
 
 const PORT = 8295;
 const VIEWER = path.join(__dirname, '..', '..', 'app', 'src', 'main', 'assets', 'remote', 'viewer.html');
 const shot = process.argv.find((a) => a.endsWith('.png'));
+const ANYWHERE = process.argv.includes('--anywhere');
+const SERVICE = 'http://127.0.0.1:8798';
+const SECRET = 'e2e-secret';
+let worker = null;
+let viaService = null; // once paired: how signalling goes
 
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'w95-remote-')));
@@ -48,6 +57,12 @@ function signal(code, sdp) {
 async function run() {
   const { createAgent } = require('../remote/agent');
   const lines = [];
+  if (ANYWHERE) {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(path.join(app.getPath('userData'), 'anywhere.json'), JSON.stringify({ url: SERVICE, secret: SECRET }));
+    worker = spawn(`wrangler dev --config "${path.join(__dirname, '..', '..', 'cloud', 'wrangler.toml')}" --port 8798 --ip 127.0.0.1 --var ENROLL_SECRET:${SECRET}`, { shell: true, stdio: 'ignore' });
+    await until('wrangler', () => fetch(SERVICE).then(() => true, () => false), 60000);
+  }
   const agent = createAgent({ input: createInput((l) => lines.push(l)), port: PORT });
   await agent.resume();
   assert.strictEqual(agent.status().enabled, false, 'off until asked for');
@@ -60,9 +75,11 @@ async function run() {
     webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'fake-phone-preload.js') },
   });
   const js = (s) => phone.webContents.executeJavaScript(s);
+  let servers = '[]';
+  ipcMain.on('fake-prepare', () => js(`window.onPrepared(${JSON.stringify(servers)})`));
   ipcMain.on('fake-offer', (_e, sdp) => {
-    signal(code, sdp).then(
-      (a) => js(`window.onAnswer(${JSON.stringify(a)})`),
+    (viaService ? viaService(sdp) : signal(code, sdp)).then(
+      (a) => js(`window.onAnswer(${JSON.stringify(a)}, '${viaService ? 'internet' : 'lan'}')`),
       (e) => js(`window.onFail(${JSON.stringify(e.message)}, true)`),
     );
   });
@@ -121,12 +138,74 @@ async function run() {
 
   await agent.enable(false);
   await assert.rejects(signal(code, 'x'), /ECONNREFUSED/);
+
+  if (ANYWHERE) await anywhere(agent, phone, js, lines, touch, mid, (s) => { servers = s; });
   agent.stop();
+}
+
+/** Pair over the LAN, then connect through the service only. */
+async function anywhere(agent, phone, js, lines, touch, mid, setServers) {
+  await agent.enable(true);
+  agent.setAnywhere(true);
+  const me = id.newKeys();
+  const code = agent.status().code;
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const box = p.seal(code, { port: 8095, token: 'TEST-CODE', device: { key: me.publicKey, name: 'Test phone' } });
+  const paired = await new Promise((resolve, reject) => {
+    const s = net.connect(PORT, '127.0.0.1', () => s.write(JSON.stringify({ t: 'link', nonce, box, mac: p.mac(code, 'link', nonce, box) }) + '\n'));
+    let out = '';
+    s.on('data', (d) => { out += d; });
+    s.on('end', () => resolve(p.unseal(code, JSON.parse(out).box)));
+    s.on('error', reject);
+  });
+  assert.strictEqual(paired.cloud, SERVICE);
+  await until('the PC to sign in to the service', () => agent.status().cloudState === 'online');
+
+  const pcId = id.idOf(paired.pcKey);
+  const post = async (action, body) => (await fetch(`${SERVICE}/v1/pc/${pcId}/${action}`, { method: 'POST', body: JSON.stringify(body) })).json();
+  const status = async () => {
+    const { challenge } = await post('challenge', {});
+    return post('status', { key: me.publicKey, challenge, sig: id.sign(me.privateKey, ['status', pcId, challenge]) });
+  };
+  const first = await status();
+  assert.strictEqual(first.online, true);
+  setServers(JSON.stringify(first.iceServers));
+  viaService = async (sdp) => {
+    const { challenge } = await status();
+    const time = Date.now();
+    const r = await post('connect', { key: me.publicKey, challenge, time, sdp, sig: id.sign(me.privateKey, ['offer', pcId, challenge, time, id.sha256(sdp)]) });
+    if (!r.sdp) throw new Error(r.error);
+    assert.ok(id.verify(paired.pcKey, r.sig, ['answer', pcId, id.idOf(me.publicKey), challenge, id.sha256(r.sdp)]));
+    return r.sdp;
+  };
+
+  phone.webContents.debugger.detach();
+  await phone.loadFile(VIEWER);
+  phone.webContents.debugger.attach();
+  await until('video through the service', () => js('document.getElementById("screen").videoWidth > 0'));
+  await until('the PC to see the phone', () => agent.status().connected);
+  await until('the route to show', () => js('document.getElementById("status").textContent.startsWith("Internet")'));
+  lines.length = 0;
+  await touch('touchStart', [mid]);
+  await touch('touchEnd', []);
+  await until('a click through the internet route', () => lines.includes('B left 0'));
+
+  // Removing the phone on the PC ends the session and it can't come back.
+  agent.removeDevice(id.idOf(me.publicKey));
+  await until('the session to end', () => !agent.status().connected);
+  await sleep(500);
+  assert.match((await status()).error, /not allowed/);
+  console.log('anywhere route: PASS');
 }
 
 app.on('window-all-closed', () => {});
 app.whenReady().then(run).then(
-  () => { console.log('remote e2e: PASS'); app.exit(0); },
-  (e) => { console.error('remote e2e: FAIL', e); app.exit(1); },
+  () => { console.log('remote e2e: PASS'); stopWorker(); app.exit(0); },
+  (e) => { console.error('remote e2e: FAIL', e); stopWorker(); app.exit(1); },
 );
-setTimeout(() => { console.error('remote e2e: FAIL (hung)'); app.exit(1); }, 90000);
+setTimeout(() => { console.error('remote e2e: FAIL (hung)'); stopWorker(); app.exit(1); }, 150000);
+
+function stopWorker() {
+  if (worker) try { execSync(`taskkill /pid ${worker.pid} /T /F`, { stdio: 'ignore' }); } catch { /* gone */ }
+  worker = null;
+}

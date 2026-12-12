@@ -286,3 +286,5 @@ button.link {
 /* desktop app: the pairing code to type on the phone */
 .check { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .paircode { font: bold 21px "Courier New", monospace; text-align: center; padding: 8px; margin-bottom: 8px; user-select: text; }
+.paired { list-style: none; margin: 0 0 8px; padding: 0; }
+.paired li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }

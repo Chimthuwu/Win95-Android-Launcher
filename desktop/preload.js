@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('win95Desktop', {
     onStatus: (fn) => ipcRenderer.on('remote-status', (_e, s) => fn(s)),
     enable: (on) => ipcRenderer.invoke('remote-enable', !!on),
     newCode: () => ipcRenderer.invoke('remote-new-code'),
+    anywhere: (on) => ipcRenderer.invoke('remote-anywhere', !!on),
+    removeDevice: (id) => ipcRenderer.invoke('remote-remove-device', id),
     phone: () => ipcRenderer.invoke('remote-phone'),
     onPhone: (fn) => ipcRenderer.on('remote-phone', (_e, p) => fn(p)),
   },

@@ -117,21 +117,53 @@ object PcLink {
         return (iv + cipher.doFinal(text.toByteArray(Charsets.UTF_8))).hex()
     }
 
-    /** Pairs with the PC and tells it how to reach this phone's bridge, so it can edit the phone. */
-    fun link(host: String, port: Int, code: String, bridgePort: Int, bridgeToken: String) {
-        val box = seal(code, JSONObject().put("port", bridgePort).put("token", bridgeToken).toString())
-        ask(host, port, code, "link", "box", box, expect = "linked")
+    /** What [seal] made, from the PC this time. Throws if it wasn't sealed with this code. */
+    fun unseal(code: String, box: String): String {
+        val all = ByteArray(box.length / 2) { box.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        val key = MessageDigest.getInstance("SHA-256").digest("win95-link\n${normalizeCode(code)}".toByteArray())
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, all, 0, 12))
+        return String(cipher.doFinal(all, 12, all.size - 12), Charsets.UTF_8)
+    }
+
+    /** What the PC told us about itself for Win95 Anywhere. [cloud] is empty if it has no service. */
+    data class Paired(val pcKey: String, val cloud: String)
+
+    /**
+     * Pairs with the PC and tells it how to reach this phone's bridge, so it can edit the phone.
+     * With a [deviceKey] the two also swap permanent keys; an older PC app gives back null.
+     */
+    fun link(
+        host: String,
+        port: Int,
+        code: String,
+        bridgePort: Int,
+        bridgeToken: String,
+        deviceKey: String? = null,
+        deviceName: String = "",
+    ): Paired? {
+        val message = JSONObject().put("port", bridgePort).put("token", bridgeToken)
+        if (deviceKey != null) message.put("device", JSONObject().put("key", deviceKey).put("name", deviceName))
+        val (nonce, reply) = ask(host, port, code, "link", "box", seal(code, message.toString()), expect = "linked")
+        val box = reply.optString("box")
+        if (box.isEmpty()) return null
+        return try {
+            val info = JSONObject(unseal(code, box))
+            if (info.getString("nonce") != nonce) null else Paired(info.getString("pcKey"), info.optString("cloud"))
+        } catch (_: Exception) {
+            throw Refused("Something answered that doesn't know the pairing code.", retry = false)
+        }
     }
 
     /** Sends our WebRTC offer to the PC and returns its answer. */
     fun offer(host: String, port: Int, code: String, sdp: String): String =
-        ask(host, port, code, "offer", "sdp", sdp, expect = "answer").optString("sdp")
+        ask(host, port, code, "offer", "sdp", sdp, expect = "answer").second.optString("sdp")
 
     /**
      * One signed question and answer. The PC's reply is signed over the SDP it sends back, or over
      * what we sent if it sends none. Blocks: call off the main thread.
      */
-    private fun ask(host: String, port: Int, code: String, kind: String, field: String, value: String, expect: String): JSONObject {
+    private fun ask(host: String, port: Int, code: String, kind: String, field: String, value: String, expect: String): Pair<String, JSONObject> {
         val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.hex()
         val request = JSONObject()
             .put("t", kind)
@@ -170,6 +202,6 @@ object PcLink {
         if (!MessageDigest.isEqual(expected.toByteArray(), reply.optString("mac").toByteArray())) {
             throw Refused("Something answered that doesn't know the pairing code.", retry = false)
         }
-        return reply
+        return nonce to reply
     }
 }

@@ -41,6 +41,9 @@ Connect) it becomes the editor. While "Allow" is ticked the app stays in the tra
 code; `box` is the bridge's port and password, AES-256-GCM encrypted. Input travels on the WebRTC data
 channel (`remote/protocol.js`) to `remote/input.ps1` (`SendInput`).
 
+Reaching the PC from other networks (`remote/cloud.js`, `remote/identity.js`) is described in
+[cloud/README.md](../cloud/README.md).
+
 Tests: `npm test` (protocol and server), `npm run test:remote` (shares your real screen with a stand-in
 phone window on this PC; input is recorded, not performed).
 

@@ -103,10 +103,37 @@ test('a linking phone hands over its bridge, encrypted, and only its own address
   assert.ok(!Buffer.from(box, 'hex').toString('latin1').includes('WXYZ'));
   const r = await ask(port, { t: 'link', nonce: n, box, mac: p.mac(CODE, 'link', n, box) });
   assert.strictEqual(r.mac, p.mac(CODE, 'linked', n, box));
-  assert.deepStrictEqual(links, [['127.0.0.1:8095', 'WXYZ-2345']]);
+  assert.deepStrictEqual(links, [['127.0.0.1:8095', 'WXYZ-2345', undefined]]);
+  assert.strictEqual(r.box, undefined); // nothing to say back
   assert.throws(() => p.unseal('ZZZZZZZZZZZZZZZZ', box));
 }));
 
 test('the minimize button needs nothing from the phone', () => {
   assert.deepStrictEqual(p.commands({ t: 'minimize' }), ['N']);
+});
+
+test("pairing swaps device keys, encrypted and tied to this request", async () => {
+  let got = null;
+  const server = createServer({ code: () => CODE, answer: async () => '', link: (_a, _t, device) => { got = device; return { pcKey: 'PCKEY', cloud: 'https://x' }; }, port: 0 });
+  const port = await server.start();
+  try {
+    const n = nonce();
+    const box = p.seal(CODE, { port: 8095, token: 'WXYZ-2345', device: { key: 'PHONEKEY', name: 'A phone' } });
+    const r = await ask(port, { t: 'link', nonce: n, box, mac: p.mac(CODE, 'link', n, box) });
+    assert.deepStrictEqual(got, { key: 'PHONEKEY', name: 'A phone' });
+    assert.deepStrictEqual(p.unseal(CODE, r.box), { pcKey: 'PCKEY', cloud: 'https://x', nonce: n });
+    assert.ok(!Buffer.from(r.box, 'hex').toString('latin1').includes('PCKEY'));
+  } finally {
+    server.stop();
+  }
+});
+
+test('device signatures: only the right key over the right words', () => {
+  const id = require('../remote/identity');
+  const a = id.newKeys();
+  const sig = id.sign(a.privateKey, ['offer', 'x']);
+  assert.ok(id.verify(a.publicKey, sig, ['offer', 'x']));
+  assert.ok(!id.verify(a.publicKey, sig, ['offer', 'y']));
+  assert.ok(!id.verify(id.newKeys().publicKey, sig, ['offer', 'x']));
+  assert.ok(!id.verify('junk', sig, ['offer', 'x']));
 });

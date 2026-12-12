@@ -1,25 +1,62 @@
 // The PC side of "control my PC from the phone": settings, the pairing server, the hidden
 // screen-sharing window, and the banner that shows while a phone is controlling the PC. The settings
 // are shown in the app's one window (web/), which also edits the phone once it has linked.
-// Off until the user ticks the box there.
-const { app, BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron');
+// Off until the user ticks the box there. "From anywhere" is a second box: it keeps a connection to
+// the rendezvous service (cloud.js) for phones that have paired here on Wi-Fi.
+const { app, BrowserWindow, desktopCapturer, ipcMain, powerMonitor, safeStorage, screen } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const path = require('path');
 const p = require('./protocol');
+const identity = require('./identity');
+const { createCloud } = require('./cloud');
 const { createServer } = require('./server');
 const { createInput } = require('./input');
 const { lanAddress } = require('../install-server');
+
+const MAX_DEVICES = 10;
 
 function createAgent({ input = createInput(), port = p.PORT, onChange = () => {} } = {}) {
   const file = path.join(app.getPath('userData'), 'remote.json');
   let settings = { enabled: false, code: p.newCode() };
   try {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (p.normalizeCode(saved.code).length === 16) settings = { enabled: !!saved.enabled, code: p.normalizeCode(saved.code) };
+    if (p.normalizeCode(saved.code).length === 16) settings = { ...saved, enabled: !!saved.enabled, code: p.normalizeCode(saved.code) };
   } catch { /* first run */ }
+  settings.devices = Array.isArray(settings.devices) ? settings.devices : [];
   const save = () => fs.writeFileSync(file, JSON.stringify(settings));
+
+  // Secrets are stored encrypted for this Windows user (DPAPI).
+  const hide = (s) => safeStorage.encryptString(s).toString('base64');
+  const reveal = (s) => { try { return s ? safeStorage.decryptString(Buffer.from(s, 'base64')) : ''; } catch { return ''; } };
+
+  /** This PC's permanent key pair, made the first time it's needed. */
+  function keys() {
+    let privateKey = reveal(settings.privateKey);
+    if (!privateKey) {
+      const made = identity.newKeys();
+      settings.publicKey = made.publicKey;
+      settings.privateKey = hide(made.privateKey);
+      privateKey = made.privateKey;
+      save();
+    }
+    return { publicKey: settings.publicKey, privateKey };
+  }
+
+  // anywhere.json ({url, secret}) is how a deployed service is handed to the app: read once, stored
+  // encrypted, deleted.
+  const setup = path.join(app.getPath('userData'), 'anywhere.json');
+  try {
+    const given = JSON.parse(fs.readFileSync(setup, 'utf8').replace(/^\uFEFF/, ''));
+    if (/^https?:\/\//.test(given.url) && given.secret) {
+      settings.cloudUrl = given.url;
+      settings.enroll = hide(given.secret);
+      save();
+      fs.unlinkSync(setup);
+    }
+  } catch { /* nothing to import */ }
+  const cloudReady = () => !!(settings.cloudUrl && reveal(settings.enroll));
 
   let server = null;
   let host = null;
@@ -30,6 +67,8 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   let error = '';
   let publicNetwork = ''; // its name, when Windows has it as Public: the firewall then blocks the phone
   let checking = false;
+  let cloud = null;
+  let cloudState = 'offline';
   let nextId = 1;
   const pending = new Map(); // id -> {resolve, reject}
 
@@ -47,6 +86,10 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     address: lanAddress(),
     publicNetwork,
     error,
+    anywhereAvailable: cloudReady(), // no service deployed, no checkbox
+    anywhere: !!settings.anywhere,
+    cloudState,
+    devices: settings.devices.map((d) => ({ id: identity.idOf(d.key), name: d.name })),
   });
 
   const send = (channel, value) => { if (page && !page.isDestroyed()) page.send(channel, value); };
@@ -92,7 +135,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     }
   }
 
-  async function answer(sdp) {
+  async function answer(sdp, iceServers = []) {
     if (!host) throw new Error('screen sharing is not running');
     await host.ready;
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
@@ -104,8 +147,58 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
       setTimeout(() => { if (pending.delete(id)) reject(new Error('screen sharing timed out')); }, 10000);
-      host.window.webContents.send('offer', id, sdp, source.id);
+      host.window.webContents.send('offer', id, sdp, source.id, iceServers);
     });
+  }
+
+  /** A phone that knows the pairing code and is on this network: remember its key, give it ours. */
+  function pair(device) {
+    if (!device || typeof device.key !== 'string' || device.key.length > 200 || !safeStorage.isEncryptionAvailable()) return null;
+    const name = String(device.name || 'Phone').slice(0, 60);
+    settings.devices = [...settings.devices.filter((d) => d.key !== device.key), { key: device.key, name }].slice(-MAX_DEVICES);
+    const { publicKey } = keys();
+    save();
+    if (cloud) cloud.devicesChanged();
+    changed();
+    return { pcKey: publicKey, cloud: cloudReady() ? settings.cloudUrl : '' };
+  }
+
+  function stopCloud() {
+    if (cloud) cloud.stop();
+    cloud = null;
+    cloudState = 'offline';
+  }
+
+  /** Connected to the service only while both boxes are ticked. */
+  function syncCloud() {
+    const wanted = !!(server && settings.anywhere && cloudReady());
+    if (!wanted) return stopCloud();
+    if (cloud) return;
+    cloud = createCloud({
+      url: settings.cloudUrl,
+      enroll: reveal(settings.enroll),
+      identity: keys(),
+      devices: () => settings.devices,
+      answer,
+      onState: (s) => { cloudState = s; changed(); },
+    });
+    cloud.start();
+  }
+
+  function setAnywhere(on) {
+    settings.anywhere = on;
+    save();
+    if (!on) disconnect();
+    syncCloud();
+    changed();
+  }
+
+  function removeDevice(deviceId) {
+    settings.devices = settings.devices.filter((d) => identity.idOf(d.key) !== deviceId);
+    save();
+    if (cloud) cloud.devicesChanged();
+    disconnect();
+    changed();
   }
 
   async function start() {
@@ -114,14 +207,16 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     const window = new BrowserWindow({ show: false, webPreferences: { ...secure('host-preload.js'), backgroundThrottling: false } });
     lockDown(window);
     host = { window, ready: window.loadFile(path.join(__dirname, 'host.html')) };
-    const link = (address, token) => {
+    const link = (address, token, device) => {
       phone = { address, token };
       send('remote-phone', phone);
+      return pair(device);
     };
-    server = createServer({ code: () => settings.code, answer, link, port });
+    server = createServer({ code: () => settings.code, answer: (sdp) => answer(sdp), link, port });
     try {
       await server.start();
       checkNetwork();
+      syncCloud();
     } catch (e) {
       error = e.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : e.message;
       stop();
@@ -130,6 +225,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
 
   function stop() {
     publicNetwork = '';
+    stopCloud();
     if (server) server.stop();
     server = null;
     if (host) host.window.destroy();
@@ -172,24 +268,31 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
 
   function newCode() {
     settings.code = p.newCode();
+    settings.devices = []; // every phone has to pair again
     phone = null;
     save();
+    if (cloud) cloud.devicesChanged();
     disconnect();
     changed();
   }
 
   app.on('browser-window-focus', () => checkNetwork());
+  powerMonitor.on('resume', () => cloud && cloud.reconnect());
 
   ipcMain.handle('remote-status', () => status());
   ipcMain.handle('remote-phone', () => phone);
   ipcMain.handle('remote-enable', (_e, on) => enable(!!on));
   ipcMain.handle('remote-new-code', () => newCode());
   ipcMain.handle('remote-disconnect', () => disconnect());
+  ipcMain.handle('remote-anywhere', (_e, on) => setAnywhere(!!on));
+  ipcMain.handle('remote-remove-device', (_e, id) => removeDevice(String(id)));
 
   return {
     status,
     enable,
     newCode,
+    setAnywhere,
+    removeDevice,
     /** The window that shows the settings and edits the phone. */
     attach(webContents) { page = webContents; },
     /** Call once the app is ready: picks up where the user left it. */

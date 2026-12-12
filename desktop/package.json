@@ -4,10 +4,14 @@
   "description": "Desktop editor and file transfer for the Win95 Launcher Android app",
   "main": "main.js",
   "private": true,
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
   "scripts": {
     "start": "electron .",
     "test": "node --test test/remote.test.js",
     "test:remote": "electron test/remote-e2e.js",
+    "test:anywhere": "node --test --test-concurrency=1 test/anywhere.test.js",
     "mock": "node dev/mock-phone.js",
     "fetch-apk": "node ../tools/release.mjs --no-deploy",
     "release": "node ../tools/release.mjs",
@@ -15,8 +19,7 @@
   },
   "devDependencies": {
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
-    "ws": "^8.18.0"
+    "electron-builder": "^25.1.8"
   },
   "author": "Chimthuwu",
   "build": {

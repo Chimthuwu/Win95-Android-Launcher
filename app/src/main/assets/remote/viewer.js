@@ -1,6 +1,8 @@
 // The phone's view of the PC. Shows the WebRTC stream and turns touches and typing into input
 // messages (see desktop/remote/protocol.js). The app (RemoteActivity) provides window.Win95Pc:
-//   offer(sdp)  send our offer to the PC; it calls onAnswer(sdp) or onFail(message, fatal) back
+//   prepare()   calls onPrepared(json) with the STUN/relay servers to use (none for Wi-Fi only)
+//   offer(sdp)  send our offer to the PC; it calls onAnswer(sdp, 'lan' | 'internet') or
+//               onFail(message, fatal) back
 //   close()     leave the screen
 'use strict';
 
@@ -15,6 +17,21 @@ let channel = null;
 let attempts = 0;
 let retryTimer = null;
 let dropTimer = null;
+let route = 'lan'; // how the offer got to the PC
+let prepared = null; // resolves the wait for onPrepared
+
+window.onPrepared = (json) => {
+  if (prepared) prepared(JSON.parse(json));
+  prepared = null;
+};
+
+function iceServers() {
+  return new Promise((resolve) => {
+    prepared = resolve;
+    window.Win95Pc.prepare();
+    setTimeout(() => resolve([]), 8000);
+  });
+}
 
 function send(msg) {
   if (channel && channel.readyState === 'open') channel.send(JSON.stringify(msg));
@@ -28,6 +45,7 @@ function notice(text, retryButton) {
 }
 
 function hangUp() {
+  generation++;
   clearTimeout(retryTimer);
   clearTimeout(dropTimer);
   if (pc) {
@@ -38,9 +56,14 @@ function hangUp() {
   channel = null;
 }
 
+let generation = 0;
+
 async function connect() {
   hangUp();
-  const mine = new RTCPeerConnection({ iceServers: [] });
+  const attempt = ++generation;
+  const servers = await iceServers();
+  if (attempt !== generation) return; // hung up or restarted while we waited
+  const mine = new RTCPeerConnection({ iceServers: servers });
   pc = mine;
   channel = mine.createDataChannel('input');
   mine.addTransceiver('video', { direction: 'recvonly' });
@@ -71,7 +94,7 @@ async function connect() {
   });
   if (pc !== mine) return;
   window.Win95Pc.offer(mine.localDescription.sdp);
-  dropTimer = setTimeout(retry, 20000);
+  dropTimer = setTimeout(retry, 30000);
 }
 
 function retry() {
@@ -81,7 +104,8 @@ function retry() {
   retryTimer = setTimeout(connect, 2000);
 }
 
-window.onAnswer = (sdp) => {
+window.onAnswer = (sdp, via) => {
+  route = via || 'lan';
   if (pc) pc.setRemoteDescription({ type: 'answer', sdp }).catch(retry);
 };
 window.onFail = (message, fatal) => {
@@ -97,14 +121,19 @@ setInterval(async () => {
   if (!pc || pc.connectionState !== 'connected') return;
   let fps = null;
   let rtt = null;
-  (await pc.getStats()).forEach((r) => {
+  let relayed = false;
+  const stats = await pc.getStats();
+  stats.forEach((r) => {
+    if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') {
+      relayed = [r.localCandidateId, r.remoteCandidateId].some((c) => stats.get(c)?.candidateType === 'relay');
+    }
     if (r.type === 'inbound-rtp' && r.kind === 'video') fps = r.framesPerSecond;
     if (r.type === 'candidate-pair' && r.nominated && r.currentRoundTripTime != null) rtt = r.currentRoundTripTime;
   });
-  const parts = [];
+  const parts = [relayed ? 'Relay' : route === 'lan' ? 'Wi-Fi' : 'Internet'];
   if (rtt != null) parts.push(`${Math.round(rtt * 1000)} ms`);
   if (fps != null) parts.push(`${Math.round(fps)} fps`);
-  $('status').textContent = parts.join(' · ') || 'Connected';
+  $('status').textContent = parts.join(' · ');
 }, 2000);
 
 // ---------------------------------------------------------------- picture: zoom and pan
