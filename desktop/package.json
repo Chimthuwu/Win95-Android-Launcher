@@ -6,7 +6,6 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "remote": "electron . --remote",
     "test": "node --test test/remote.test.js",
     "test:remote": "electron test/remote-e2e.js",
     "mock": "node dev/mock-phone.js",

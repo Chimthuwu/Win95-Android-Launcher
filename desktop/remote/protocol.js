@@ -32,6 +32,24 @@ function sameMac(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
+// "link": the phone says how to reach its editor bridge, {port, token}. The token is a password, so
+// it travels encrypted (AES-256-GCM, key from the pairing code): iv(12) + data + tag(16), as hex.
+const boxKey = (code) => crypto.createHash('sha256').update('win95-link\n' + normalizeCode(code)).digest();
+
+function seal(code, value) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', boxKey(code), iv);
+  const data = Buffer.concat([c.update(JSON.stringify(value), 'utf8'), c.final()]);
+  return Buffer.concat([iv, data, c.getAuthTag()]).toString('hex');
+}
+
+function unseal(code, box) {
+  const all = Buffer.from(box, 'hex');
+  const d = crypto.createDecipheriv('aes-256-gcm', boxKey(code), all.subarray(0, 12));
+  d.setAuthTag(all.subarray(all.length - 16));
+  return JSON.parse(Buffer.concat([d.update(all.subarray(12, all.length - 16)), d.final()]).toString('utf8'));
+}
+
 /** Only home-network addresses: never the internet, never VPN (100.64/10) ranges. */
 function isLanAddress(ip) {
   const v4 = String(ip).replace(/^::ffff:/, '');
@@ -89,4 +107,4 @@ function commands(msg) {
   }
 }
 
-module.exports = { PORT, DISCOVERY, newCode, normalizeCode, formatCode, mac, sameMac, isLanAddress, commands };
+module.exports = { PORT, DISCOVERY, newCode, normalizeCode, formatCode, mac, sameMac, seal, unseal, isLanAddress, commands };

@@ -56,7 +56,7 @@ import kotlin.math.roundToInt
 private const val KEY_CONFIG = "config"
 private const val KEY_SEEDED = "seeded"
 private const val KEY_NETWORK_ADDED = "network_icon_added"
-/** Remote PC's last address and pairing code; kept with the other secrets, out of backups. */
+/** The PC's last address and pairing code; kept with the other secrets, out of backups. */
 private const val KEY_PC_ADDRESS = "pc_address"
 private const val KEY_PC_CODE = "pc_code"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
@@ -167,6 +167,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var bridgeAlias by mutableStateOf<String?>(null)
         private set
     var bridgeError by mutableStateOf<String?>(null)
+        private set
+
+    /** A PC that has been told how to edit this phone, and can be controlled from it. */
+    data class LinkedPc(val name: String, val host: String, val port: Int, val code: String)
+
+    var linkedPc by mutableStateOf<LinkedPc?>(null)
+        private set
+    var linking by mutableStateOf(false)
+        private set
+    var linkError by mutableStateOf<String?>(null)
         private set
 
     /** Turns the PC connection off on a different network or after a long idle spell. */
@@ -862,6 +872,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridgeEnabled = false
         bridgeClients = 0
         bridgeAddress = ""
+        linkedPc = null
     }
 
     fun setAlias(raw: String) {
@@ -909,15 +920,50 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridge?.kickAll()
     }
 
-    // ------------------------------------------------------------------ Remote PC (in Network Neighborhood)
+    // ------------------------------------------------------------------ the PC (Network Neighborhood)
 
     val pcAddress: String get() = secrets.getString(KEY_PC_ADDRESS, null) ?: ""
     val pcCode: String get() = secrets.getString(KEY_PC_CODE, null) ?: ""
 
-    /** Remembers what worked, so next time it's one tap, then shows the PC's screen. */
-    fun connectPc(address: String, host: String, port: Int, code: String) {
-        secrets.edit().putString(KEY_PC_ADDRESS, address.trim()).putString(KEY_PC_CODE, code.trim()).apply()
-        start(RemoteActivity.intent(ctx, host, port, code), "Remote PC")
+    /**
+     * The one connection to the PC: opens this phone's bridge and tells the PC (signed, and the
+     * bridge's password encrypted) where it is. Remembered, so next time it's one tap.
+     */
+    fun linkPc(address: String, name: String, host: String, port: Int, code: String) {
+        if (linking) return
+        secrets.edit().putString(KEY_PC_ADDRESS, address.trim()).putString(KEY_PC_CODE, code).apply()
+        val wasOn = bridgeEnabled
+        toggleBridge(true)
+        val b = bridge
+        if (b == null) {
+            linkError = bridgeError
+            return
+        }
+        linking = true
+        linkError = null
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { dev.win95.launcher.remote.PcLink.link(host, port, code, b.port, bridgeToken) }
+                linkedPc = LinkedPc(name, host, port, code)
+            } catch (e: Exception) {
+                linkError = if (e is dev.win95.launcher.remote.PcLink.Refused) e.message else
+                    "Can't reach the PC. Check it's on the same Wi-Fi and allows your phone to connect."
+                if (!wasOn) toggleBridge(false)
+            } finally {
+                linking = false
+            }
+        }
+    }
+
+    /** See and control the linked PC's screen. */
+    fun controlPc() {
+        val pc = linkedPc ?: return
+        start(RemoteActivity.intent(ctx, pc.host, pc.port, pc.code), "Remote PC")
+    }
+
+    fun unlinkPc() {
+        linkError = null
+        toggleBridge(false)
     }
 
     // ------------------------------------------------------------------ menus

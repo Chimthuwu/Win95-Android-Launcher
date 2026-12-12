@@ -24,9 +24,10 @@ const offer = (code, sdp, n = nonce()) => ({ t: 'offer', nonce: n, sdp, mac: p.m
 
 async function withServer(run) {
   const calls = [];
-  const server = createServer({ code: () => CODE, answer: async (sdp) => { calls.push(sdp); return 'ANSWER for ' + sdp; }, port: 0 });
+  const links = [];
+  const server = createServer({ code: () => CODE, answer: async (sdp) => { calls.push(sdp); return 'ANSWER for ' + sdp; }, link: (...a) => links.push(a), port: 0 });
   const port = await server.start();
-  try { await run(port, calls); } finally { server.stop(); }
+  try { await run(port, calls, links); } finally { server.stop(); }
 }
 
 test('codes are 16 unambiguous characters, and typing them loosely works', () => {
@@ -95,3 +96,13 @@ test('whatever is still held is released on disconnect', () => {
   input.releaseAll();
   assert.deepStrictEqual(lines, ['B left 0']);
 });
+
+test('a linking phone hands over its bridge, encrypted, and only its own address is used', () => withServer(async (port, _calls, links) => {
+  const n = nonce();
+  const box = p.seal(CODE, { port: 8095, token: 'WXYZ-2345', host: '10.9.9.9' });
+  assert.ok(!Buffer.from(box, 'hex').toString('latin1').includes('WXYZ'));
+  const r = await ask(port, { t: 'link', nonce: n, box, mac: p.mac(CODE, 'link', n, box) });
+  assert.strictEqual(r.mac, p.mac(CODE, 'linked', n, box));
+  assert.deepStrictEqual(links, [['127.0.0.1:8095', 'WXYZ-2345']]);
+  assert.throws(() => p.unseal('ZZZZZZZZZZZZZZZZ', box));
+}));

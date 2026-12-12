@@ -17,8 +17,6 @@ function webDir() {
 if (process.platform === 'win32') app.setAppUserModelId('dev.win95.launcher.bridge');
 
 const ICON = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
-// `--remote` starts just the phone remote control, without the desktop editor.
-const REMOTE_ONLY = process.argv.includes('--remote');
 // WebRTC normally hides this PC's LAN address behind an mDNS name, which phones often can't resolve.
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 
@@ -38,16 +36,15 @@ async function openEditor() {
   createWindow();
 }
 
-// Remote control keeps running after the windows are closed, so the tray is the way back in.
+// Remote control keeps running after the window is closed, so the tray is the way back in.
 function createTray() {
   tray = new Tray(ICON);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Phone remote control...', click: () => agent.openPanel() },
-    { label: 'Desktop editor...', click: openEditor },
+    { label: 'Open', click: openEditor },
     { type: 'separator' },
     { label: 'Exit', click: () => app.quit() },
   ]));
-  tray.on('double-click', () => agent.openPanel());
+  tray.on('double-click', openEditor);
 }
 
 function createWindow() {
@@ -79,16 +76,14 @@ function createWindow() {
 
   win.loadFile(path.join(webDir(), 'index.html'));
   editor = win;
+  agent.attach(win.webContents);
   win.on('closed', () => { editor = null; });
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', (_e, argv) => {
-    if (!agent) return;
-    if (argv.includes('--remote')) agent.openPanel(); else openEditor();
-  });
+  app.on('second-instance', () => { if (agent) openEditor(); });
 }
 
 app.whenReady().then(async () => {
@@ -103,14 +98,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('install-info', () => installServer.info());
   ipcMain.handle('find-phones', () => findPhones(installServer.lanAddress()));
   agent = createAgent({
-    icon: ICON,
     onChange: (s) => tray && tray.setToolTip(
       s.connected ? 'Your phone is controlling this PC' : s.enabled ? 'Phone remote control is on' : 'Win95 Launcher Bridge',
     ),
   });
   createTray();
   await agent.resume();
-  if (REMOTE_ONLY) agent.openPanel(); else await openEditor();
+  await openEditor();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openEditor();
   });

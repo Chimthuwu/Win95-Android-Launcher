@@ -34,9 +34,24 @@
   <div id="connect" class="screen">
     <div class="window" style="width: 420px">
       <div class="titlebar"><span class="title">Connect to Phone</span></div>
-      <div class="body">
-        <p>On the phone: <b>Start &rarr; Settings &rarr; Network&hellip;</b>, tick
-           <i>Allow my PC to connect</i>, then enter what it shows here.</p>
+      <!-- Desktop app: one pairing, typed on the phone; this window then edits the phone by itself -->
+      <div id="pair" class="body hidden">
+        <label class="check"><input type="checkbox" id="pairOn"> Allow my phone to connect to this PC</label>
+        <div id="pairDetails" class="hidden">
+          <p>On the phone, open <b>Network Neighborhood</b>, pick <b id="pairName"></b>, type this code and press
+             <b>Connect</b>:</p>
+          <div id="pairCode" class="paircode sunken"></div>
+          <p class="hint">Same Wi-Fi only (this PC is <span id="pairAddress"></span>). If Windows asks, allow
+             <b>private</b> networks only.</p>
+        </div>
+        <div id="pairStatus" class="status ok"></div>
+        <div class="buttons">
+          <button id="pairNew" type="button" title="Every paired phone has to type the new code">New code</button>
+        </div>
+      </div>
+      <div id="phoneForm" class="body">
+        <p>On the phone: <b>Network Neighborhood</b>, tap
+           <i>Use a web browser instead</i>, tick <i>Allow</i>, then enter what it shows here.</p>
         <label id="addrRow">Address
           <input id="addr" class="field" placeholder="192.168.1.23:8095" autocomplete="off" spellcheck="false">
         </label>

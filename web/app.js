@@ -123,6 +123,8 @@ function connectFromForm() {
   everConnected = false;
   lastError = '';
   clearTimeout(reconnectTimer);
+  if (ws) ws.close();
+  ws = null;
   openSocket(addr, code);
 }
 
@@ -1099,9 +1101,44 @@ function init() {
   setInterval(() => { if (!S.dragging) renderPhone(); }, 30000);
 
   setupFind();
+  setupPair();
 
   // reconnect automatically to the last phone
   if (location.protocol !== 'https:' && $('#addr').value && $('#code').value) connectFromForm();
+}
+
+/**
+ * Desktop app: the phone is paired by typing this PC's code on it. When it links it says where its
+ * bridge is, and this window connects by itself.
+ */
+function setupPair() {
+  const remote = window.win95Desktop && window.win95Desktop.remote;
+  if (!remote) return;
+  $('#pair').classList.remove('hidden');
+  $('#phoneForm').classList.add('hidden');
+  const showStatus = (s) => {
+    $('#pairOn').checked = s.enabled;
+    $('#pairDetails').classList.toggle('hidden', !s.enabled);
+    $('#pairNew').classList.toggle('hidden', !s.enabled);
+    $('#pairName').textContent = s.name;
+    $('#pairCode').textContent = s.code;
+    $('#pairAddress').textContent = s.address || 'not on a network';
+    $('#pairStatus').textContent = s.error || (s.enabled ? 'Waiting for your phone…' : '');
+  };
+  const link = (phone) => {
+    if (!phone) return;
+    const same = $('#addr').value === phone.address && $('#code').value === phone.token;
+    if (same && ws && ws.readyState === WebSocket.OPEN) return;
+    $('#addr').value = phone.address;
+    $('#code').value = phone.token;
+    connectFromForm();
+  };
+  remote.onStatus(showStatus);
+  remote.status().then(showStatus);
+  remote.onPhone(link);
+  remote.phone().then(link);
+  $('#pairOn').addEventListener('change', (e) => remote.enable(e.target.checked));
+  $('#pairNew').addEventListener('click', () => remote.newCode());
 }
 
 /**
@@ -1110,7 +1147,7 @@ function init() {
  */
 function setupFind() {
   const desk = window.win95Desktop;
-  if (!desk || !desk.findPhones) return;
+  if (!desk || !desk.findPhones || desk.remote) return; // a linking phone says where it is
   $('#findRow').classList.remove('hidden');
   const result = $('#findResult');
   const use = (addr) => {

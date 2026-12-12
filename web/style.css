@@ -282,3 +282,7 @@ button.link {
   background: none; border: 0; box-shadow: none; padding: 0; min-width: 0;
   color: #0000ee; text-decoration: underline; cursor: pointer; font: inherit;
 }
+
+/* desktop app: the pairing code to type on the phone */
+.check { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.paircode { font: bold 21px "Courier New", monospace; text-align: center; padding: 8px; margin-bottom: 8px; user-select: text; }

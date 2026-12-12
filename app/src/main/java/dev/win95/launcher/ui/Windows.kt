@@ -82,7 +82,6 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Explorer -> Art.folder
     WinKind.RecycleBin -> Art.bin
     WinKind.LockScreen -> Art.logonKey
-    WinKind.RemotePc -> Art.remotePc
     WinKind.Minesweeper -> Art.mine
     WinKind.Solitaire -> Art.cards
     is WinKind.Message -> icon.art()
@@ -145,7 +144,6 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Explorer -> ExplorerContent(vm)
                             WinKind.RecycleBin -> RecycleBinContent(vm)
                             WinKind.LockScreen -> LockScreenContent(vm, close)
-                            WinKind.RemotePc -> RemotePcContent(vm, close)
                             WinKind.Minesweeper -> MinesweeperContent(vm)
                             WinKind.Solitaire -> SolitaireContent(vm)
                             is WinKind.Message -> MessageContent(k, close)

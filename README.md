@@ -63,22 +63,21 @@ app/src/main/java/dev/win95/launcher/
   ui/Screens.kt            root composable, shutdown / boot / DOS screens
 ```
 
-## Control your PC from the phone (Network Neighborhood > Remote PC)
+## Phone and PC (Network Neighborhood)
 
-1. On the PC: `cd desktop`, `npm install`, `npm run remote` (or the tray icon of the installed companion >
-   *Phone remote control*). Tick **Allow my phone to control this PC**. If Windows Firewall asks, allow
-   private networks only.
-2. On the phone: open **Network Neighborhood > Remote PC**, pick the computer, type the 16-character code once, press Connect.
+One connection does both jobs: the PC arranges the phone, and the phone sees and controls the PC.
+
+1. On the PC: open the desktop app (`cd desktop`, `npm install`, `npm start`) and tick **Allow my phone to
+   connect to this PC**. If Windows Firewall asks, allow private networks only.
+2. On the phone: open **Network Neighborhood**, pick the computer, type the 16-character code once, press
+   **Connect**. The PC window turns into the editor. **Control PC** shows the PC's screen.
 
 Tap = click, press and hold = right click, drag = drag, two fingers = scroll, pinch = zoom. **Keyboard**
-shows the phone keyboard plus Ctrl / Alt / Shift / Win, arrows and shortcuts. **Touch / Trackpad**
-switches between tapping the spot itself and nudging the pointer.
+shows the phone keyboard plus Ctrl / Alt / Shift / Win, arrows and shortcuts.
 
-How it works: the screen is streamed with WebRTC (encrypted) from `desktop/remote/` to
-`app/src/main/assets/remote/`, on port 8195. The connection set-up is signed with the pairing code, the
-PC only answers home-network addresses, and a banner with a Disconnect button shows while a phone is
-connected. Limits: main screen only, no sound; Windows doesn't let it control the lock screen, UAC
-prompts or programs running as administrator.
+The screen is streamed with WebRTC (encrypted), and the set-up is signed with the pairing code (port 8195).
+The editing connection is the older WebSocket bridge, which is **not encrypted**. Limits: main screen only,
+no sound; Windows doesn't let it control the lock screen, UAC prompts or programs running as administrator.
 
 ## Games
 

@@ -5,4 +5,13 @@ contextBridge.exposeInMainWorld('win95Desktop', {
   installInfo: () => ipcRenderer.invoke('install-info'),
   /** Phones on this network running the launcher's PC connection, as "ip:port". */
   findPhones: () => ipcRenderer.invoke('find-phones'),
+  /** Phone remote control (remote/agent.js): its settings, and the phone once it has linked. */
+  remote: {
+    status: () => ipcRenderer.invoke('remote-status'),
+    onStatus: (fn) => ipcRenderer.on('remote-status', (_e, s) => fn(s)),
+    enable: (on) => ipcRenderer.invoke('remote-enable', !!on),
+    newCode: () => ipcRenderer.invoke('remote-new-code'),
+    phone: () => ipcRenderer.invoke('remote-phone'),
+    onPhone: (fn) => ipcRenderer.on('remote-phone', (_e, p) => fn(p)),
+  },
 });

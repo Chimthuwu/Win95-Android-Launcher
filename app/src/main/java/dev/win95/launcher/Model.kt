@@ -66,7 +66,7 @@ sealed class WinKind(val title: String) {
     data object Find : WinKind("Find: Programs")
     data object ShutDown : WinKind("Shut Down Windows")
     data object DateTime : WinKind("Date/Time Properties")
-    data object Network : WinKind("Network")
+    data object Network : WinKind("Network Neighborhood")
     data object SetHome : WinKind("Win95 Launcher Setup")
     data object Update : WinKind("Windows Update")
     data object Icons : WinKind("Icons")
@@ -76,7 +76,6 @@ sealed class WinKind(val title: String) {
     data class Rename(val path: String) : WinKind("Rename")
     data class Delete(val path: String) : WinKind("Confirm File Delete")
     data object RecycleBin : WinKind("Recycle Bin")
-    data object RemotePc : WinKind("Remote PC")
     data object Minesweeper : WinKind("Minesweeper")
     data object Solitaire : WinKind("Solitaire")
     /** A desktop folder's window; its title is the folder's name (LauncherViewModel.titleOf). */

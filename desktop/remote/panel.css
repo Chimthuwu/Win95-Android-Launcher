@@ -1,15 +1,4 @@
 :root { color-scheme: only light; }
-body { margin: 0; padding: 14px; background: #c0c0c0; font: 13px/1.4 Tahoma, "MS Sans Serif", sans-serif; user-select: none; }
-p { margin: 0 0 10px; }
-.well { background: #fff; padding: 8px 10px; margin-bottom: 10px; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
-#code { font: bold 20px "Courier New", monospace; text-align: center; user-select: text; }
-.note { color: #333; font-size: 12px; }
-.error { color: #800000; }
-.error:empty { display: none; }
-.buttons { display: flex; gap: 8px; justify-content: flex-end; }
-button { font: inherit; border: 0; background: #c0c0c0; padding: 6px 16px; box-shadow: inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf; }
+body { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; height: 100vh; box-sizing: border-box; border: 2px solid #800000; background: #c0c0c0; font: 13px/1.4 Tahoma, "MS Sans Serif", sans-serif; user-select: none; -webkit-app-region: drag; }
+button { -webkit-app-region: no-drag; font: inherit; border: 0; background: #c0c0c0; padding: 6px 16px; box-shadow: inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px #808080, inset 2px 2px #dfdfdf; }
 button:active { box-shadow: inset -1px -1px #fff, inset 1px 1px #000, inset -2px -2px #dfdfdf, inset 2px 2px #808080; }
-button:disabled { color: #808080; }
-
-body.banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 2px solid #800000; box-sizing: border-box; height: 100vh; -webkit-app-region: drag; }
-body.banner button { -webkit-app-region: no-drag; }

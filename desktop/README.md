@@ -26,18 +26,20 @@ downscaled to 64x64); remove shortcuts (Delete key, button, or drag onto the Rec
 theme colours or pick a preset; "Open on phone" launches an app. Edits are pushed after ~80 ms; if the
 phone changes too, the preview follows.
 
-## Phone remote control
+## Phone pairing and remote control
 
-`npm run remote` opens only the remote-control panel; `npm start` opens the editor, with the panel in the
-tray icon. It is off until you tick the box, and keeps running in the tray while on. See the main README.
+The app has one window: it shows the pairing code, and once the phone has linked (Network Neighborhood >
+Connect) it becomes the editor. While "Allow" is ticked the app stays in the tray when closed.
 
 | Port | Use |
 |---|---|
 | UDP 8195 | discovery: `WIN95-PC?1` -> `{app, name, port}` |
-| TCP 8195 | one line `{t:"offer", nonce, sdp, mac}` -> `{t:"answer", sdp, mac}` or `{t:"error", message}` |
+| TCP 8195 | one line `{t:"link", nonce, box, mac}` -> `{t:"linked", mac}`: how to reach the phone's bridge |
+| TCP 8195 | one line `{t:"offer", nonce, sdp, mac}` -> `{t:"answer", sdp, mac}`: screen sharing |
 
-`mac` is HMAC-SHA256 over `offer|answer`, nonce and SDP (newline-separated), keyed by the pairing code.
-Input then travels on the WebRTC data channel (`remote/protocol.js`) to `remote/input.ps1` (`SendInput`).
+`mac` is HMAC-SHA256 over the message type, nonce and payload (newline-separated), keyed by the pairing
+code; `box` is the bridge's port and password, AES-256-GCM encrypted. Input travels on the WebRTC data
+channel (`remote/protocol.js`) to `remote/input.ps1` (`SendInput`).
 
 Tests: `npm test` (protocol and server), `npm run test:remote` (shares your real screen with a stand-in
 phone window on this PC; input is recorded, not performed).

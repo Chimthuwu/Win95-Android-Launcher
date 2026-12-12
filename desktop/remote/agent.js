@@ -1,6 +1,7 @@
 // The PC side of "control my PC from the phone": settings, the pairing server, the hidden
-// screen-sharing window, the panel, and the banner that shows while a phone is connected.
-// Off until the user ticks the box in the panel.
+// screen-sharing window, and the banner that shows while a phone is controlling the PC. The settings
+// are shown in the app's one window (web/), which also edits the phone once it has linked.
+// Off until the user ticks the box there.
 const { app, BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron');
 const fs = require('fs');
 const os = require('os');
@@ -10,7 +11,7 @@ const { createServer } = require('./server');
 const { createInput } = require('./input');
 const { lanAddress } = require('../install-server');
 
-function createAgent({ icon, input = createInput(), port = p.PORT, onChange = () => {} } = {}) {
+function createAgent({ input = createInput(), port = p.PORT, onChange = () => {} } = {}) {
   const file = path.join(app.getPath('userData'), 'remote.json');
   let settings = { enabled: false, code: p.newCode() };
   try {
@@ -21,7 +22,8 @@ function createAgent({ icon, input = createInput(), port = p.PORT, onChange = ()
 
   let server = null;
   let host = null;
-  let panel = null;
+  let page = null; // the app window's webContents
+  let phone = null; // {address, token} of the phone that linked, kept only while running
   let banner = null;
   let connected = false;
   let error = '';
@@ -43,8 +45,10 @@ function createAgent({ icon, input = createInput(), port = p.PORT, onChange = ()
     error,
   });
 
+  const send = (channel, value) => { if (page && !page.isDestroyed()) page.send(channel, value); };
+
   function changed() {
-    if (panel) panel.webContents.send('remote-status', status());
+    send('remote-status', status());
     onChange(status());
   }
 
@@ -88,7 +92,11 @@ function createAgent({ icon, input = createInput(), port = p.PORT, onChange = ()
     const window = new BrowserWindow({ show: false, webPreferences: { ...secure('host-preload.js'), backgroundThrottling: false } });
     lockDown(window);
     host = { window, ready: window.loadFile(path.join(__dirname, 'host.html')) };
-    server = createServer({ code: () => settings.code, answer, port });
+    const link = (address, token) => {
+      phone = { address, token };
+      send('remote-phone', phone);
+    };
+    server = createServer({ code: () => settings.code, answer, link, port });
     try {
       await server.start();
     } catch (e) {
@@ -103,6 +111,7 @@ function createAgent({ icon, input = createInput(), port = p.PORT, onChange = ()
     if (host) host.window.destroy();
     host = null;
     connected = false;
+    phone = null;
     input.releaseAll();
     showBanner(false);
   }
@@ -137,34 +146,30 @@ function createAgent({ icon, input = createInput(), port = p.PORT, onChange = ()
     changed();
   }
 
-  ipcMain.handle('remote-status', () => status());
-  ipcMain.handle('remote-enable', (_e, on) => enable(on));
-  ipcMain.handle('remote-new-code', () => {
+  function newCode() {
     settings.code = p.newCode();
+    phone = null;
     save();
     disconnect();
     changed();
-  });
+  }
+
+  ipcMain.handle('remote-status', () => status());
+  ipcMain.handle('remote-phone', () => phone);
+  ipcMain.handle('remote-enable', (_e, on) => enable(!!on));
+  ipcMain.handle('remote-new-code', () => newCode());
   ipcMain.handle('remote-disconnect', () => disconnect());
 
   return {
     status,
     enable,
+    newCode,
+    /** The window that shows the settings and edits the phone. */
+    attach(webContents) { page = webContents; },
     /** Call once the app is ready: picks up where the user left it. */
     async resume() {
       if (settings.enabled) await start();
       changed();
-    },
-    openPanel() {
-      if (panel) { panel.show(); panel.focus(); return; }
-      panel = new BrowserWindow({
-        width: 400, height: 440, resizable: false, maximizable: false, title: 'Phone Remote Control',
-        icon, backgroundColor: '#c0c0c0', autoHideMenuBar: true, webPreferences: secure('panel-preload.js'),
-      });
-      panel.setMenuBarVisibility(false);
-      lockDown(panel);
-      panel.loadFile(path.join(__dirname, 'panel.html'));
-      panel.on('closed', () => { panel = null; });
     },
     stop() {
       stop();

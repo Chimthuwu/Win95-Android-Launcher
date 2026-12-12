@@ -114,11 +114,8 @@ async function run() {
     fs.writeFileSync(shot, (await phone.webContents.capturePage()).toPNG());
   }
 
-  // Disconnect from the PC: the phone notices and reconnects; a new code then locks it out.
-  agent.openPanel();
-  await sleep(500);
-  const panel = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Phone Remote Control');
-  await panel.webContents.executeJavaScript('window.remote.newCode()');
+  // A new code on the PC: the phone is dropped, tries again, and is locked out.
+  agent.newCode();
   await until('the old code to be refused', () => js('document.getElementById("message").textContent === "Wrong pairing code."'));
   assert.strictEqual(agent.status().connected, false);
 

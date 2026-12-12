@@ -2,6 +2,7 @@ package dev.win95.launcher.remote
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -57,6 +58,15 @@ class PcLinkTest {
 
     @Test fun anImpostorIsNot() = fakePc({ answer(it, "ZZZZZZZZZZZZZZZZ") }) { port ->
         assertThrows(PcLink.Refused::class.java) { PcLink.offer("127.0.0.1", port, CODE, "OFFER") }
+    }
+
+    @Test fun linkingSendsTheBridgeLoginEncrypted() {
+        var box = ""
+        fakePc({
+            box = it.getString("box")
+            JSONObject().put("t", "linked").put("mac", PcLink.mac(CODE, "linked", it.getString("nonce"), box))
+        }) { port -> PcLink.link("127.0.0.1", port, CODE, 8095, "WXYZ-2345") }
+        assertFalse(box.contains("WXYZ".toByteArray().joinToString("") { "%02x".format(it.toInt()) }))
     }
 
     @Test fun aRefusalCarriesThePcsReason() = fakePc({ JSONObject().put("t", "error").put("message", "Wrong pairing code.") }) { port ->

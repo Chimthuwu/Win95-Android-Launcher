@@ -12,7 +12,9 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.Cipher
 import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -106,14 +108,36 @@ object PcLink {
         return out.toList()
     }
 
-    /** Sends our WebRTC offer to the PC and returns its answer. Blocks: call off the main thread. */
-    fun offer(host: String, port: Int, code: String, sdp: String): String {
+    /** A bridge login, encrypted for the PC: iv(12) + data + tag(16) as hex (see protocol.js). */
+    fun seal(code: String, text: String): String {
+        val key = MessageDigest.getInstance("SHA-256").digest("win95-link\n${normalizeCode(code)}".toByteArray())
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        return (iv + cipher.doFinal(text.toByteArray(Charsets.UTF_8))).hex()
+    }
+
+    /** Pairs with the PC and tells it how to reach this phone's bridge, so it can edit the phone. */
+    fun link(host: String, port: Int, code: String, bridgePort: Int, bridgeToken: String) {
+        val box = seal(code, JSONObject().put("port", bridgePort).put("token", bridgeToken).toString())
+        ask(host, port, code, "link", "box", box, expect = "linked")
+    }
+
+    /** Sends our WebRTC offer to the PC and returns its answer. */
+    fun offer(host: String, port: Int, code: String, sdp: String): String =
+        ask(host, port, code, "offer", "sdp", sdp, expect = "answer").optString("sdp")
+
+    /**
+     * One signed question and answer. The PC's reply is signed over the SDP it sends back, or over
+     * what we sent if it sends none. Blocks: call off the main thread.
+     */
+    private fun ask(host: String, port: Int, code: String, kind: String, field: String, value: String, expect: String): JSONObject {
         val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.hex()
         val request = JSONObject()
-            .put("t", "offer")
+            .put("t", kind)
             .put("nonce", nonce)
-            .put("sdp", sdp)
-            .put("mac", mac(code, "offer", nonce, sdp))
+            .put(field, value)
+            .put("mac", mac(code, kind, nonce, value))
         val line = Socket().use { socket ->
             socket.connect(InetSocketAddress(host, port), 4000)
             socket.soTimeout = 15000
@@ -138,14 +162,14 @@ object PcLink {
         } catch (_: Exception) {
             throw IOException("The PC didn't reply properly.")
         }
-        if (reply.optString("t") != "answer") {
+        if (reply.optString("t") != expect) {
             throw Refused(reply.optString("message", "The PC refused the connection."), retry = false)
         }
-        val answer = reply.optString("sdp")
-        val expected = mac(code, "answer", nonce, answer)
+        val signed = if (expect == "answer") reply.optString("sdp") else value
+        val expected = mac(code, expect, nonce, signed)
         if (!MessageDigest.isEqual(expected.toByteArray(), reply.optString("mac").toByteArray())) {
             throw Refused("Something answered that doesn't know the pairing code.", retry = false)
         }
-        return answer
+        return reply
     }
 }
