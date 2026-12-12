@@ -87,6 +87,12 @@ The screen is streamed with WebRTC (encrypted), and the set-up is signed with th
 The editing connection is the older WebSocket bridge, which is **not encrypted**. Limits: one monitor at a time,
 no sound; Windows doesn't let it control the lock screen, UAC prompts or programs running as administrator.
 
+**Wake-on-LAN:** once paired, Network Neighborhood has **Wake up <PC>**. It only works from the same network
+(a wake-up can't be sent over the internet), and the PC has to allow it: enable Wake-on-LAN in its BIOS, and
+in Device Manager tick the network card's **Power Management > Allow this device to wake the computer**. A
+wired PC is far more reliable than one on Wi-Fi. A woken PC that asks for a password stays at the lock
+screen, which can't be controlled from the phone; a PC that was shut down also needs the app to start.
+
 **Lost a phone?** Press **New code** on the PC (or **Remove** beside the phone, which also changes the code).
 
 **From another network:** pair once on Wi-Fi, tick **Also allow from anywhere** on the PC, and Network

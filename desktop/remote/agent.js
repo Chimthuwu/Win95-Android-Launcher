@@ -3,7 +3,7 @@
 // are shown in the app's one window (web/), which also edits the phone once it has linked.
 // Off until the user ticks the box there. "From anywhere" is a second box: it keeps a connection to
 // the rendezvous service (cloud.js) for phones that have paired here on Wi-Fi.
-const { app, BrowserWindow, desktopCapturer, ipcMain, powerMonitor, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, screen } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
@@ -13,6 +13,7 @@ const identity = require('./identity');
 const { createCloud } = require('./cloud');
 const { createServer } = require('./server');
 const { createInput } = require('./input');
+const { readMacs } = require('./wake');
 const { lanAddress } = require('../install-server');
 
 const MAX_DEVICES = 10;
@@ -64,6 +65,8 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   let phone = null; // {address, token} of the phone that linked, kept only while running
   let banner = null;
   let connected = false;
+  let awake = null; // keeps the display on while a phone is using it
+  let macs = Promise.resolve([]); // for the phone to wake this PC with (wake.js)
   let error = '';
   let publicNetwork = ''; // its name, when Windows has it as Public: the firewall then blocks the phone
   let checking = false;
@@ -118,7 +121,18 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     });
   }
 
+  // After a wake-up from the phone nobody has touched the PC, so Windows would soon turn the screen off
+  // and go back to sleep in the middle of being used.
+  function stayAwake(on) {
+    if (on && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep');
+    else if (!on && awake !== null) {
+      powerSaveBlocker.stop(awake);
+      awake = null;
+    }
+  }
+
   function showBanner(on) {
+    stayAwake(on);
     if (on && !banner) {
       const area = screen.getPrimaryDisplay().workArea;
       banner = new BrowserWindow({
@@ -181,7 +195,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   }
 
   /** A phone that knows the pairing code and is on this network: remember its key, give it ours. */
-  function pair(device) {
+  async function pair(device) {
     if (!device || typeof device.key !== 'string' || device.key.length > 200 || !safeStorage.isEncryptionAvailable()) return null;
     const name = String(device.name || 'Phone').slice(0, 60);
     settings.devices = [...settings.devices.filter((d) => d.key !== device.key), { key: device.key, name }].slice(-MAX_DEVICES);
@@ -189,7 +203,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     save();
     if (cloud) cloud.devicesChanged();
     changed();
-    return { pcKey: publicKey, cloud: cloudReady() ? settings.cloudUrl : '' };
+    return { pcKey: publicKey, cloud: cloudReady() ? settings.cloudUrl : '', macs: await macs };
   }
 
   function stopCloud() {
@@ -246,6 +260,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
       return pair(device);
     };
     server = createServer({ code: () => settings.code, answer: (sdp) => answer(sdp), link, port });
+    macs = readMacs();
     try {
       await server.start();
       checkNetwork();

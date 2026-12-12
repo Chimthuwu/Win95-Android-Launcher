@@ -88,4 +88,14 @@ class PcLinkTest {
         assertNull(PcLink.parseInvite("win95pc://pair?host=10.evil.example&port=8195&code=ABCDEFGHJKMNPQRS"))
         assertNull(PcLink.parseInvite("win95pc://pair?host=192.168.1.20&port=8195&code=SHORT"))
     }
+
+    @Test
+    fun `builds the wake-on-LAN magic packet`() {
+        val packet = PcLink.magicPacket("AA:BB:CC:DD:EE:0F")!!
+        assertEquals(102, packet.size)
+        assertEquals(List(6) { -1 }, packet.take(6).map { it.toInt() })
+        assertEquals(listOf(-86, -69, -52, -35, -18, 15), packet.takeLast(6).map { it.toInt() })
+        assertNull(PcLink.magicPacket("AA:BB:CC:DD:EE"))
+        assertNull(PcLink.magicPacket("not:a:mac:at:all:!!"))
+    }
 }

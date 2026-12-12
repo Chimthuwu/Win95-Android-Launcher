@@ -242,6 +242,7 @@ async function anywhere(agent, phone, js, lines, touch, mid, setServers) {
     s.on('error', reject);
   });
   assert.strictEqual(paired.cloud, SERVICE);
+  assert.match(paired.macs[0], /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/);
   await until('the PC to sign in to the service', () => agent.status().cloudState === 'online');
 
   const pcId = id.idOf(paired.pcKey);

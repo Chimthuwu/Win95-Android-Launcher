@@ -74,6 +74,36 @@ object PcLink {
         Invite(query["name"]?.takeIf { it.isNotBlank() }?.take(60) ?: host, host, port, code)
     }.getOrNull()
 
+    /** Wake-on-LAN's "magic packet": six FF bytes, then the card's address sixteen times. Null if [mac] isn't one. */
+    fun magicPacket(mac: String): ByteArray? {
+        val parts = mac.split(':', '-')
+        val bytes = parts.mapNotNull { part -> part.takeIf { it.length == 2 }?.toIntOrNull(16)?.toByte() }
+        if (parts.size != 6 || bytes.size != 6) return null
+        return ByteArray(102) { if (it < 6) 0xFF.toByte() else bytes[it % 6] }
+    }
+
+    /**
+     * Shouts the wake-up across the Wi-Fi for each of the PC's network cards. Nothing answers, so
+     * true only means it was sent. Blocks: call off the main thread.
+     */
+    fun wake(macs: List<String>, targets: List<InetAddress> = broadcastAddresses(), ports: List<Int> = listOf(9, 7)): Boolean {
+        var sent = false
+        DatagramSocket().use { socket ->
+            socket.broadcast = true
+            repeat(3) {
+                for (packet in macs.mapNotNull(::magicPacket)) for (target in targets) for (port in ports) {
+                    try {
+                        socket.send(DatagramPacket(packet, packet.size, target, port))
+                        sent = true
+                    } catch (_: IOException) {
+                        // that interface can't broadcast; the others may
+                    }
+                }
+            }
+        }
+        return sent
+    }
+
     /** "192.168.1.5" or "192.168.1.5:8195" -> host and port; null if it isn't an address. */
     fun parseAddress(text: String): Pair<String, Int>? {
         val parts = text.trim().split(":")
@@ -151,8 +181,8 @@ object PcLink {
         return String(cipher.doFinal(all, 12, all.size - 12), Charsets.UTF_8)
     }
 
-    /** What the PC told us about itself for Win95 Anywhere. [cloud] is empty if it has no service. */
-    data class Paired(val pcKey: String, val cloud: String)
+    /** What the PC told us about itself: for Win95 Anywhere ([cloud] is empty if it has no service) and to wake it. */
+    data class Paired(val pcKey: String, val cloud: String, val macs: List<String> = emptyList())
 
     /**
      * Pairs with the PC and tells it how to reach this phone's bridge, so it can edit the phone.
@@ -174,7 +204,9 @@ object PcLink {
         if (box.isEmpty()) return null
         return try {
             val info = JSONObject(unseal(code, box))
-            if (info.getString("nonce") != nonce) null else Paired(info.getString("pcKey"), info.optString("cloud"))
+            if (info.getString("nonce") != nonce) return null
+            val macs = info.optJSONArray("macs")
+            Paired(info.getString("pcKey"), info.optString("cloud"), List(macs?.length() ?: 0) { macs!!.getString(it) })
         } catch (_: Exception) {
             throw Refused("Something answered that doesn't know the pairing code.", retry = false)
         }

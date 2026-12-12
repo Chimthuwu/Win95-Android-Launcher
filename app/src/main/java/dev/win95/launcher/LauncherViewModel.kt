@@ -63,6 +63,7 @@ private const val KEY_PC_CODE = "pc_code"
 private const val KEY_PC_NAME = "pc_name"
 private const val KEY_PC_KEY = "pc_key"
 private const val KEY_PC_CLOUD = "pc_cloud"
+private const val KEY_PC_MACS = "pc_macs"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
 /** Settings file for the pairing code; excluded from backups (res/xml/backup_rules*.xml). */
@@ -970,10 +971,38 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         start(RemoteActivity.intent(ctx, host, port, pcCode, pc.pcKey, pc.cloud), "Remote PC")
     }
 
+    /** The name of the PC this phone knows how to wake, if any. */
+    var wakeName by mutableStateOf<String?>(null)
+        private set
+    var wakeNote by mutableStateOf<String?>(null)
+        private set
+
+    private val pcMacs: List<String> get() = secrets.getString(KEY_PC_MACS, null).orEmpty().split(',').filter { it.isNotEmpty() }
+
+    fun loadWake() {
+        wakeNote = null
+        wakeName = if (pcMacs.isEmpty()) null else secrets.getString(KEY_PC_NAME, null) ?: "PC"
+    }
+
+    /** Wake-on-LAN: only reaches a PC on the same network as the phone. */
+    fun wakePc() {
+        val macs = pcMacs
+        wakeNote = "Sending..."
+        viewModelScope.launch {
+            val sent = withContext(Dispatchers.IO) { runCatching { dev.win95.launcher.remote.PcLink.wake(macs) }.getOrDefault(false) }
+            wakeNote = if (sent) {
+                "Wake-up sent. Give it half a minute, then try connecting."
+            } else {
+                "Couldn't send it. Is this phone on the PC's Wi-Fi?"
+            }
+        }
+    }
+
     /** Drops this phone's memory of the PC. To stop the phone being allowed at all, remove it on the PC. */
     fun forgetPc() {
-        secrets.edit().remove(KEY_PC_CODE).remove(KEY_PC_KEY).remove(KEY_PC_CLOUD).remove(KEY_PC_NAME).apply()
+        secrets.edit().remove(KEY_PC_CODE).remove(KEY_PC_KEY).remove(KEY_PC_CLOUD).remove(KEY_PC_NAME).remove(KEY_PC_MACS).apply()
         awayPc = null
+        wakeName = null
         unlinkPc()
     }
 
@@ -1003,8 +1032,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     .putString(KEY_PC_NAME, name)
                     .putString(KEY_PC_KEY, paired?.pcKey.orEmpty())
                     .putString(KEY_PC_CLOUD, paired?.cloud.orEmpty())
+                    .putString(KEY_PC_MACS, paired?.macs.orEmpty().joinToString(","))
                     .apply()
                 loadAwayPc()
+                loadWake()
                 linkedPc = LinkedPc(name, host, port, code)
             } catch (e: Exception) {
                 linkError = if (e is dev.win95.launcher.remote.PcLink.Refused) e.message else

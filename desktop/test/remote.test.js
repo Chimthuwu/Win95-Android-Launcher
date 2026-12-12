@@ -164,3 +164,11 @@ test('the QR code holds what the phone needs', () => {
   const link = p.pairLink({ host: '192.168.1.20', port: 8195, code: 'ABCD-EFGH-JKMN-PQRS', name: 'My PC & co' });
   assert.strictEqual(link, 'win95pc://pair?host=192.168.1.20&port=8195&code=ABCDEFGHJKMNPQRS&name=My%20PC%20%26%20co');
 });
+
+test('finds hardware addresses however they are written', () => {
+  const { macsIn } = require('../remote/wake');
+  assert.deepStrictEqual(
+    macsIn('AA-BB-CC-DD-EE-0F\r\n00:00:00:00:00:00 aa:bb:cc:dd:ee:0f 12:34:56:78:9a:bc junk'),
+    ['AA:BB:CC:DD:EE:0F', '12:34:56:78:9A:BC'],
+  );
+});

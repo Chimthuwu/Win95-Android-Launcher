@@ -70,10 +70,13 @@ internal fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
     Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
         val linked = vm.linkedPc
         LaunchedEffect(linked) { if (linked == null) { vm.loadAwayPc(); vm.checkAwayPc() } }
+        LaunchedEffect(Unit) { vm.loadWake() }
         if (linked != null) {
             LinkedContent(vm, linked)
+            vm.wakeName?.let { WakeContent(vm, it) }
         } else {
             vm.awayPc?.let { AwayContent(vm, it) }
+            vm.wakeName?.let { WakeContent(vm, it) }
             PickPc(vm)
         }
         vm.linkError?.let {
@@ -137,6 +140,20 @@ private fun AwayContent(vm: LauncherViewModel, pc: LauncherViewModel.AwayPc) {
         }
     }
     Spacer(Modifier.height(10.dp))
+}
+
+/** Wake-on-LAN, for a PC that is asleep or off. */
+@Composable
+private fun WakeContent(vm: LauncherViewModel, name: String) {
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        W95Button(onClick = { vm.wakePc() }, minWidth = 0.dp) { W95Text("Wake up $name") }
+    }
+    vm.wakeNote?.let {
+        Spacer(Modifier.height(4.dp))
+        W95Text(it, size = 13.sp, maxLines = 3)
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 /** Pick the computer on your Wi-Fi and type its code (once). */

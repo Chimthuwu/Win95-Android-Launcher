@@ -49,7 +49,7 @@ function createServer({ code, answer, link = () => {}, port = p.PORT, allow = p.
           throw new Error('bad link');
         }
         // Always the address the message came from, so it can't point the PC anywhere else.
-        const info = link(`${ip.replace(/^::ffff:/, '')}:${phone.port}`, phone.token, phone.device);
+        const info = await link(`${ip.replace(/^::ffff:/, '')}:${phone.port}`, phone.token, phone.device);
         // The nonce inside ties this reply to this request.
         const box = info && typeof info === 'object' ? p.seal(code(), { ...info, nonce: m.nonce }) : undefined;
         return reply(socket, { t: 'linked', mac: p.mac(code(), 'linked', m.nonce, m.box), box });
