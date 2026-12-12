@@ -5,7 +5,6 @@ body { display: flex; flex-direction: column; }
 
 #bar, #nav, #keys { display: flex; gap: 3px; padding: 3px; background: #c0c0c0; flex: none; }
 #bar { align-items: center; }
-#keys { flex-wrap: wrap; }
 #status { flex: 1; text-align: right; padding-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 button {
@@ -19,10 +18,12 @@ button.on { background: #dfdfdf; font-weight: bold; }
 
 /* Sideways, the two toolbars share one row so the picture gets the height. */
 @media (orientation: landscape) {
-  body { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr auto; }
-  #stage, #keys { grid-column: 1 / -1; }
+  body { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 1fr auto auto; }
+  #stage, #compose, #keys { grid-column: 1 / -1; }
   #stage { grid-row: 2; }
-  #keys { grid-row: 3; }
+  #compose { grid-row: 3; }
+  #keys { grid-row: 4; }
+  #box textarea { height: 34px; }
   #bar button, #nav button { height: 32px; }
   #status { min-width: 92px; }
 }
@@ -31,5 +32,20 @@ button.on { background: #dfdfdf; font-weight: bold; }
 #screen { width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; pointer-events: none; }
 #notice { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; color: #fff; font-size: 15px; }
 
-/* Off screen but focusable: focusing it is what brings up the phone's keyboard. */
-#typing { position: fixed; left: -100px; top: 0; width: 10px; height: 10px; opacity: 0; }
+/* While typing: more room for the picture, and the keys in one row you can swipe. */
+body.typing #nav { display: none; }
+#keys { flex-wrap: nowrap; overflow-x: auto; }
+
+/* What you're about to send, big enough to check. */
+#compose { display: flex; gap: 3px; padding: 3px 3px 0; background: #c0c0c0; flex: none; align-items: stretch; }
+#compose button { height: auto; }
+#box { flex: 1; position: relative; min-width: 0; }
+#typing {
+  display: block; width: 100%; height: 52px; resize: none; border: 0; border-radius: 0; margin: 0; padding: 6px 8px;
+  font: 17px/20px sans-serif; color: #000; background: #fff; user-select: text; outline: none;
+  box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000;
+}
+#hint { position: absolute; left: 9px; top: 7px; color: #808080; font-size: 15px; pointer-events: none; }
+
+/* Live typing goes straight to the PC, so the box is off screen; focusing it still brings up the keyboard. */
+#compose.live { position: fixed; left: -1000px; top: 0; width: 300px; opacity: 0; }

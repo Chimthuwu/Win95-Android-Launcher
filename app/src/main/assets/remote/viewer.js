@@ -3,6 +3,7 @@
 //   prepare()   calls onPrepared(json) with the STUN/relay servers to use (none for Wi-Fi only)
 //   offer(sdp)  send our offer to the PC; it calls onAnswer(sdp, 'lan' | 'internet') or
 //               onFail(message, fatal) back
+//   keyboard()  show the phone's keyboard (a focus from a message can't do that by itself)
 //   close()     leave the screen
 'use strict';
 
@@ -69,6 +70,7 @@ async function connect() {
   // The PC says which of its monitors this is; the button only shows if there's more than one.
   channel.onmessage = (e) => {
     const m = JSON.parse(e.data);
+    if (m.t === 'field') return onField(m.on);
     if (m.t !== 'screen') return;
     $('screens').textContent = `Screen ${m.n}/${m.of}`;
     $('screens').hidden = m.of < 2;
@@ -210,12 +212,15 @@ function endOne(cancelled) {
   if (!one) return;
   clearTimeout(one.timer);
   if (one.holding) {
+    tapped = 0; // a drag, which may end over text without meaning to type
     button('up', 'left', one.at);
   } else if (!cancelled && !one.moved && !one.done) {
     const now = Date.now();
     // A second tap nearby lands on the same spot, so Windows sees a double-click.
     const double = now - lastTap.time < 350 && Math.hypot(one.x - lastTap.x, one.y - lastTap.y) < 40;
     const at = double ? lastTap.at : one.at;
+    spot = at;
+    tapped = now;
     click('left', at);
     lastTap = { time: double ? 0 : now, x: one.x, y: one.y, at };
   }
@@ -294,7 +299,10 @@ function moveTwo(a, b) {
   if (!two) return;
   const m = measure(a, b);
   if (!two.kind) {
-    if (Math.abs(m.spread - two.start.spread) > 35) two.kind = 'pinch';
+    if (Math.abs(m.spread - two.start.spread) > 35) {
+      two.kind = 'pinch';
+      follow = false; // they've chosen their own view
+    }
     else if (Math.hypot(m.x - two.start.x, m.y - two.start.y) > 12) two.kind = 'scroll';
     else return;
   }
@@ -339,17 +347,50 @@ function lift(e) {
 stage.addEventListener('touchend', lift, { passive: false });
 stage.addEventListener('touchcancel', lift, { passive: false });
 
+// ---------------------------------------------------------------- zoom to where you're typing
+
+let spot = null; // where the last tap landed, as fractions of the PC's picture
+let tapped = 0; // when
+let before = null; // the view to go back to once typing is done
+let follow = false; // keep the spot in the middle while the keyboard slides in
+
+/** Zoom in on the last tap, close enough to read what's being typed there. */
+function focusSpot() {
+  if (!spot || !video.videoWidth) return;
+  before = before || { zoom, panX, panY };
+  follow = true;
+  const w = stage.clientWidth;
+  const h = stage.clientHeight;
+  const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
+  const width = video.videoWidth * scale;
+  const height = video.videoHeight * scale;
+  zoom = Math.max(1, Math.min(6, 0.7 / scale)); // 0.7: phone pixels per PC pixel
+  panX = w / 2 - ((w - width) / 2 + spot.x * width) * zoom;
+  panY = h / 2 - ((h - height) / 2 + spot.y * height) * zoom;
+  place();
+}
+new ResizeObserver(() => (follow ? focusSpot() : place())).observe(stage);
+
 // ---------------------------------------------------------------- keyboard
 
 const typing = $('typing');
-const PAD = '        '; // so Backspace always has something to delete
-let typed = PAD;
 const mods = new Set();
+let live = false; // send each keystroke as it's typed, instead of collecting them in the box
+let auto = false; // the keyboard opened itself, so it may close itself
+// Invisible filler in front of the text, so Backspace in an empty box still reaches the PC.
+const pad = () => (live ? ' ' : '\u200b').repeat(8);
+const written = () => typing.value.replace(/\u200b/g, '');
+let typed = ''; // what the box held last time
+
+function hint() {
+  $('hint').hidden = live || !!written();
+}
 
 function reset() {
-  typing.value = PAD;
-  typed = PAD;
-  typing.setSelectionRange(PAD.length, PAD.length);
+  typing.value = pad();
+  typed = live ? pad() : '';
+  typing.setSelectionRange(typing.value.length, typing.value.length);
+  hint();
 }
 
 function showMods() {
@@ -362,8 +403,61 @@ function key(k, extra = []) {
   showMods();
 }
 
-// Phone keyboards rewrite words as you type (suggestions, autocorrect), so send the difference.
+/** A sticky Ctrl/Alt/... plus a typed letter is a shortcut, not text. */
+const isShortcut = (s) => mods.size > 0 && /^[a-z0-9 ]$/i.test(s);
+const shortcut = (s) => key(s === ' ' ? 'Space' : s.toUpperCase());
+
+function sendText(text) {
+  text.split('\n').forEach((line, i) => {
+    if (i) send({ t: 'key', k: 'Enter', mods: ['shift'] }); // a new line, without sending the message
+    for (let j = 0; j < line.length; j += 512) send({ t: 'text', s: line.slice(j, j + 512) });
+  });
+}
+
+/** Types what's waiting in the box into the PC. False if there was nothing. */
+function flush() {
+  if (live || !written()) return false;
+  sendText(written());
+  reset();
+  return true;
+}
+
+// Terminals take an Enter that arrives on the heels of text as part of a paste, so leave a gap.
+const afterText = (fn) => (flush() ? setTimeout(fn, 150) : fn());
+const submit = () => afterText(() => key('Enter'));
+
+/** A button on the key rows. Anything waiting in the box goes to the PC first. */
+function press(k, extra) {
+  if (k === 'Backspace' && !live && written() && !mods.size) {
+    const end = typing.selectionEnd;
+    const start = typing.selectionStart === end ? end - 1 : typing.selectionStart;
+    typing.setRangeText('', start, end, 'end');
+    if (!written()) reset(); else typed = written();
+    return;
+  }
+  afterText(() => key(k, extra));
+}
+
 typing.addEventListener('input', () => {
+  if (live) return inputLive();
+  const now = written();
+  if (!typed && !now) {
+    for (let i = typing.value.length; i < pad().length; i++) key('Backspace');
+    return reset();
+  }
+  const added = typing.value[typing.selectionStart - 1] || '';
+  if (now.length === typed.length + 1 && isShortcut(added)) {
+    typing.setRangeText('', typing.selectionStart - 1, typing.selectionStart, 'end');
+    flush();
+    return shortcut(added);
+  }
+  if (!now) return reset();
+  typed = now;
+  hint();
+});
+
+// Phone keyboards rewrite words as you type (suggestions, autocorrect), so send the difference.
+function inputLive() {
   const now = typing.value;
   let same = 0;
   while (same < now.length && same < typed.length && now[same] === typed[same]) same++;
@@ -371,19 +465,31 @@ typing.addEventListener('input', () => {
   const added = now.slice(same);
   typed = now;
   if (added) {
-    if (mods.size && /^[a-z0-9 ]$/i.test(added)) key(added === ' ' ? 'Space' : added.toUpperCase());
+    if (isShortcut(added)) shortcut(added);
     else send({ t: 'text', s: added.slice(0, 512) });
   }
   if (now.length < 2 || now.length > 200) reset();
+}
+
+// The phone keyboard's Enter sends the box.
+typing.addEventListener('keydown', (e) => {
+  if (live || e.key !== 'Enter') return;
+  e.preventDefault();
+  submit();
+});
+typing.addEventListener('beforeinput', (e) => {
+  if (live || e.inputType !== 'insertLineBreak') return;
+  e.preventDefault();
+  submit();
 });
 
-// Buttons must not take focus from the hidden text box, or the keyboard would close.
+// Buttons must not take focus from the text box, or the keyboard would close.
 document.querySelectorAll('button').forEach((b) => b.addEventListener('mousedown', (e) => e.preventDefault()));
 
-document.querySelectorAll('[data-key]').forEach((b) => b.addEventListener('click', () => key(b.dataset.key)));
+document.querySelectorAll('[data-key]').forEach((b) => b.addEventListener('click', () => press(b.dataset.key)));
 document.querySelectorAll('[data-combo]').forEach((b) => b.addEventListener('click', () => {
   const [mod, k] = b.dataset.combo.split(' ');
-  key(k, [mod]);
+  press(k, [mod]);
 }));
 document.querySelectorAll('[data-mod]').forEach((b) => b.addEventListener('click', () => {
   const m = b.dataset.mod;
@@ -395,21 +501,57 @@ document.querySelectorAll('[data-mod]').forEach((b) => b.addEventListener('click
   if (mods.has(m)) mods.delete(m); else mods.add(m);
   showMods();
 }));
+$('insert').addEventListener('click', flush); // type it, but leave Enter to me
+$('send').addEventListener('click', submit);
+$('live').addEventListener('click', () => {
+  flush();
+  live = !live;
+  $('live').classList.toggle('on', live);
+  $('compose').classList.toggle('live', live);
+  reset();
+  typing.focus();
+});
+
+function setKeys(open) {
+  const was = !$('keys').hidden;
+  $('keys').hidden = $('compose').hidden = !open;
+  $('kbd').classList.toggle('on', open);
+  document.body.classList.toggle('typing', open);
+  if (open) {
+    // an unsent draft is still in the box if the keyboard was closed on it
+    if (live || !written()) reset();
+    typing.focus();
+    if (!was) focusSpot();
+    return;
+  }
+  typing.blur();
+  mods.clear();
+  showMods();
+  follow = false;
+  if (before) ({ zoom, panX, panY } = before);
+  before = null;
+  requestAnimationFrame(place);
+}
 
 $('kbd').addEventListener('click', () => {
-  const open = $('keys').hidden;
-  $('keys').hidden = !open;
-  $('kbd').classList.toggle('on', open);
-  if (open) {
-    reset();
-    typing.focus();
-  } else {
-    typing.blur();
-    mods.clear();
-    showMods();
-  }
-  requestAnimationFrame(place);
+  auto = false;
+  setKeys($('keys').hidden);
 });
+
+/** The PC says whether that tap left it pointing at a text field. */
+function onField(on) {
+  if (Date.now() - tapped > 2000) return;
+  if (!on) {
+    if (auto && !written()) setKeys(false);
+    return;
+  }
+  if ($('keys').hidden) {
+    auto = true;
+    setKeys(true);
+  }
+  focusSpot();
+  window.Win95Pc.keyboard?.();
+}
 
 // ---------------------------------------------------------------- toolbar
 

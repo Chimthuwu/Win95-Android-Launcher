@@ -148,3 +148,13 @@ test('device signatures: only the right key over the right words', () => {
   assert.ok(!id.verify(id.newKeys().publicKey, sig, ['offer', 'x']));
   assert.ok(!id.verify('junk', sig, ['offer', 'x']));
 });
+
+test('asks the helper whether the pointer is over text', async () => {
+  const lines = [];
+  const input = createInput((l) => lines.push(l));
+  const answer = input.probe();
+  assert.deepStrictEqual(lines, ['C']);
+  input.reply('READY'); // anything else the helper prints is ignored
+  input.reply('C 1');
+  assert.strictEqual(await answer, true);
+});

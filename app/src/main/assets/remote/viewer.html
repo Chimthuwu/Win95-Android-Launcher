@@ -26,7 +26,16 @@
     <video id="screen" autoplay playsinline muted></video>
     <div id="notice"><p id="message">Connecting to your PC...</p><button id="retry" hidden>Try again</button></div>
   </div>
+  <div id="compose" hidden>
+    <div id="box">
+      <textarea id="typing" rows="2" autocapitalize="off" autocomplete="off" spellcheck="true" enterkeyhint="send"></textarea>
+      <span id="hint">Type here, then press Send</span>
+    </div>
+    <button id="insert">Type</button>
+    <button id="send">Send</button>
+  </div>
   <div id="keys" hidden>
+    <button id="live">Live</button>
     <button data-key="Escape">Esc</button>
     <button data-key="Tab">Tab</button>
     <button data-mod="ctrl">Ctrl</button>
@@ -52,7 +61,6 @@
     <button data-key="F5">F5</button>
     <button data-key="F11">F11</button>
   </div>
-  <textarea id="typing" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
   <script src="viewer.js"></script>
 </body>
 </html>

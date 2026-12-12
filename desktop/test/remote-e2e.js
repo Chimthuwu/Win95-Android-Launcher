@@ -30,6 +30,7 @@ app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'w95-remote-')));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, check, ms = 20000) {
+  if (process.env.W95_TRACE) console.log("until", what);
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (await check()) return;
@@ -63,7 +64,9 @@ async function run() {
     worker = spawn(`wrangler dev --config "${path.join(__dirname, '..', '..', 'cloud', 'wrangler.toml')}" --port 8798 --ip 127.0.0.1 --var ENROLL_SECRET:${SECRET}`, { shell: true, stdio: 'ignore' });
     await until('wrangler', () => fetch(SERVICE).then(() => true, () => false), 60000);
   }
-  const agent = createAgent({ input: createInput((l) => lines.push(l)), port: PORT });
+  let overText = 0; // what the pretend PC pointer is over
+  const input = createInput((l) => { lines.push(l); if (l === 'C') input.reply('C ' + overText); });
+  const agent = createAgent({ input, port: PORT });
   await agent.resume();
   assert.strictEqual(agent.status().enabled, false, 'off until asked for');
   await agent.enable(true);
@@ -91,7 +94,10 @@ async function run() {
   console.log('stream', size.join('x'));
 
   // A tap in the middle of the picture, through the page's own touch handling.
-  const touch = (type, points) => phone.webContents.debugger.sendCommand('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const touch = (type, points) => {
+    if (process.env.W95_TRACE) console.log('touch', type);
+    return phone.webContents.debugger.sendCommand('Input.dispatchTouchEvent', { type, touchPoints: points });
+  };
   phone.webContents.debugger.attach();
   const mid = await js('(() => { const r = document.getElementById("stage").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()');
   await touch('touchStart', [mid]);
@@ -118,13 +124,63 @@ async function run() {
   assert.ok(lines.indexOf('B left 1') < lines.indexOf('B left 0'));
   assert.ok(lines.filter((l) => l[0] === 'M').length > 3);
 
-  // Typing, with a sticky Ctrl.
+  // Typing: it waits in the box until Send, which types it and presses Enter. A sticky Ctrl is a shortcut.
+  const type = (s) => js(`(() => { const t = document.getElementById("typing"); t.setRangeText(${JSON.stringify(s)}, t.selectionStart, t.selectionEnd, "end"); t.dispatchEvent(new Event("input")); })()`);
+  const press = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const text = (l) => Buffer.from(l.slice(2), 'base64').toString('utf16le');
+  const typedOnPc = () => lines.filter((l) => l !== 'C');
+  await sleep(400);
   lines.length = 0;
-  await js('document.getElementById("kbd").click(); const t = document.getElementById("typing"); t.value += "hi"; t.dispatchEvent(new Event("input"))');
-  await js('document.querySelector("[data-mod=ctrl]").click(); const u = document.getElementById("typing"); u.value += "c"; u.dispatchEvent(new Event("input"))');
-  await until('typing', () => lines.includes('K 17 0'));
-  assert.strictEqual(Buffer.from(lines[0].slice(2), 'base64').toString('utf16le'), 'hi');
-  assert.deepStrictEqual(lines.slice(1), ['K 17 1', 'K 67 1', 'K 67 0', 'K 17 0']);
+  await press('#kbd');
+  await type('helo');
+  await press('[data-key=Backspace]');
+  await type('lo');
+  await sleep(300);
+  assert.deepStrictEqual(typedOnPc(), [], 'nothing reaches the PC until it is sent');
+  await press('#send');
+  await until('the message', () => lines.includes('K 13 0'));
+  assert.strictEqual(text(typedOnPc()[0]), 'hello');
+  assert.deepStrictEqual(typedOnPc().slice(1), ['K 13 1', 'K 13 0']);
+  lines.length = 0;
+  await press('[data-mod=ctrl]');
+  await type('c');
+  await until('the shortcut', () => lines.includes('K 17 0'));
+  assert.deepStrictEqual(typedOnPc(), ['K 17 1', 'K 67 1', 'K 67 0', 'K 17 0']);
+  // Live: each keystroke goes straight over.
+  lines.length = 0;
+  await press('#live');
+  await type('hi');
+  await until('live typing', () => typedOnPc().length > 0);
+  assert.strictEqual(text(typedOnPc()[0]), 'hi');
+  await press('#live');
+  await press('#kbd');
+
+  // A tap that lands in a text field opens the keyboard by itself and zooms there; a tap elsewhere closes it.
+  const open = () => js('!document.getElementById("keys").hidden');
+  const zoomed = () => js('document.getElementById("screen").style.transform.match(/scale\\(([\\d.]+)\\)/)[1] > 1.5');
+  const stageMiddle = () => js('(() => { const r = document.getElementById("stage").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()');
+  const tap = async () => {
+    await sleep(400);
+    await touch('touchStart', [await stageMiddle()]);
+    await touch('touchEnd', []);
+  };
+  assert.strictEqual(await open(), false);
+  overText = 1;
+  await tap();
+  await until('the keyboard to open itself', open);
+  assert.strictEqual(await zoomed(), true);
+  if (shot) {
+    await type('This is what you are about to send');
+    await sleep(500);
+    fs.writeFileSync(shot.replace('.png', '-typing.png'), (await phone.webContents.capturePage()).toPNG());
+    await js('(() => { const t = document.getElementById("typing"); t.value = ""; t.dispatchEvent(new Event("input")); })()');
+    await sleep(100);
+  }
+  overText = 0;
+  await tap();
+  await until('the keyboard to close itself', async () => !(await open()));
+  await until('the view to zoom back out', async () => !(await zoomed()));
+  lines.length = 0;
 
   // Another monitor, where there is one: the picture keeps coming and taps follow it.
   const monitors = require('electron').screen.getAllDisplays().length;
@@ -137,7 +193,7 @@ async function run() {
       await touch('touchStart', [mid]);
       await touch('touchEnd', []);
       await until('a tap', () => lines.includes('B left 0'));
-      return Number(lines[0].split(' ')[1]);
+      return Number(lines.find((l) => l[0] === 'M').split(' ')[1]);
     };
     const seen = new Map();
     for (let i = 0; i < monitors; i++) {

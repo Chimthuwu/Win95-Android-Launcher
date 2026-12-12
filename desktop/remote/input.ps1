@@ -1,6 +1,6 @@
 # Moves the mouse and types for the phone remote. Reads one command per line on stdin (see
 # protocol.js): M x y | B button 1/0 | W dx dy | T base64(utf16) | K vk 1/0 | N (minimize)
-# | P (print pointer)
+# | P (print pointer) | C (is the pointer the text I-beam? prints C 1 or C 0)
 # Uses Windows' own SendInput, so there is nothing to compile or install.
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -19,6 +19,11 @@ public static class W95Input {
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT { public int x, y; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct CURSORINFO { public int cbSize, flags; public IntPtr cursor; public POINT at; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO info);
+    [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
+
     [DllImport("user32.dll", SetLastError = true)]
     static extern uint SendInput(uint n, INPUT[] inputs, int size);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
@@ -26,6 +31,13 @@ public static class W95Input {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int command);
+
+    /// The pointer is the text I-beam, so it is over something you can type in.
+    public static bool OverText() {
+        CURSORINFO c = new CURSORINFO();
+        c.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
+        return GetCursorInfo(ref c) && c.cursor == LoadCursor(IntPtr.Zero, (IntPtr)32513); // IDC_IBEAM
+    }
 
     static bool Send(INPUT i) { return SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT))) == 1; }
 
@@ -83,6 +95,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 $ok = [W95Input]::Key([uint16]$a[1], ($a[2] -eq '1'))
                 if (-not $ok) { [Console]::Error.WriteLine('SendInput refused a key') }
             }
+            'C' { [Console]::Out.WriteLine("C $([int][W95Input]::OverText())") }
             'N' { [void][W95Input]::ShowWindowAsync([W95Input]::GetForegroundWindow(), 6) } # SW_MINIMIZE
             'P' {
                 $p = New-Object W95Input+POINT

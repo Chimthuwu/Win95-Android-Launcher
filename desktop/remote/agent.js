@@ -268,6 +268,16 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     showBanner(false);
   }
 
+  // After a click, tell the phone whether it landed in a text field, so it can bring up its keyboard.
+  let looking = null;
+  function lookForText() {
+    clearTimeout(looking);
+    looking = setTimeout(async () => {
+      const on = await input.probe();
+      if (on !== null && host) host.window.webContents.send('field', on);
+    }, 180); // the app under the pointer needs a moment to change it
+  }
+
   const fromHost = (e) => host && e.sender === host.window.webContents;
 
   ipcMain.on('remote-answer', (e, id, sdp, failure) => {
@@ -279,7 +289,9 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   });
   ipcMain.on('remote-input', (e, msg) => {
     if (!fromHost(e)) return;
-    if (msg && msg.t === 'screen') nextScreen(); else input.handle(msg, where());
+    if (msg && msg.t === 'screen') return nextScreen();
+    input.handle(msg, where());
+    if (msg && msg.t === 'up' && msg.b === 'left') lookForText();
   });
   ipcMain.on('remote-state', (e, on) => {
     if (!fromHost(e)) return;

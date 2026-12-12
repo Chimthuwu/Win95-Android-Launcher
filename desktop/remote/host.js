@@ -38,6 +38,10 @@ function label(session) {
   }
 }
 
+window.host.onField((on) => {
+  if (active && active.channel && active.channel.readyState === 'open') active.channel.send(JSON.stringify({ t: 'field', on }));
+});
+
 // The phone asked for another monitor: swap the picture without setting the connection up again.
 let switching = Promise.resolve();
 window.host.onScreen((view) => {

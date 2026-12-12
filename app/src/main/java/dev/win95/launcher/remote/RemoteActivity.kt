@@ -9,6 +9,7 @@ import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -146,6 +147,16 @@ class RemoteActivity : ComponentActivity() {
                 runOnUiThread {
                     if (mine == generation && !isDestroyed) web.evaluateJavascript(script, null)
                 }
+            }
+        }
+
+        /** A tap landed in a text field on the PC: bring up the phone's keyboard. */
+        @JavascriptInterface
+        fun keyboard() {
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                web.requestFocus()
+                getSystemService(InputMethodManager::class.java).showSoftInput(web, 0)
             }
         }
 
