@@ -1,0 +1,80 @@
+// Runs in a hidden window: answers the phone's WebRTC offer with the PC's screen, and passes what
+// arrives on the input channel to the main process. One phone controls the PC at a time; a new
+// connection takes over only once it has actually connected (so it has proved it holds the keys).
+let active = null; // {pc, stream}
+
+function close(session) {
+  if (!session) return;
+  session.stream.getTracks().forEach((t) => t.stop());
+  session.pc.close();
+  if (active === session) {
+    active = null;
+    window.host.state(false);
+  }
+}
+
+const gathered = (pc) => new Promise((resolve) => {
+  if (pc.iceGatheringState === 'complete') return resolve();
+  const done = () => { if (pc.iceGatheringState === 'complete') resolve(); };
+  pc.addEventListener('icegatheringstatechange', done);
+  setTimeout(resolve, 3000);
+});
+
+async function answer(sdp, sourceId) {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: 30, maxWidth: 2560, maxHeight: 1440 } },
+  });
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const session = { pc, stream };
+  let timer = null;
+
+  pc.ondatachannel = ({ channel }) => {
+    channel.onmessage = (e) => {
+      if (active !== session || typeof e.data !== 'string' || e.data.length > 4096) return;
+      try { window.host.input(JSON.parse(e.data)); } catch { /* ignore junk */ }
+    };
+  };
+  pc.onconnectionstatechange = () => {
+    clearTimeout(timer);
+    if (pc.connectionState === 'connected') {
+      if (active !== session) {
+        const old = active;
+        active = session;
+        close(old);
+      }
+      window.host.state(true);
+    } else if (pc.connectionState === 'disconnected') {
+      timer = setTimeout(() => close(session), 6000); // Wi-Fi blips often recover
+    } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      close(session);
+    }
+  };
+
+  try {
+    await pc.setRemoteDescription({ type: 'offer', sdp });
+    const track = stream.getVideoTracks()[0];
+    track.contentHint = 'detail'; // keep text sharp
+    const sender = pc.addTrack(track, stream);
+    await pc.setLocalDescription(await pc.createAnswer());
+    await gathered(pc);
+    const params = sender.getParameters();
+    if (params.encodings && params.encodings.length) {
+      params.encodings[0].maxBitrate = 12_000_000;
+      await sender.setParameters(params).catch(() => {});
+    }
+  } catch (e) {
+    close(session);
+    throw e;
+  }
+  setTimeout(() => { if (pc.connectionState !== 'connected') close(session); }, 30000);
+  return pc.localDescription.sdp;
+}
+
+window.host.onOffer((id, sdp, sourceId) => {
+  answer(sdp, sourceId).then(
+    (a) => window.host.answer(id, a, null),
+    (e) => window.host.answer(id, null, String((e && e.message) || e)),
+  );
+});
+window.host.onDrop(() => close(active));

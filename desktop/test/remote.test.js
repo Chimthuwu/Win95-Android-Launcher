@@ -1,0 +1,97 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const dgram = require('dgram');
+const net = require('net');
+const crypto = require('crypto');
+const p = require('../remote/protocol');
+const { createServer } = require('../remote/server');
+const { createInput } = require('../remote/input');
+
+const CODE = 'ABCDEFGHJKMNPQRS';
+const nonce = () => crypto.randomBytes(16).toString('hex');
+
+function ask(port, message) {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(port, '127.0.0.1', () => s.write(JSON.stringify(message) + '\n'));
+    let out = '';
+    s.on('data', (d) => { out += d; });
+    s.on('end', () => resolve(JSON.parse(out)));
+    s.on('error', reject);
+  });
+}
+
+const offer = (code, sdp, n = nonce()) => ({ t: 'offer', nonce: n, sdp, mac: p.mac(code, 'offer', n, sdp) });
+
+async function withServer(run) {
+  const calls = [];
+  const server = createServer({ code: () => CODE, answer: async (sdp) => { calls.push(sdp); return 'ANSWER for ' + sdp; }, port: 0 });
+  const port = await server.start();
+  try { await run(port, calls); } finally { server.stop(); }
+}
+
+test('codes are 16 unambiguous characters, and typing them loosely works', () => {
+  const code = p.newCode();
+  assert.match(code, /^[A-HJKMNP-Z2-9]{16}$/);
+  assert.strictEqual(p.normalizeCode(p.formatCode(code).toLowerCase() + ' '), code);
+});
+
+// The same vector is checked by the phone's PcLinkTest, so the two sides can't drift apart.
+test('MAC matches the phone', () => {
+  assert.strictEqual(p.mac('abcd efgh jkmn pqrs', 'offer', '00112233445566778899aabbccddeeff', 'v=0\r\n').slice(0, 8), 'bd78dde8');
+});
+
+test('the right code gets a signed answer, once per offer', () => withServer(async (port, calls) => {
+  const m = offer(CODE, 'SDP');
+  const r = await ask(port, m);
+  assert.strictEqual(r.t, 'answer');
+  assert.strictEqual(r.mac, p.mac(CODE, 'answer', m.nonce, r.sdp));
+  assert.strictEqual((await ask(port, m)).t, 'error', 'replay');
+  assert.strictEqual(calls.length, 1);
+}));
+
+test('a changed offer or a wrong code is refused and five lock the address out', () => withServer(async (port, calls) => {
+  const tampered = offer(CODE, 'SDP');
+  tampered.sdp = 'EVIL';
+  assert.strictEqual((await ask(port, tampered)).message, 'Wrong pairing code.');
+  for (let i = 0; i < 4; i++) await ask(port, offer('ZZZZZZZZZZZZZZZZ', 'SDP'));
+  assert.match((await ask(port, offer(CODE, 'SDP'))).message, /Too many/);
+  assert.strictEqual(calls.length, 0);
+}));
+
+test('discovery answers', () => withServer(async (port) => {
+  const s = dgram.createSocket('udp4');
+  const reply = await new Promise((resolve, reject) => {
+    s.on('message', (d) => resolve(JSON.parse(d)));
+    s.send(p.DISCOVERY, port, '127.0.0.1');
+    setTimeout(() => reject(new Error('no reply')), 2000);
+  });
+  s.close();
+  assert.strictEqual(reply.app, 'win95-pc');
+  assert.strictEqual(reply.port, port);
+}));
+
+test('only home network addresses are served', () => {
+  for (const ip of ['192.168.1.5', '10.0.0.2', '172.20.1.1', '::ffff:192.168.0.9', '127.0.0.1']) assert.ok(p.isLanAddress(ip), ip);
+  for (const ip of ['8.8.8.8', '100.101.102.103', '172.32.0.1', '::1', '2001:db8::1', '']) assert.ok(!p.isLanAddress(ip), ip);
+});
+
+test('input messages become commands; junk does nothing', () => {
+  assert.deepStrictEqual(p.commands({ t: 'move', x: 0, y: 1 }), ['M 0 65535']);
+  assert.deepStrictEqual(p.commands({ t: 'down', b: 'right', x: 0.5, y: 0.5 }), ['M 32768 32768', 'B right 1']);
+  assert.deepStrictEqual(p.commands({ t: 'key', k: 'Tab', mods: ['alt', 'alt', 'nonsense', '__proto__'] }), ['K 18 1', 'K 9 1', 'K 9 0', 'K 18 0']);
+  assert.deepStrictEqual(p.commands({ t: 'wheel', dy: 99999, dx: 0 }), ['W 0 1200']);
+  assert.strictEqual(Buffer.from(p.commands({ t: 'text', s: 'hi é' })[0].slice(2), 'base64').toString('utf16le'), 'hi é');
+  for (const bad of [null, {}, { t: 'move', x: 2, y: 0 }, { t: 'down', b: 'x\nK 1 1' }, { t: 'key', k: 'toString' }, { t: 'text', s: 5 }, { t: 'exec' }]) {
+    assert.deepStrictEqual(p.commands(bad), [], JSON.stringify(bad));
+  }
+});
+
+test('whatever is still held is released on disconnect', () => {
+  const lines = [];
+  const input = createInput((l) => lines.push(l));
+  input.handle({ t: 'down', b: 'left' });
+  input.handle({ t: 'key', k: 'A', mods: ['ctrl'] });
+  lines.length = 0;
+  input.releaseAll();
+  assert.deepStrictEqual(lines, ['B left 0']);
+});

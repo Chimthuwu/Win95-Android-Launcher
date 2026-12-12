@@ -230,6 +230,9 @@ private fun ProgramsMenu(vm: LauncherViewModel) {
             vm.openWindow(WinKind.MyComputer)
         }
         MenuRow("MS-DOS Prompt", icon = Art.dos, iconSize = 28.dp, rowHeight = SUB_ROW) { vm.dosMode() }
+        MenuRow("My PC", icon = Art.remotePc, iconSize = 28.dp, rowHeight = SUB_ROW) { vm.openWindow(WinKind.MyPc) }
+        MenuRow("Minesweeper", icon = Art.mine, iconSize = 28.dp, rowHeight = SUB_ROW) { vm.openWindow(WinKind.Minesweeper) }
+        MenuRow("Solitaire", icon = Art.cards, iconSize = 28.dp, rowHeight = SUB_ROW) { vm.openWindow(WinKind.Solitaire) }
         MenuSeparatorLine()
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             items(vm.apps, key = { it.id }) { app -> ProgramRow(vm, app) }

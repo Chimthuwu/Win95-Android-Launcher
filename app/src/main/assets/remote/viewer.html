@@ -1,0 +1,50 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>My PC</title>
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <div id="bar">
+    <button id="close">✕</button>
+    <button id="kbd">Keyboard</button>
+    <button id="mode">Touch</button>
+    <button id="fit">Fit</button>
+    <span id="status">Connecting...</span>
+  </div>
+  <div id="stage">
+    <video id="screen" autoplay playsinline muted></video>
+    <div id="notice"><p id="message">Connecting to your PC...</p><button id="retry" hidden>Try again</button></div>
+  </div>
+  <div id="keys" hidden>
+    <button data-key="Escape">Esc</button>
+    <button data-key="Tab">Tab</button>
+    <button data-mod="ctrl">Ctrl</button>
+    <button data-mod="alt">Alt</button>
+    <button data-mod="shift">Shift</button>
+    <button data-mod="win">Win</button>
+    <button data-key="Backspace">⌫</button>
+    <button data-key="Delete">Del</button>
+    <button data-key="Enter">Enter</button>
+    <button data-key="ArrowLeft">←</button>
+    <button data-key="ArrowUp">↑</button>
+    <button data-key="ArrowDown">↓</button>
+    <button data-key="ArrowRight">→</button>
+    <button data-key="Home">Home</button>
+    <button data-key="End">End</button>
+    <button data-key="PageUp">PgUp</button>
+    <button data-key="PageDown">PgDn</button>
+    <button data-combo="alt Tab">Alt+Tab</button>
+    <button data-combo="ctrl C">Copy</button>
+    <button data-combo="ctrl V">Paste</button>
+    <button data-combo="alt F4">Alt+F4</button>
+    <button data-key="F2">F2</button>
+    <button data-key="F5">F5</button>
+    <button data-key="F11">F11</button>
+  </div>
+  <textarea id="typing" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+  <script src="viewer.js"></script>
+</body>
+</html>

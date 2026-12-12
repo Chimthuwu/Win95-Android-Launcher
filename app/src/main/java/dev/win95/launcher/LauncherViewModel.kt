@@ -40,6 +40,7 @@ import dev.win95.launcher.bridge.BridgeHost
 import dev.win95.launcher.bridge.BridgeItem
 import dev.win95.launcher.bridge.MdnsResponder
 import dev.win95.launcher.bridge.MiniWebSocketServer
+import dev.win95.launcher.remote.RemoteActivity
 import dev.win95.launcher.ui.Art
 import dev.win95.launcher.ui.IconRes
 import dev.win95.launcher.ui.PixelArt
@@ -55,6 +56,10 @@ import kotlin.math.roundToInt
 private const val KEY_CONFIG = "config"
 private const val KEY_SEEDED = "seeded"
 private const val KEY_NETWORK_ADDED = "network_icon_added"
+private const val KEY_EXTRAS_ADDED = "mypc_and_games_added"
+/** My PC's last address and pairing code; kept with the other secrets, out of backups. */
+private const val KEY_PC_ADDRESS = "pc_address"
+private const val KEY_PC_CODE = "pc_code"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
 /** Settings file for the pairing code; excluded from backups (res/xml/backup_rules*.xml). */
@@ -89,7 +94,9 @@ private const val KEY_ICON_STYLE = "icon_style"
 private const val KEY_APP_ICON_STYLES = "app_icon_styles"
 
 // Desktop order on first run: down the left edge, top to bottom.
-private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_NETWORK, SYS_BIN)
+// (the order here is also the order of new icons on a fresh desktop)
+private val EXTRA_IDS = listOf(SYS_MYPC, SYS_MINES, SYS_SOLITAIRE)
+private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_NETWORK, SYS_BIN) + EXTRA_IDS
 
 /** Row marker for "the bottom row, whichever that turns out to be" (resolved in fitToGrid). */
 private const val ROW_BOTTOM = -2
@@ -108,6 +115,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val files = FilesController(this, ctx)
     /** Windows Update (WindowsUpdate.kt). */
     val update = WindowsUpdate(this, ctx)
+    /** Minesweeper and Solitaire (GamesController.kt). */
+    val games = GamesController(prefs)
     // (all properties are declared before `init` on purpose: initialisers run in order)
 
     var apps by mutableStateOf<List<AppEntry>>(emptyList())
@@ -306,7 +315,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             desktop.add(DesktopSlot(SYS_NETWORK, cell?.first ?: -1, cell?.second ?: -1))
             persist()
         }
-        prefs.edit().putBoolean(KEY_NETWORK_ADDED, true).apply()
+        // Likewise My PC and the games, on desktops made before they existed.
+        if (prefs.getBoolean(KEY_SEEDED, false) && !prefs.getBoolean(KEY_EXTRAS_ADDED, false)) {
+            EXTRA_IDS.forEach { addShortcut(it) }
+        }
+        prefs.edit().putBoolean(KEY_NETWORK_ADDED, true).putBoolean(KEY_EXTRAS_ADDED, true).apply()
         // (Older versions kept it with the other settings: move it over once.)
         prefs.getString(KEY_BRIDGE_TOKEN, null)?.let { old ->
             if (secrets.getString(KEY_BRIDGE_TOKEN, null) == null) secrets.edit().putString(KEY_BRIDGE_TOKEN, old).commit()
@@ -522,6 +535,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         SYS_COMPUTER -> Art.computer
         SYS_DOCS -> Art.folder
         SYS_NETWORK -> Art.network
+        SYS_MYPC -> Art.remotePc
+        SYS_MINES -> Art.mine
+        SYS_SOLITAIRE -> Art.cards
         else -> if (files.binItems.isEmpty()) Art.bin else Art.binFull
     }
 
@@ -530,6 +546,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         SYS_DOCS -> "My Documents"
         SYS_BIN -> "Recycle Bin"
         SYS_NETWORK -> "Network Neighborhood"
+        SYS_MYPC -> "My PC"
+        SYS_MINES -> "Minesweeper"
+        SYS_SOLITAIRE -> "Solitaire"
         else -> if (isFolderId(id)) folderOf(id)?.name else apps.firstOrNull { it.id == id }?.label
     }
 
@@ -539,7 +558,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun visualOf(id: String): Visual? {
         iconBitmaps[id]?.let { return Visual.Img(it) }
         return when (id) {
-            SYS_COMPUTER, SYS_DOCS, SYS_BIN, SYS_NETWORK -> Visual.Art(baseArt(id))
+            in SYSTEM_IDS -> Visual.Art(baseArt(id))
             else -> if (isFolderId(id)) folderOf(id)?.let { Visual.Art(folderArt(it.icon)) } else apps.firstOrNull { it.id == id }?.let { appVisual(it) }
         }
     }
@@ -900,6 +919,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridge?.kickAll()
     }
 
+    // ------------------------------------------------------------------ My PC (remote control)
+
+    val pcAddress: String get() = secrets.getString(KEY_PC_ADDRESS, null) ?: ""
+    val pcCode: String get() = secrets.getString(KEY_PC_CODE, null) ?: ""
+
+    /** Remembers what worked, so next time it's one tap, then shows the PC's screen. */
+    fun connectPc(address: String, host: String, port: Int, code: String) {
+        secrets.edit().putString(KEY_PC_ADDRESS, address.trim()).putString(KEY_PC_CODE, code.trim()).apply()
+        start(RemoteActivity.intent(ctx, host, port, code), "My PC")
+    }
+
     // ------------------------------------------------------------------ menus
 
     fun showContext(at: Offset, entries: List<MenuEntry>) {
@@ -989,6 +1019,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             SYS_DOCS -> files.openExplorer()
             SYS_NETWORK -> openWindow(WinKind.Network)
             SYS_BIN -> files.openRecycleBin()
+            SYS_MYPC -> openWindow(WinKind.MyPc)
+            SYS_MINES -> openWindow(WinKind.Minesweeper)
+            SYS_SOLITAIRE -> openWindow(WinKind.Solitaire)
             else -> if (isFolderId(id)) {
                 if (folderOf(id) != null) openWindow(WinKind.Folder(id))
             } else apps.firstOrNull { it.id == id }?.let { launch(it) }

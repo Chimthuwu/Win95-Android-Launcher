@@ -93,6 +93,66 @@ object IconRes {
  */
 object Art {
     val flag = ResArt(R.drawable.w95_flag)
+    val remotePc = PixelArt(
+        listOf(
+            "................",
+            ".kkkkkkkkkkkk...",
+            ".kggggggggggk...",
+            ".kgnnnnnnnngk...",
+            ".kgnwnnnnnngk...",
+            ".kgnwwnnnkkkkkk.",
+            ".kgnwwwnnkgggdk.",
+            ".kgnwwnnnkguugk.",
+            ".kgnnnwnnkguugk.",
+            ".kggggggekguugk.",
+            ".kkkkkkkkkguugk.",
+            ".....kddkkgggdk.",
+            "...kkkkkkkggkdk.",
+            "...kggggdkgggdk.",
+            "...kkkkkkkkkkkk.",
+            "................",
+        )
+    )
+    val mine = PixelArt(
+        listOf(
+            "................",
+            ".......k........",
+            ".......k........",
+            "...k.kkkkk.k....",
+            "....kkkkkkk.....",
+            "...kkwwkkkkk....",
+            "...kkwwkkkkk....",
+            ".kkkkkkkkkkkkk..",
+            "...kkkkkkkkk....",
+            "...kkkkkkkkk....",
+            "....kkkkkkk.....",
+            "...k.kkkkk.k....",
+            ".......k........",
+            ".......k........",
+            "................",
+            "................",
+        )
+    )
+    val cards = PixelArt(
+        listOf(
+            "................",
+            ".kkkkkkkkk......",
+            ".kwwwwwwwk......",
+            ".kwkwwwwwk......",
+            ".kwwkkkkkkkkk...",
+            ".kwwkwwwwwwwk...",
+            ".kwwkwrwwwwwk...",
+            ".kwwkwwrrwrrk...",
+            ".kwwkwrrrrrrrk..",
+            ".kwwkwrrrrrrwk..",
+            ".kwwkwwrrrrwwk..",
+            ".kkkkwwwrrwwwk..",
+            "....kwwwwwwwwk..",
+            "....kwwwwwwrwk..",
+            "....kkkkkkkkkk..",
+            "................",
+        )
+    )
     val computer = ResArt(R.drawable.w95_computer)
     val shutdown = ResArt(R.drawable.w95_shutdown)
     val bin = ResArt(R.drawable.w95_bin)

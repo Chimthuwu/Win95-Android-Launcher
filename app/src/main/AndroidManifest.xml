@@ -102,6 +102,13 @@
             android:showWhenLocked="true"
             android:theme="@style/Theme.Win95.Lock" />
 
+        <!-- My PC: the remote-controlled computer's screen. Rotating keeps the connection. -->
+        <activity
+            android:name=".remote.RemoteActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".lock.LockService"
             android:exported="false"

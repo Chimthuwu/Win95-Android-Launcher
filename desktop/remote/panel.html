@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>Phone Remote Control</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <p><label><input type="checkbox" id="on"> Allow my phone to control this PC</label></p>
+  <div id="details" hidden>
+    <p>On the phone, open <b>My PC</b>, pick this computer and type:</p>
+    <div class="well" id="code"></div>
+    <p>This PC: <b id="name"></b> (<span id="address"></span>)</p>
+    <p class="note">Phone and PC must be on the same Wi-Fi. If Windows asks, allow access on <b>private</b> networks only.</p>
+  </div>
+  <p id="error" class="error"></p>
+  <div class="well" id="state"></div>
+  <div class="buttons">
+    <button id="disconnect">Disconnect</button>
+    <button id="revoke" title="Every paired phone has to type the new code">New code</button>
+  </div>
+  <script src="panel.js"></script>
+</body>
+</html>

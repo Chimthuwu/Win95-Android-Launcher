@@ -6,6 +6,9 @@
   "private": true,
   "scripts": {
     "start": "electron .",
+    "remote": "electron . --remote",
+    "test": "node --test test/remote.test.js",
+    "test:remote": "electron test/remote-e2e.js",
     "mock": "node dev/mock-phone.js",
     "fetch-apk": "node ../tools/release.mjs --no-deploy",
     "release": "node ../tools/release.mjs",
@@ -29,9 +32,13 @@
       "main.js",
       "preload.js",
       "install-server.js",
+      "remote/**",
       "icon.ico",
       "icon.png",
       "package.json"
+    ],
+    "asarUnpack": [
+      "remote/input.ps1"
     ],
     "extraResources": [
       {

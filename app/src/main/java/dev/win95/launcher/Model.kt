@@ -10,6 +10,9 @@ const val SYS_COMPUTER = "sys:computer"
 const val SYS_DOCS = "sys:docs"
 const val SYS_BIN = "sys:bin"
 const val SYS_NETWORK = "sys:network"
+const val SYS_MYPC = "sys:mypc"
+const val SYS_MINES = "sys:mines"
+const val SYS_SOLITAIRE = "sys:solitaire"
 
 /** An always-open strip of program icons along one edge of the desktop (Display Properties). */
 enum class ProgramsBar(val label: String) { Off("Off"), Left("Left"), Right("Right") }
@@ -76,6 +79,9 @@ sealed class WinKind(val title: String) {
     data class Rename(val path: String) : WinKind("Rename")
     data class Delete(val path: String) : WinKind("Confirm File Delete")
     data object RecycleBin : WinKind("Recycle Bin")
+    data object MyPc : WinKind("My PC")
+    data object Minesweeper : WinKind("Minesweeper")
+    data object Solitaire : WinKind("Solitaire")
     /** A desktop folder's window; its title is the folder's name (LauncherViewModel.titleOf). */
     data class Folder(val id: String) : WinKind("Folder")
     data class FolderRename(val id: String) : WinKind("Rename")
