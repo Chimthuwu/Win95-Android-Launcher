@@ -1123,6 +1123,11 @@ function setupPair() {
     $('#pairName').textContent = s.name;
     $('#pairCode').textContent = s.code;
     $('#pairAddress').textContent = s.address || 'not on a network';
+    $('#pairWarning').classList.toggle('hidden', !s.publicNetwork);
+    $('#pairWarning').textContent = s.publicNetwork
+      ? `Your phone is blocked: Windows has "${s.publicNetwork}" set to Public. Open Windows Settings > ` +
+        'Network & Internet > Wi-Fi, click the network and choose Private.'
+      : '';
     $('#pairStatus').textContent = s.error || (s.enabled ? 'Waiting for your phone…' : '');
   };
   const link = (phone) => {

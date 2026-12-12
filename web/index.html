@@ -41,9 +41,10 @@
           <p>On the phone, open <b>Network Neighborhood</b>, pick <b id="pairName"></b>, type this code and press
              <b>Connect</b>:</p>
           <div id="pairCode" class="paircode sunken"></div>
-          <p class="hint">Same Wi-Fi only (this PC is <span id="pairAddress"></span>). If Windows asks, allow
-             <b>private</b> networks only.</p>
+          <p class="hint">Same Wi-Fi only (this PC is <span id="pairAddress"></span>). Windows must have
+             that network set to <b>Private</b>.</p>
         </div>
+        <div id="pairWarning" class="status hidden"></div>
         <div id="pairStatus" class="status ok"></div>
         <div class="buttons">
           <button id="pairNew" type="button" title="Every paired phone has to type the new code">New code</button>

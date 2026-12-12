@@ -5,6 +5,7 @@
 const { app, BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron');
 const fs = require('fs');
 const os = require('os');
+const { execFile } = require('child_process');
 const path = require('path');
 const p = require('./protocol');
 const { createServer } = require('./server');
@@ -27,6 +28,8 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   let banner = null;
   let connected = false;
   let error = '';
+  let publicNetwork = ''; // its name, when Windows has it as Public: the firewall then blocks the phone
+  let watcher = null;
   let nextId = 1;
   const pending = new Map(); // id -> {resolve, reject}
 
@@ -42,6 +45,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     code: p.formatCode(settings.code),
     name: os.hostname(),
     address: lanAddress(),
+    publicNetwork,
     error,
   });
 
@@ -50,6 +54,19 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   function changed() {
     send('remote-status', status());
     onChange(status());
+  }
+
+  function checkNetwork() {
+    const address = lanAddress();
+    if (process.platform !== 'win32' || !/^[\d.]+$/.test(address || '')) return;
+    const query = `$n = Get-NetConnectionProfile -InterfaceIndex (Get-NetIPAddress -IPAddress ${address}).InterfaceIndex; ` +
+      "if ($n.NetworkCategory -eq 'Public') { $n.Name }";
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true }, (failed, out) => {
+      const name = failed ? '' : out.trim();
+      if (name === publicNetwork) return;
+      publicNetwork = name;
+      changed();
+    });
   }
 
   function showBanner(on) {
@@ -99,6 +116,8 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     server = createServer({ code: () => settings.code, answer, link, port });
     try {
       await server.start();
+      checkNetwork();
+      watcher = setInterval(checkNetwork, 10000); // clears the warning once it's changed
     } catch (e) {
       error = e.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : e.message;
       stop();
@@ -106,6 +125,8 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   }
 
   function stop() {
+    clearInterval(watcher);
+    publicNetwork = '';
     if (server) server.stop();
     server = null;
     if (host) host.window.destroy();
