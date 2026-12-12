@@ -51,7 +51,9 @@ android {
         // What phones get: not debuggable (faster, and other tools can't read the launcher's data).
         // Without the permanent key it falls back to the debug key so local builds still install.
         release {
-            isMinifyEnabled = false
+            // R8: strips unused code and optimises the rest, so it starts and scrolls faster.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasStableKey) signingConfigs.getByName("stable") else signingConfigs.getByName("debug")
         }
     }
