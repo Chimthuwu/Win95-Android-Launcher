@@ -249,12 +249,12 @@ private fun DrawScope.label(text: String, center: Offset, height: Float, color: 
 /** Clubs, diamonds, hearts, spades, drawn as shapes so every phone shows them the same. */
 private fun DrawScope.pip(suit: Int, c: Offset, s: Float, color: Color) {
     fun at(x: Float, y: Float) = c + Offset(x * s, y * s)
-    fun path(vararg points: Offset) = Path().apply {
+    fun path(points: List<Offset>) = Path().apply {
         moveTo(points[0].x, points[0].y)
         for (p in points.drop(1)) lineTo(p.x, p.y)
         close()
     }
-    val stem = path(at(0f, 0f), at(0.17f, 0.5f), at(-0.17f, 0.5f))
+    val stem = path(listOf(at(0f, 0f), at(0.17f, 0.5f), at(-0.17f, 0.5f)))
     when (suit) {
         0 -> {
             drawCircle(color, s * 0.23f, at(0f, -0.24f))
@@ -262,16 +262,16 @@ private fun DrawScope.pip(suit: Int, c: Offset, s: Float, color: Color) {
             drawCircle(color, s * 0.23f, at(0.25f, 0.1f))
             drawPath(stem, color)
         }
-        1 -> drawPath(path(at(0f, -0.52f), at(0.4f, 0f), at(0f, 0.52f), at(-0.4f, 0f)), color)
+        1 -> drawPath(path(listOf(at(0f, -0.52f), at(0.4f, 0f), at(0f, 0.52f), at(-0.4f, 0f))), color)
         2 -> {
             drawCircle(color, s * 0.26f, at(-0.22f, -0.18f))
             drawCircle(color, s * 0.26f, at(0.22f, -0.18f))
-            drawPath(path(at(-0.46f, -0.07f), at(0f, -0.2f), at(0.46f, -0.07f), at(0f, 0.48f)), color)
+            drawPath(path(listOf(at(-0.46f, -0.07f), at(0f, -0.2f), at(0.46f, -0.07f), at(0f, 0.48f))), color)
         }
         else -> {
             drawCircle(color, s * 0.24f, at(-0.23f, 0.08f))
             drawCircle(color, s * 0.24f, at(0.23f, 0.08f))
-            drawPath(path(at(0f, -0.52f), at(0.45f, 0f), at(0f, 0.2f), at(-0.45f, 0f)), color)
+            drawPath(path(listOf(at(0f, -0.52f), at(0.45f, 0f), at(0f, 0.2f), at(-0.45f, 0f))), color)
             drawPath(stem, color)
         }
     }
