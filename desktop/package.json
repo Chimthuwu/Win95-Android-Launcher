@@ -1,6 +1,6 @@
 {
   "name": "win95-launcher-bridge",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Desktop editor and file transfer for the Win95 Launcher Android app",
   "main": "main.js",
   "private": true,
@@ -18,8 +18,8 @@
     "dist": "electron-builder --win nsis --publish never"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "author": "Chimthuwu",
   "build": {
@@ -30,7 +30,6 @@
     },
     "files": [
       "discover.js",
-      "web-updater.js",
       "main.js",
       "preload.js",
       "install-server.js",

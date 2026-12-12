@@ -195,6 +195,9 @@ async function anywhere(agent, phone, js, lines, touch, mid, setServers) {
   await until('the session to end', () => !agent.status().connected);
   await sleep(500);
   assert.match((await status()).error, /not allowed/);
+  // Nor over Wi-Fi: the code it knows no longer works.
+  assert.notStrictEqual(agent.status().code, p.formatCode(code));
+  await assert.rejects(signal(code, 'x'), /Wrong pairing code/);
   console.log('anywhere route: PASS');
 }
 

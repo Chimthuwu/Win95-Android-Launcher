@@ -1,17 +1,13 @@
 const { app, BrowserWindow, Menu, Tray, ipcMain, shell } = require('electron');
 const path = require('path');
 const installServer = require('./install-server');
-const webUpdater = require('./web-updater');
 const { findPhones } = require('./discover');
 const { createAgent } = require('./remote/agent');
 
 const SITE = 'https://windows-95.pages.dev';
-// The editor's web files: in a checkout, ../web. Installed: the newest copy downloaded from the
-// site (web-updater), falling back to the one bundled as resources/web.
-function webDir() {
-  if (!app.isPackaged) return path.join(__dirname, '..', 'web');
-  return webUpdater.webDir(app.getPath('userData'), path.join(process.resourcesPath, 'web'));
-}
+// The editor's web files: in a checkout, ../web; installed, the copy built into the app. Never
+// downloaded: this window can switch remote control on and read the pairing code.
+const webDir = () => (app.isPackaged ? path.join(process.resourcesPath, 'web') : path.join(__dirname, '..', 'web'));
 
 // Its own taskbar button and icon on Windows, instead of grouping under Electron.
 if (process.platform === 'win32') app.setAppUserModelId('dev.win95.launcher.bridge');
@@ -24,15 +20,8 @@ let agent = null;
 let tray = null;
 let editor = null;
 
-async function openEditor() {
+function openEditor() {
   if (editor) { editor.show(); editor.focus(); return; }
-  if (app.isPackaged) {
-    // Get the newest editor before showing it, but never wait long for a slow or missing network.
-    await Promise.race([
-      webUpdater.refresh(SITE, app.getPath('userData')),
-      new Promise((r) => setTimeout(r, 4000)),
-    ]);
-  }
   createWindow();
 }
 
@@ -104,7 +93,7 @@ app.whenReady().then(async () => {
   });
   createTray();
   await agent.resume();
-  await openEditor();
+  openEditor();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openEditor();
   });

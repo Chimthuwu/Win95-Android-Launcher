@@ -193,8 +193,12 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     changed();
   }
 
+  /** The removed phone also knows the pairing code, so the code changes too, or it could still get
+   *  in over Wi-Fi and pair itself again. Other phones stay allowed from away. */
   function removeDevice(deviceId) {
     settings.devices = settings.devices.filter((d) => identity.idOf(d.key) !== deviceId);
+    settings.code = p.newCode();
+    phone = null;
     save();
     if (cloud) cloud.devicesChanged();
     disconnect();

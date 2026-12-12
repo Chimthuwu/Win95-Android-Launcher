@@ -3,7 +3,7 @@
 //   node tools/make-site.mjs <apk> <versionCode> <outDir>
 //
 // Used by CI (which then deploys it) and by tools/release.mjs. files.json lists the editor's files
-// so the installed desktop app can keep its copy of the editor up to date.
+// for the 0.1.x desktop apps, which updated their editor from here; 0.2.0 on doesn't.
 import { cpSync, existsSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { dirname } from 'node:path';

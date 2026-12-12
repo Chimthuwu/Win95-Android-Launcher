@@ -23,6 +23,21 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The PC app's and the internet service's tests (no screen or Electron download needed).
+      - name: PC and service tests
+        working-directory: desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --global wrangler@4
+          npm test
+          npm run test:anywhere
+
       # The permanent signing key, if the repository has it (tools/signing-key.mjs sets it up).
       - name: Restore signing key
         env:

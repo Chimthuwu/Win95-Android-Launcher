@@ -23,13 +23,13 @@ async function until(check, ms = 15000) {
 }
 
 async function startWorker() {
-  worker = spawn(`wrangler dev --config "${path.join(__dirname, '../../cloud/wrangler.toml')}" --port ${PORT} --ip 127.0.0.1 --var ENROLL_SECRET:${SECRET}`, { shell: true, stdio: 'ignore' });
+  worker = spawn(`wrangler dev --config "${path.join(__dirname, '../../cloud/wrangler.toml')}" --port ${PORT} --ip 127.0.0.1 --var ENROLL_SECRET:${SECRET}`, { shell: true, stdio: 'ignore', detached: process.platform !== 'win32' });
   await until(() => fetch(URL_).then(() => true, () => false), 60000);
 }
 function stopWorker() {
   if (!worker) return;
   if (process.platform === 'win32') execSync(`taskkill /pid ${worker.pid} /T /F`, { stdio: 'ignore' });
-  else worker.kill();
+  else process.kill(-worker.pid); // the whole group: the shell and wrangler under it
   worker = null;
 }
 test.before(startWorker);

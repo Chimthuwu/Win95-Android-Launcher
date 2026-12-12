@@ -45,7 +45,11 @@ Reaching the PC from other networks (`remote/cloud.js`, `remote/identity.js`) is
 [cloud/README.md](../cloud/README.md).
 
 Tests: `npm test` (protocol and server), `npm run test:remote` (shares your real screen with a stand-in
-phone window on this PC; input is recorded, not performed).
+phone window on this PC; input is recorded, not performed), `npm run test:anywhere` (the internet service,
+run locally; needs `wrangler`).
+
+The installed app runs only the editor built into it, so editor changes reach it with a new installer:
+bump `version` in `package.json`, `npm run dist`, and publish it (`tools/release-desktop.mjs`).
 
 ## Installing the launcher on a phone (QR code)
 

@@ -3,9 +3,8 @@
 An Android home-screen launcher themed as Windows 95. Kotlin + Jetpack Compose, no Material dependency —
 every bevel, button and title bar is drawn by hand in `ui/Win95.kt`.
 
-> **Status:** the Android code has never been compiled (no SDK was available when it was written), so
-> expect to fix a few compile errors on the first build. The WebSocket server and the PC editor *were*
-> run: the server on a plain JVM, the editor in Chromium against a mock phone.
+**Install:** get the phone app (APK) and the Windows app from
+[windows-95.pages.dev](https://windows-95.pages.dev/). The phone app then updates itself.
 
 Also in this repo: **`web/`**, a PC editor for the desktop layout, icons, labels and colours with a live
 preview. The phone serves it itself: turn on Start -> Settings -> Network..., then open
@@ -18,8 +17,9 @@ Electron wrapper around the same files. See `desktop/README.md`.
 (API 26+). Then press Home and choose *Win95 Launcher* → *Always*. Switch back any time in
 Settings → Apps → Default apps → Home app.
 
-**No Android Studio:** push this folder to GitHub. `.github/workflows/build.yml` builds a debug APK on
-every push; download it from the run's *Artifacts* and sideload it.
+**No Android Studio:** push this folder to GitHub. `.github/workflows/build.yml` runs the tests and builds
+a release APK on every push; download it from the run's *Artifacts* and sideload it. On `main` it also
+publishes the website.
 
 **Command line:** `gradle assembleDebug` (Gradle 8.9+, JDK 17, Android SDK with platform 35).
 
@@ -79,6 +79,8 @@ Desktop, Minimize (the window in front), Windows (pick another) and Full screen.
 The screen is streamed with WebRTC (encrypted), and the set-up is signed with the pairing code (port 8195).
 The editing connection is the older WebSocket bridge, which is **not encrypted**. Limits: main screen only,
 no sound; Windows doesn't let it control the lock screen, UAC prompts or programs running as administrator.
+
+**Lost a phone?** Press **New code** on the PC (or **Remove** beside the phone, which also changes the code).
 
 **From another network:** pair once on Wi-Fi, tick **Also allow from anywhere** on the PC, and Network
 Neighborhood shows the PC online wherever you are. It needs the small Cloudflare service in

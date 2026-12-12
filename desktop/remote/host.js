@@ -2,9 +2,11 @@
 // arrives on the input channel to the main process. One phone controls the PC at a time; a new
 // connection takes over only once it has actually connected (so it has proved it holds the keys).
 let active = null; // {pc, stream}
+const waiting = new Set(); // every open session, connected or not
 
 function close(session) {
   if (!session) return;
+  waiting.delete(session);
   session.stream.getTracks().forEach((t) => t.stop());
   session.pc.close();
   if (active === session) {
@@ -28,6 +30,7 @@ async function answer(sdp, sourceId, iceServers) {
   });
   const pc = new RTCPeerConnection({ iceServers: iceServers || [] });
   const session = { pc, stream };
+  waiting.add(session);
   let timer = null;
 
   pc.ondatachannel = ({ channel }) => {
@@ -78,4 +81,5 @@ window.host.onOffer((id, sdp, sourceId, iceServers) => {
     (e) => window.host.answer(id, null, String((e && e.message) || e)),
   );
 });
-window.host.onDrop(() => close(active));
+// Also the ones still connecting: a phone just removed must not slip in a moment later.
+window.host.onDrop(() => [...waiting].forEach(close));
