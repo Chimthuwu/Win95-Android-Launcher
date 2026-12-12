@@ -379,6 +379,7 @@ $('mode').addEventListener('click', () => {
   trackpad = !trackpad;
   $('mode').textContent = trackpad ? 'Trackpad' : 'Touch';
 });
+$('minimize').addEventListener('click', () => send({ t: 'minimize' })); // whatever is in front
 $('fit').addEventListener('click', () => {
   zoom = 1;
   panX = 0;

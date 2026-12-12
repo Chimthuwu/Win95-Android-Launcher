@@ -73,7 +73,8 @@ One connection does both jobs: the PC arranges the phone, and the phone sees and
    **Connect**. The PC window turns into the editor. **Control PC** shows the PC's screen.
 
 Tap = click, press and hold = right click, drag = drag, two fingers = scroll, pinch = zoom. **Keyboard**
-shows the phone keyboard plus Ctrl / Alt / Shift / Win, arrows and shortcuts.
+shows the phone keyboard plus Ctrl / Alt / Shift / Win, arrows and shortcuts. The top row has Start,
+Desktop, Minimize (the window in front), Windows (pick another) and Full screen.
 
 The screen is streamed with WebRTC (encrypted), and the set-up is signed with the pairing code (port 8195).
 The editing connection is the older WebSocket bridge, which is **not encrypted**. Limits: main screen only,

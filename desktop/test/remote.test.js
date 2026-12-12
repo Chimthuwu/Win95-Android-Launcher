@@ -106,3 +106,7 @@ test('a linking phone hands over its bridge, encrypted, and only its own address
   assert.deepStrictEqual(links, [['127.0.0.1:8095', 'WXYZ-2345']]);
   assert.throws(() => p.unseal('ZZZZZZZZZZZZZZZZ', box));
 }));
+
+test('the minimize button needs nothing from the phone', () => {
+  assert.deepStrictEqual(p.commands({ t: 'minimize' }), ['N']);
+});

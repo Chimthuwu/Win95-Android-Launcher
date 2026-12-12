@@ -102,6 +102,8 @@ function commands(msg) {
       const up = mods.map((m) => `K ${MODS[m]} 0`).reverse();
       return [...down, `K ${VK[msg.k]} 1`, `K ${VK[msg.k]} 0`, ...up];
     }
+    case 'minimize':
+      return ['N'];
     default:
       return [];
   }
