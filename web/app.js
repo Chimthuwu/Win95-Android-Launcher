@@ -678,6 +678,13 @@ function syncThemeInputs() {
 // Install on phone (QR code)
 // ---------------------------------------------------------------------------------------------
 
+function qrImage(text, cell) {
+  const qr = qrcode(0, 'M');
+  qr.addData(text);
+  qr.make();
+  return qr.createDataURL(cell, 0);
+}
+
 // Where the APK can be downloaded from, if anywhere:
 //  * Electron: the desktop app serves it on the Wi-Fi network and tells us the URL (preload.js).
 //  * Hosted on https (windows-95.pages.dev): the APK is published next to this page.
@@ -702,10 +709,7 @@ async function setupInstall() {
     if (ok) url = candidate;
   }
   if (!url) return;
-  const qr = qrcode(0, 'M');
-  qr.addData(url);
-  qr.make();
-  $('#installQr').src = qr.createDataURL(5, 0);
+  $('#installQr').src = qrImage(url, 5);
   $('#installLink').href = url;
   $('#installLink').textContent = url.length > 40 ? 'Direct link' : url;
   $('#installWhere').textContent = where;
@@ -1009,28 +1013,17 @@ async function setupTaskbar() {
   if (location.protocol !== 'https:' || window.win95Desktop) return;
   const dlWin = $('#downloads');
   const openDl = () => {
-    const w = dlWin.querySelector('.window');
-    w.style.left = w.style.top = '0px';
+    dlWin.style.left = dlWin.style.top = '0px'; // back to its place
     dlWin.classList.remove('hidden');
-    // Sit just left of the "Install on your phone" window, tops lined up; centred if there's no room.
-    const inst = $('#install');
-    if (inst.classList.contains('hidden')) return;
-    const r = w.getBoundingClientRect();
-    const i = inst.getBoundingClientRect();
-    const left = i.left - 8 - r.width;
-    if (left < 8) return;
-    w.style.left = (left - r.left) + 'px';
-    w.style.top = (Math.max(8, i.top) - r.top) + 'px';
   };
   const closeDl = () => dlWin.classList.add('hidden');
   dlWin.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeDl));
-  dlWin.addEventListener('click', (e) => { if (e.target === dlWin) closeDl(); });
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDl(); });
-  makeDraggable(dlWin.querySelector('.window'), dlWin.querySelector('.titlebar'));
   $('#dlBtn').addEventListener('click', openDl);
   $('#smDownloads').addEventListener('click', openDl);
   $('#dlBtn').classList.remove('hidden');
   $('#smDownloads').classList.remove('hidden');
+  openDl();
 
   if (v && v.versionName) $('#dlApkInfo').textContent = 'version ' + v.versionName;
   const dl = await get('download.json');
@@ -1042,8 +1035,11 @@ async function setupTaskbar() {
   }
 }
 
+let topWindow = 1; // the last window touched goes in front
+
 /** Lets a window be moved by dragging [handle] (mouse, pen or touch); kept on screen. */
 function makeDraggable(win, handle) {
+  win.addEventListener('pointerdown', () => { win.style.zIndex = topWindow = Math.min(29, topWindow + 1); });
   let sx = 0, sy = 0, ox = 0, oy = 0;
   handle.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('button')) return;
@@ -1067,10 +1063,27 @@ function makeDraggable(win, handle) {
   });
 }
 
+/** Desktop app only: says when a new version has been downloaded. */
+function setupUpdate() {
+  const update = window.win95Desktop && window.win95Desktop.update;
+  if (!update) return;
+  const show = (version) => {
+    if (!version) return;
+    $('#updateVersion').textContent = version;
+    $('#update').classList.remove('hidden');
+  };
+  $('#updateNow').addEventListener('click', () => update.restart());
+  $('#updateLater').addEventListener('click', () => $('#update').classList.add('hidden'));
+  update.onReady(show);
+  update.status().then(show);
+}
+
 function init() {
   buildThemeTab();
   setupInstall();
   setupTaskbar();
+  setupUpdate();
+  document.querySelectorAll('#connect > .window > .titlebar.drag').forEach((bar) => makeDraggable(bar.parentElement, bar));
 
   // Opened from the phone itself (http://<phone-ip>:8095)? Then the address is already known.
   const hosted = location.protocol === 'http:' && !!location.host;
@@ -1128,6 +1141,8 @@ function setupPair() {
     $('#pairNew').classList.toggle('hidden', !s.enabled);
     $('#pairName').textContent = s.name;
     $('#pairCode').textContent = s.code;
+    if (s.qr) $('#pairQr').src = qrImage(s.qr, 4);
+    $('#pairQr').parentElement.classList.toggle('hidden', !s.qr);
     $('#pairAddress').textContent = s.address || 'not on a network';
     $('#pairAnywhere').classList.toggle('hidden', !(s.enabled && s.anywhereAvailable));
     $('#anywhereOn').checked = s.anywhere;

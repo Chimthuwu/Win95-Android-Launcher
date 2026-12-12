@@ -69,13 +69,19 @@ One connection does both jobs: the PC arranges the phone, and the phone sees and
 
 1. On the PC: open the desktop app (`cd desktop`, `npm install`, `npm start`) and tick **Allow my phone to
    connect to this PC**. If Windows Firewall asks, allow private networks only.
-2. On the phone: open **Network Neighborhood**, pick the computer, type the 16-character code once, press
-   **Connect**. The PC window turns into the editor. **Control PC** shows the PC's screen.
+2. On the phone: open **Network Neighborhood**, press **Scan QR code** and point it at the PC window. The PC
+   window turns into the editor. **Control PC** shows the PC's screen. (No camera? Pick the computer and
+   type its 16-character code instead. The scanner is Google Play services'.)
 
 Tap = click, press and hold = right click, drag = drag, two fingers = scroll, pinch = zoom. **Keyboard**
 shows the phone keyboard plus Ctrl / Alt / Shift / Win, arrows and shortcuts. The top row has Start,
 Desktop, Minimize (the window in front), Windows (pick another) and Full screen. With more than one monitor,
 **Screen 1/2** steps through them, left to right.
+
+**Typing:** tap a text field on the PC and the keyboard opens by itself, zoomed to that spot. What you type
+waits in a large box; **Send** types it and presses Enter, **Type** leaves Enter to you. **Live** sends each
+keystroke as you type it, for games and search-as-you-type. (It opens by itself when the PC's pointer is the
+text I-beam, so a few apps that don't use that pointer need the **Keyboard** button.)
 
 The screen is streamed with WebRTC (encrypted), and the set-up is signed with the pairing code (port 8195).
 The editing connection is the older WebSocket bridge, which is **not encrypted**. Limits: one monitor at a time,
@@ -119,7 +125,7 @@ so it stops if Android kills the launcher.
 * No notification badges, widgets, folders, or multiple pages.
 * Windows can't be resized; there's no maximise.
 * Custom labels apply to desktop shortcuts only (not the Start menu list).
-* No mDNS / QR pairing yet: type the address shown on the phone.
+* The browser route has no QR pairing: type the address shown on the phone.
 * Not built yet: sending files to the phone, remote launch from the PC UI beyond "Open on phone",
   notification/media mirroring, screen mirroring.
 * Desktop positions reset to a fresh packing if the grid shrinks (e.g. rotating to landscape).

@@ -28,7 +28,7 @@ phone changes too, the preview follows.
 
 ## Phone pairing and remote control
 
-The app has one window: it shows the pairing code, and once the phone has linked (Network Neighborhood >
+The app has one window: it shows a QR code and the pairing code, and once the phone has linked (Network Neighborhood >
 Connect) it becomes the editor. While "Allow" is ticked the app stays in the tray when closed.
 
 | Port | Use |
@@ -39,7 +39,14 @@ Connect) it becomes the editor. While "Allow" is ticked the app stays in the tra
 
 `mac` is HMAC-SHA256 over the message type, nonce and payload (newline-separated), keyed by the pairing
 code; `box` is the bridge's port and password, AES-256-GCM encrypted. Input travels on the WebRTC data
-channel (`remote/protocol.js`) to `remote/input.ps1` (`SendInput`).
+channel (`remote/protocol.js`) to `remote/input.ps1` (`SendInput`). The QR code is
+`win95pc://pair?host=&port=&code=&name=`; the phone only accepts home-network addresses from it.
+
+## Updates
+
+The installed app (0.3.0 on) updates itself: `update.js` reads `latest.yml` from the website, downloads the
+installer in the background and offers to restart. `node tools/release-desktop.mjs` publishes both: bump
+the version in `package.json` first. A checkout run with `npm start` doesn't update itself.
 
 Reaching the PC from other networks (`remote/cloud.js`, `remote/identity.js`) is described in
 [cloud/README.md](../cloud/README.md).

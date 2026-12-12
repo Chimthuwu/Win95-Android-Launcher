@@ -32,22 +32,30 @@ const exe = join(ROOT, 'desktop', 'dist', FILE);
 const size = statSync(exe).size;
 const version = JSON.parse(readFileSync(join(ROOT, 'desktop', 'package.json'), 'utf8')).version;
 const tag = `desktop-v${version}`;
+const base = `https://github.com/${REPO}/releases/download/${tag}/`;
+const url = base + FILE;
+
+// What installed apps read to update themselves (desktop/update.js): electron-builder's own list,
+// pointing at the file on GitHub.
+const manifest = readFileSync(join(ROOT, 'desktop', 'dist', 'latest.yml'), 'utf8');
+if (!manifest.includes(`version: ${version}\n`)) throw new Error('desktop/dist is not version ' + version + ': build again');
 
 // 2. Publish to GitHub Releases
 const NOTES = "The PC app for Win95 Launcher: edit your phone's desktop and theme, send files between your PC and phone, " +
-  'and control this PC from your phone (on the same Wi-Fi).\n\nWindows may say "Windows protected your PC" the first time, because ' +
-  'the installer is not code-signed: click **More info → Run anyway**.';
+  'and control this PC from your phone. Connect by scanning the QR code, and the app updates itself from then on.\n\n' +
+  'Windows may say "Windows protected your PC" the first time, because the installer is not code-signed: click **More info → Run anyway**.';
+const assets = [exe, exe + '.blockmap']; // the blockmap lets an update download only what changed
 function publish(repo, tag) {
   let exists = true;
   try { gh('release', 'view', tag, '--repo', repo); } catch { exists = false; }
   console.log(`${repo}: ${exists ? 'replacing the installer in' : 'creating'} release ${tag} (${Math.round(size / 1048576)} MB)...`);
-  if (exists) gh('release', 'upload', tag, exe, '--repo', repo, '--clobber');
-  else gh('release', 'create', tag, exe, '--repo', repo, '--title', `Win95 Launcher Bridge ${version}`, '--notes', NOTES);
+  if (exists) gh('release', 'upload', tag, ...assets, '--repo', repo, '--clobber');
+  else gh('release', 'create', tag, ...assets, '--repo', repo, '--title', `Win95 Launcher Bridge ${version}`, '--notes', NOTES);
 }
 publish(REPO, tag);
 
 // 3. Tell the website, and redeploy it
-const url = `https://github.com/${REPO}/releases/download/${tag}/${FILE}`;
+writeFileSync(join(ROOT, 'web', 'latest.yml'), manifest.replaceAll(`url: ${FILE}`, `url: ${url}`).replace(`path: ${FILE}`, `path: ${url}`));
 writeFileSync(join(ROOT, 'web', 'download.json'),
   JSON.stringify({ url, size, version, updated: new Date().toISOString().slice(0, 10) }, null, 2) + '\n');
 console.log(`Installer: ${url}`);

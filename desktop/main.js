@@ -3,6 +3,7 @@ const path = require('path');
 const installServer = require('./install-server');
 const { findPhones } = require('./discover');
 const { createAgent } = require('./remote/agent');
+const { startUpdates } = require('./update');
 
 const SITE = 'https://windows-95.pages.dev';
 // The editor's web files: in a checkout, ../web; installed, the copy built into the app. Never
@@ -19,6 +20,8 @@ app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 let agent = null;
 let tray = null;
 let editor = null;
+let update = ''; // the version that is downloaded and waiting
+let restart = null; // restarts into it
 
 function openEditor() {
   if (editor) { editor.show(); editor.focus(); return; }
@@ -28,12 +31,24 @@ function openEditor() {
 // Remote control keeps running after the window is closed, so the tray is the way back in.
 function createTray() {
   tray = new Tray(ICON);
+  trayMenu();
+  tray.on('double-click', openEditor);
+}
+
+function trayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open', click: openEditor },
+    ...(update ? [{ label: `Restart to update to ${update}`, click: () => restart() }] : []),
     { type: 'separator' },
     { label: 'Exit', click: () => app.quit() },
   ]));
-  tray.on('double-click', openEditor);
+}
+
+function updateReady(version) {
+  update = version;
+  trayMenu();
+  if (editor) editor.webContents.send('update-ready', version);
+  else tray.displayBalloon({ title: 'Windows Update', content: `Version ${version} is ready. Open the app to restart and update.` });
 }
 
 function createWindow() {
@@ -91,7 +106,10 @@ app.whenReady().then(async () => {
       s.connected ? 'Your phone is controlling this PC' : s.enabled ? 'Phone remote control is on' : 'Win95 Launcher Bridge',
     ),
   });
+  ipcMain.handle('update-status', () => update);
+  ipcMain.handle('update-restart', () => restart && restart());
   createTray();
+  if (app.isPackaged) restart = startUpdates(updateReady);
   await agent.resume();
   openEditor();
   app.on('activate', () => {

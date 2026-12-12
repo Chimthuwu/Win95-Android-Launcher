@@ -219,9 +219,10 @@ button.small { min-width: 0; padding: 3px 8px; }
 .bar > div { height: 100%; width: 0; background: var(--navy); }
 
 /* ---- start-screen taskbar ---- */
-#connect { position: relative; gap: 16px; flex-wrap: wrap; padding-bottom: 52px; }
+#connect { position: relative; gap: 16px; flex-wrap: wrap; padding-bottom: 52px; overflow: auto; align-content: safe center; }
+#connect > .window:not(#startMenu) { position: relative; max-width: 100%; }
 #taskbar {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 40px;
+  position: fixed; left: 0; right: 0; bottom: 0; height: 40px; z-index: 30;
   display: flex; align-items: center; gap: 6px; padding: 4px 6px;
   background: var(--face); box-shadow: inset 0 1px var(--light), inset 0 2px #fff;
 }
@@ -250,7 +251,7 @@ a.button:active { box-shadow: inset 1px 1px #000, inset -1px -1px #fff, inset 2p
 .about a, .facts a { color: var(--navy); }
 
 /* ---- Start menu ---- */
-#startMenu { position: absolute; left: 4px; bottom: 42px; display: flex; z-index: 40; padding: 3px; }
+#startMenu { position: fixed; left: 4px; bottom: 42px; display: flex; z-index: 40; padding: 3px; }
 .startBanner { width: 26px; background: linear-gradient(0deg, #000 0%, var(--shadow) 100%); display: flex; align-items: flex-end; justify-content: center; }
 .startBanner span { writing-mode: vertical-rl; transform: rotate(180deg); color: #c0c0c0; font-size: 15px; padding: 6px 0; white-space: nowrap; }
 .startBanner b { color: #fff; }

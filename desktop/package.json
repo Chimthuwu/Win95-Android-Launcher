@@ -1,10 +1,11 @@
 {
   "name": "win95-launcher-bridge",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Desktop editor and file transfer for the Win95 Launcher Android app",
   "main": "main.js",
   "private": true,
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "ws": "^8.18.0"
   },
   "scripts": {
@@ -32,12 +33,17 @@
       "discover.js",
       "main.js",
       "preload.js",
+      "update.js",
       "install-server.js",
       "remote/**",
       "icon.ico",
       "icon.png",
       "package.json"
     ],
+    "publish": {
+      "provider": "generic",
+      "url": "https://windows-95.pages.dev/"
+    },
     "asarUnpack": [
       "remote/input.ps1"
     ],
