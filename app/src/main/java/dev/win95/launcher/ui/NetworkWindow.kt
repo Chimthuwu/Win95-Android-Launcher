@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,6 +35,9 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dev.win95.launcher.LauncherViewModel
 import dev.win95.launcher.remote.PcLink
 import kotlinx.coroutines.Dispatchers
@@ -142,6 +146,8 @@ private fun PickPc(vm: LauncherViewModel) {
     var search by remember { mutableIntStateOf(0) }
     var address by remember { mutableStateOf(vm.pcAddress) }
     var code by remember { mutableStateOf(PcLink.typedCode(vm.pcCode)) }
+    var scanError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
 
     LaunchedEffect(search) {
         found = null
@@ -157,7 +163,38 @@ private fun PickPc(vm: LauncherViewModel) {
         if (result.size == 1 && result.none { "${it.host}:${it.port}" == address }) address = "${result[0].host}:${result[0].port}"
     }
 
-    W95Text("Computers on this Wi-Fi:", size = 13.sp)
+    // Google's scanner: it uses the camera in its own screen, so the launcher needs no permission.
+    fun scan() {
+        scanError = null
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(context, options).startScan()
+            .addOnSuccessListener { result ->
+                val invite = PcLink.parseInvite(result.rawValue.orEmpty())
+                if (invite == null) {
+                    scanError = "That isn't the code from Win95 Launcher Bridge."
+                } else {
+                    address = "${invite.host}:${invite.port}"
+                    code = invite.code
+                    vm.linkPc(address, invite.name, invite.host, invite.port, invite.code)
+                }
+            }
+            .addOnFailureListener {
+                scanError = "Couldn't open the scanner. Try again in a minute, or type the code below."
+            }
+    }
+
+    W95Text("On the PC, open Win95 Launcher Bridge and tick \"Allow\". Then:", size = 13.sp, maxLines = 3)
+    Spacer(Modifier.height(6.dp))
+    W95Button(onClick = { scan() }, enabled = !vm.linking, isDefault = true, modifier = Modifier.fillMaxWidth()) {
+        W95Text(if (vm.linking) "Connecting..." else "Scan QR code")
+    }
+    scanError?.let {
+        Spacer(Modifier.height(4.dp))
+        W95Text(it, size = 13.sp, color = Color(0xFFB00000), maxLines = 3)
+    }
+    Spacer(Modifier.height(10.dp))
+
+    W95Text("Or pick it from this Wi-Fi:", size = 13.sp)
     Spacer(Modifier.height(4.dp))
     Column(
         Modifier
@@ -226,7 +263,6 @@ private fun PickPc(vm: LauncherViewModel) {
                 }
             },
             enabled = ready,
-            isDefault = true,
             minWidth = 76.dp,
         ) { W95Text(if (vm.linking) "Connecting..." else "Connect", color = if (ready) W95.Black else W95.Shadow) }
     }

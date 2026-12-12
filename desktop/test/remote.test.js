@@ -158,3 +158,9 @@ test('asks the helper whether the pointer is over text', async () => {
   input.reply('C 1');
   assert.strictEqual(await answer, true);
 });
+
+// The same link is read by the phone's PcLinkTest.
+test('the QR code holds what the phone needs', () => {
+  const link = p.pairLink({ host: '192.168.1.20', port: 8195, code: 'ABCD-EFGH-JKMN-PQRS', name: 'My PC & co' });
+  assert.strictEqual(link, 'win95pc://pair?host=192.168.1.20&port=8195&code=ABCDEFGHJKMNPQRS&name=My%20PC%20%26%20co');
+});

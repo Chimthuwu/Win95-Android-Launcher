@@ -84,6 +84,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     code: p.formatCode(settings.code),
     name: os.hostname(),
     address: lanAddress(),
+    qr: server && p.isLanAddress(lanAddress()) ? p.pairLink({ host: lanAddress(), port, code: settings.code, name: os.hostname() }) : '',
     publicNetwork,
     error,
     anywhereAvailable: cloudReady(), // no service deployed, no checkbox

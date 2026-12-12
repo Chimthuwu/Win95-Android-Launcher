@@ -50,6 +50,12 @@ function unseal(code, box) {
   return JSON.parse(Buffer.concat([d.update(all.subarray(12, all.length - 16)), d.final()]).toString('utf8'));
 }
 
+/** What the PC app's QR code holds: everything the phone needs to connect (PcLink.parseInvite). */
+function pairLink({ host, port, code, name }) {
+  const fields = { host, port, code: normalizeCode(code), name };
+  return 'win95pc://pair?' + Object.entries(fields).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+}
+
 /** Only home-network addresses: never the internet, never VPN (100.64/10) ranges. */
 function isLanAddress(ip) {
   const v4 = String(ip).replace(/^::ffff:/, '');
@@ -122,4 +128,4 @@ function commands(msg, on = EVERYWHERE) {
   }
 }
 
-module.exports = { PORT, DISCOVERY, newCode, normalizeCode, formatCode, mac, sameMac, seal, unseal, isLanAddress, commands, area };
+module.exports = { PORT, DISCOVERY, newCode, normalizeCode, formatCode, pairLink, mac, sameMac, seal, unseal, isLanAddress, commands, area };

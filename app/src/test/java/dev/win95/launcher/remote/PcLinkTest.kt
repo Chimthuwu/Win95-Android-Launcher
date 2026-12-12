@@ -73,4 +73,19 @@ class PcLinkTest {
         val e = assertThrows(PcLink.Refused::class.java) { PcLink.offer("127.0.0.1", port, CODE, "OFFER") }
         assertEquals("Wrong pairing code.", e.message)
     }
+
+    // The same link is built in desktop/test/remote.test.js.
+    @Test
+    fun `reads the QR code the PC shows`() {
+        val link = "win95pc://pair?host=192.168.1.20&port=8195&code=ABCDEFGHJKMNPQRS&name=My%20PC%20%26%20co"
+        assertEquals(PcLink.Invite("My PC & co", "192.168.1.20", 8195, "ABCDEFGHJKMNPQRS"), PcLink.parseInvite(link))
+    }
+
+    @Test
+    fun `ignores other QR codes, and addresses off the home network`() {
+        assertNull(PcLink.parseInvite("https://windows-95.pages.dev/win95-launcher.apk"))
+        assertNull(PcLink.parseInvite("win95pc://pair?host=203.0.113.5&port=8195&code=ABCDEFGHJKMNPQRS"))
+        assertNull(PcLink.parseInvite("win95pc://pair?host=10.evil.example&port=8195&code=ABCDEFGHJKMNPQRS"))
+        assertNull(PcLink.parseInvite("win95pc://pair?host=192.168.1.20&port=8195&code=SHORT"))
+    }
 }

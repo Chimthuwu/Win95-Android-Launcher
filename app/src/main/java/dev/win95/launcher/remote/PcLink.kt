@@ -10,6 +10,8 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.URI
+import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -48,6 +50,29 @@ object PcLink {
     }
 
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    /** What the QR code in the PC app holds. */
+    data class Invite(val name: String, val host: String, val port: Int, val code: String)
+
+    private val HOME_ADDRESS = Regex("""(10|127)(\.\d{1,3}){3}|(192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3}){2}""")
+
+    /**
+     * Reads the PC app's QR code (desktop/remote/protocol.js, pairLink); null for any other code.
+     * Only home-network addresses: pairing hands the PC a password for this phone, so a code on a
+     * poster must not be able to send it off to the internet.
+     */
+    fun parseInvite(text: String): Invite? = runCatching {
+        val uri = URI(text.trim())
+        require(uri.scheme == "win95pc" && uri.host == "pair")
+        val query = uri.rawQuery.split('&').associate {
+            it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
+        }
+        val host = query.getValue("host")
+        val port = query.getValue("port").toInt()
+        val code = normalizeCode(query.getValue("code"))
+        require(HOME_ADDRESS.matches(host) && port in 1..65535 && code.length == CODE_LENGTH)
+        Invite(query["name"]?.takeIf { it.isNotBlank() }?.take(60) ?: host, host, port, code)
+    }.getOrNull()
 
     /** "192.168.1.5" or "192.168.1.5:8195" -> host and port; null if it isn't an address. */
     fun parseAddress(text: String): Pair<String, Int>? {
