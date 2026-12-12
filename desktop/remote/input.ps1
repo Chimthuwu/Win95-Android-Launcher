@@ -69,7 +69,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     try {
         $a = $line.Split(' ')
         switch ($a[0]) {
-            'M' { [void][W95Input]::Mouse(0x8001, [int]$a[1], [int]$a[2], 0) }
+            'M' { [void][W95Input]::Mouse(0xC001, [int]$a[1], [int]$a[2], 0) } # absolute, over all monitors
             'B' {
                 $table = if ($a[2] -eq '1') { $down } else { $up }
                 [void][W95Input]::Mouse([uint32]$table[$a[1]], 0, 0, 0)

@@ -71,20 +71,33 @@ const BUTTONS = ['left', 'right', 'middle'];
 
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const unit = (n) => typeof n === 'number' && n >= 0 && n <= 1;
-const absolute = (m) => `M ${Math.round(m.x * 65535)} ${Math.round(m.y * 65535)}`;
+const absolute = (m, a) => `M ${Math.round((a.x + m.x * a.w) * 65535)} ${Math.round((a.y + m.y * a.h) * 65535)}`;
+const EVERYWHERE = { x: 0, y: 0, w: 1, h: 1 };
+
+/**
+ * Where one monitor sits on the whole desktop, as fractions of it, from pixel rectangles
+ * {x, y, width, height}. The phone's 0..1 covers that monitor from its first pixel to its last.
+ */
+function area(one, all) {
+  const left = Math.min(...all.map((r) => r.x));
+  const top = Math.min(...all.map((r) => r.y));
+  const width = Math.max(...all.map((r) => r.x + r.width)) - left - 1;
+  const height = Math.max(...all.map((r) => r.y + r.height)) - top - 1;
+  return { x: (one.x - left) / width, y: (one.y - top) / height, w: (one.width - 1) / width, h: (one.height - 1) / height };
+}
 const notch = (n) => (Number.isFinite(n) ? Math.max(-1200, Math.min(1200, Math.round(n))) : 0);
 
-/** One message from the phone -> lines for input.ps1. Anything unexpected gives no lines. */
-function commands(msg) {
+/** One message from the phone -> lines for input.ps1, on the monitor [on] (see area). Anything unexpected gives no lines. */
+function commands(msg, on = EVERYWHERE) {
   if (!msg || typeof msg !== 'object') return [];
   switch (msg.t) {
     case 'move':
-      return unit(msg.x) && unit(msg.y) ? [absolute(msg)] : [];
+      return unit(msg.x) && unit(msg.y) ? [absolute(msg, on)] : [];
     case 'down':
     case 'up': {
       if (!BUTTONS.includes(msg.b)) return [];
       const button = `B ${msg.b} ${msg.t === 'down' ? 1 : 0}`;
-      return unit(msg.x) && unit(msg.y) ? [absolute(msg), button] : [button];
+      return unit(msg.x) && unit(msg.y) ? [absolute(msg, on), button] : [button];
     }
     case 'wheel': {
       const dx = notch(msg.dx);
@@ -109,4 +122,4 @@ function commands(msg) {
   }
 }
 
-module.exports = { PORT, DISCOVERY, newCode, normalizeCode, formatCode, mac, sameMac, seal, unseal, isLanAddress, commands };
+module.exports = { PORT, DISCOVERY, newCode, normalizeCode, formatCode, mac, sameMac, seal, unseal, isLanAddress, commands, area };

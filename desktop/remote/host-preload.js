@@ -2,7 +2,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('host', {
-  onOffer: (fn) => ipcRenderer.on('offer', (_e, id, sdp, sourceId, iceServers) => fn(id, sdp, sourceId, iceServers)),
+  onOffer: (fn) => ipcRenderer.on('offer', (_e, id, sdp, view, iceServers) => fn(id, sdp, view, iceServers)),
+  onScreen: (fn) => ipcRenderer.on('screen', (_e, view) => fn(view)),
   onDrop: (fn) => ipcRenderer.on('drop', () => fn()),
   answer: (id, sdp, error) => ipcRenderer.send('remote-answer', id, sdp, error),
   input: (msg) => ipcRenderer.send('remote-input', msg),

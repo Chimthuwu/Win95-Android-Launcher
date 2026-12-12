@@ -126,6 +126,33 @@ async function run() {
   assert.strictEqual(Buffer.from(lines[0].slice(2), 'base64').toString('utf16le'), 'hi');
   assert.deepStrictEqual(lines.slice(1), ['K 17 1', 'K 67 1', 'K 67 0', 'K 17 0']);
 
+  // Another monitor, where there is one: the picture keeps coming and taps follow it.
+  const monitors = require('electron').screen.getAllDisplays().length;
+  if (monitors > 1) {
+    const button = () => js('document.getElementById("screens").textContent');
+    await until('the monitor button', async () => (await button()).endsWith('/' + monitors));
+    const tapX = async () => {
+      lines.length = 0;
+      await sleep(400); // not a double tap
+      await touch('touchStart', [mid]);
+      await touch('touchEnd', []);
+      await until('a tap', () => lines.includes('B left 0'));
+      return Number(lines[0].split(' ')[1]);
+    };
+    const seen = new Map();
+    for (let i = 0; i < monitors; i++) {
+      const name = await button();
+      seen.set(name, await tapX());
+      await js('document.getElementById("screens").click()');
+      await until('the next monitor', async () => (await button()) !== name);
+      const before = await js('document.getElementById("screen").getVideoPlaybackQuality().totalVideoFrames');
+      await until('its picture', () => js(`document.getElementById("screen").getVideoPlaybackQuality().totalVideoFrames > ${before}`));
+    }
+    console.log('monitors', JSON.stringify([...seen]));
+    assert.strictEqual(new Set(seen.values()).size, monitors, 'each monitor has its own place');
+    lines.length = 0;
+  }
+
   if (shot) {
     await sleep(500);
     fs.writeFileSync(shot, (await phone.webContents.capturePage()).toPNG());

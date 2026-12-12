@@ -66,6 +66,15 @@ async function connect() {
   const mine = new RTCPeerConnection({ iceServers: servers });
   pc = mine;
   channel = mine.createDataChannel('input');
+  // The PC says which of its monitors this is; the button only shows if there's more than one.
+  channel.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.t !== 'screen') return;
+    $('screens').textContent = `Screen ${m.n}/${m.of}`;
+    $('screens').hidden = m.of < 2;
+    cursor.x = cursor.y = 0.5;
+    fit();
+  };
   mine.addTransceiver('video', { direction: 'recvonly' });
   mine.ontrack = (e) => {
     video.srcObject = e.streams[0] || new MediaStream([e.track]);
@@ -409,12 +418,14 @@ $('mode').addEventListener('click', () => {
   $('mode').textContent = trackpad ? 'Trackpad' : 'Touch';
 });
 $('minimize').addEventListener('click', () => send({ t: 'minimize' })); // whatever is in front
-$('fit').addEventListener('click', () => {
+function fit() {
   zoom = 1;
   panX = 0;
   panY = 0;
   place();
-});
+}
+$('fit').addEventListener('click', fit);
+$('screens').addEventListener('click', () => send({ t: 'screen' })); // the PC's next monitor
 $('close').addEventListener('click', () => {
   hangUp();
   window.Win95Pc.close();

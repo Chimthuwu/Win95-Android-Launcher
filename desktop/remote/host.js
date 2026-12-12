@@ -22,18 +22,50 @@ const gathered = (pc) => new Promise((resolve) => {
   setTimeout(resolve, 3000);
 });
 
-// iceServers: none on the LAN; STUN and TURN for a phone coming in over the internet.
-async function answer(sdp, sourceId, iceServers) {
+async function capture(sourceId) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: sourceId, maxFrameRate: 30, maxWidth: 2560, maxHeight: 1440 } },
   });
+  stream.getVideoTracks()[0].contentHint = 'detail'; // keep text sharp
+  return stream;
+}
+
+/** Tells the phone which monitor it is looking at. */
+function label(session) {
+  if (session.channel && session.channel.readyState === 'open') {
+    session.channel.send(JSON.stringify({ t: 'screen', n: session.view.n, of: session.view.of }));
+  }
+}
+
+// The phone asked for another monitor: swap the picture without setting the connection up again.
+let switching = Promise.resolve();
+window.host.onScreen((view) => {
+  switching = switching.then(async () => {
+    const session = active;
+    if (!session) return;
+    const stream = await capture(view.sourceId);
+    if (active !== session) return stream.getTracks().forEach((t) => t.stop());
+    await session.sender.replaceTrack(stream.getVideoTracks()[0]);
+    session.stream.getTracks().forEach((t) => t.stop());
+    session.stream = stream;
+    session.view = view;
+    label(session);
+  }).catch((e) => console.error('screen', e));
+});
+
+// iceServers: none on the LAN; STUN and TURN for a phone coming in over the internet.
+async function answer(sdp, view, iceServers) {
+  const stream = await capture(view.sourceId);
   const pc = new RTCPeerConnection({ iceServers: iceServers || [] });
-  const session = { pc, stream };
+  const session = { pc, stream, view };
   waiting.add(session);
   let timer = null;
 
   pc.ondatachannel = ({ channel }) => {
+    session.channel = channel;
+    channel.onopen = () => label(session);
+    label(session);
     channel.onmessage = (e) => {
       if (active !== session || typeof e.data !== 'string' || e.data.length > 4096) return;
       try { window.host.input(JSON.parse(e.data)); } catch { /* ignore junk */ }
@@ -57,9 +89,7 @@ async function answer(sdp, sourceId, iceServers) {
 
   try {
     await pc.setRemoteDescription({ type: 'offer', sdp });
-    const track = stream.getVideoTracks()[0];
-    track.contentHint = 'detail'; // keep text sharp
-    const sender = pc.addTrack(track, stream);
+    const sender = session.sender = pc.addTrack(stream.getVideoTracks()[0], stream);
     await pc.setLocalDescription(await pc.createAnswer());
     await gathered(pc);
     const params = sender.getParameters();
@@ -75,8 +105,8 @@ async function answer(sdp, sourceId, iceServers) {
   return pc.localDescription.sdp;
 }
 
-window.host.onOffer((id, sdp, sourceId, iceServers) => {
-  answer(sdp, sourceId, iceServers).then(
+window.host.onOffer((id, sdp, view, iceServers) => {
+  answer(sdp, view, iceServers).then(
     (a) => window.host.answer(id, a, null),
     (e) => window.host.answer(id, null, String((e && e.message) || e)),
   );

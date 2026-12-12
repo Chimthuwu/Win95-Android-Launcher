@@ -74,10 +74,11 @@ One connection does both jobs: the PC arranges the phone, and the phone sees and
 
 Tap = click, press and hold = right click, drag = drag, two fingers = scroll, pinch = zoom. **Keyboard**
 shows the phone keyboard plus Ctrl / Alt / Shift / Win, arrows and shortcuts. The top row has Start,
-Desktop, Minimize (the window in front), Windows (pick another) and Full screen.
+Desktop, Minimize (the window in front), Windows (pick another) and Full screen. With more than one monitor,
+**Screen 1/2** steps through them, left to right.
 
 The screen is streamed with WebRTC (encrypted), and the set-up is signed with the pairing code (port 8195).
-The editing connection is the older WebSocket bridge, which is **not encrypted**. Limits: main screen only,
+The editing connection is the older WebSocket bridge, which is **not encrypted**. Limits: one monitor at a time,
 no sound; Windows doesn't let it control the lock screen, UAC prompts or programs running as administrator.
 
 **Lost a phone?** Press **New code** on the PC (or **Remove** beside the phone, which also changes the code).

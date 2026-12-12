@@ -39,7 +39,7 @@ function createInput(write) {
   }
 
   return {
-    handle(msg) { commands(msg).forEach(run); },
+    handle(msg, on) { commands(msg, on).forEach(run); },
     releaseAll() { [...held.values()].forEach(run); },
     stop() {
       this.releaseAll();

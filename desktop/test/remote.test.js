@@ -76,6 +76,17 @@ test('only home network addresses are served', () => {
   for (const ip of ['8.8.8.8', '100.101.102.103', '172.32.0.1', '::1', '2001:db8::1', '']) assert.ok(!p.isLanAddress(ip), ip);
 });
 
+test('a tap lands on the monitor being shown', () => {
+  // As on a desk with a monitor either side of the main one.
+  const all = [-1920, 0, 1920].map((x) => ({ x, y: 0, width: 1920, height: 1080 }));
+  const pixel = (area, x) => {
+    const [, mx] = p.commands({ t: 'move', x, y: 0 }, area)[0].split(' ').map(Number);
+    return -1920 + Math.round((mx / 65535) * 5759);
+  };
+  assert.deepStrictEqual(all.map((r) => [pixel(p.area(r, all), 0), pixel(p.area(r, all), 1)]), [[-1920, -1], [0, 1919], [1920, 3839]]);
+  assert.deepStrictEqual(p.area(all[1], [all[1]]), { x: 0, y: 0, w: 1, h: 1 });
+});
+
 test('input messages become commands; junk does nothing', () => {
   assert.deepStrictEqual(p.commands({ t: 'move', x: 0, y: 1 }), ['M 0 65535']);
   assert.deepStrictEqual(p.commands({ t: 'down', b: 'right', x: 0.5, y: 0.5 }), ['M 32768 32768', 'B right 1']);

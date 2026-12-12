@@ -135,19 +135,47 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     }
   }
 
+  // ---- which monitor the phone sees and points at
+
+  let shown = null; // its display id; the main one until the phone picks another
+
+  /** Left to right, so "next" on the phone goes the way the desk does. */
+  const displays = () => screen.getAllDisplays().sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y);
+  const current = () => displays().find((d) => d.id === shown) || screen.getPrimaryDisplay();
+  const pixels = (d) => (process.platform === 'win32' ? screen.dipToScreenRect(null, d.bounds) : d.bounds);
+  const where = () => p.area(pixels(current()), displays().map(pixels));
+
+  /** What the host window needs to show the current monitor and label the phone's button. */
+  async function view() {
+    const all = displays();
+    const display = current();
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    const source = sources.find((s) => s.display_id === String(display.id)) || sources[0];
+    if (!source) throw new Error('no screen to capture');
+    return { sourceId: source.id, n: all.findIndex((d) => d.id === display.id) + 1, of: all.length };
+  }
+
+  async function nextScreen() {
+    const all = displays();
+    shown = all[(all.findIndex((d) => d.id === current().id) + 1) % all.length].id;
+    input.releaseAll();
+    try {
+      const v = await view();
+      if (host) host.window.webContents.send('screen', v);
+    } catch (e) {
+      console.error('remote screen:', e.message);
+    }
+  }
+
   async function answer(sdp, iceServers = []) {
     if (!host) throw new Error('screen sharing is not running');
     await host.ready;
-    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
-    // The mouse is mapped onto the main screen, so that is the one to share.
-    const primary = String(screen.getPrimaryDisplay().id);
-    const source = sources.find((s) => s.display_id === primary) || sources[0];
-    if (!source) throw new Error('no screen to capture');
+    const v = await view();
     const id = nextId++;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
       setTimeout(() => { if (pending.delete(id)) reject(new Error('screen sharing timed out')); }, 10000);
-      host.window.webContents.send('offer', id, sdp, source.id, iceServers);
+      host.window.webContents.send('offer', id, sdp, v, iceServers);
     });
   }
 
@@ -249,7 +277,10 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     pending.delete(id);
     if (sdp) w.resolve(sdp); else w.reject(new Error(failure || 'no answer'));
   });
-  ipcMain.on('remote-input', (e, msg) => { if (fromHost(e)) input.handle(msg); });
+  ipcMain.on('remote-input', (e, msg) => {
+    if (!fromHost(e)) return;
+    if (msg && msg.t === 'screen') nextScreen(); else input.handle(msg, where());
+  });
   ipcMain.on('remote-state', (e, on) => {
     if (!fromHost(e)) return;
     connected = !!on;
