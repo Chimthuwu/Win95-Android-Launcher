@@ -1,7 +1,9 @@
 # Win95 Anywhere: the rendezvous service
 
-Lets a paired phone reach its PC from another network. **Not deployed yet:** until it is, the apps show
-nothing about it and Wi-Fi control works as before.
+Lets a paired phone reach its PC from another network. Deployed for this project **without the TURN
+relay**: direct connections only. Checked once with a phone on 4G reaching a PC on home Wi-Fi; networks
+that block direct connections will fail until the relay is set up. A PC app with no service configured
+shows nothing about this.
 
 ## How it works
 
@@ -37,7 +39,7 @@ wrangler secret put ENROLL_SECRET        # a long random string
 ```
 
 For the relay (recommended: many mobile networks block direct connections), create a TURN key in the
-dashboard under **Realtime > TURN Server**, then:
+dashboard under **Realtime > TURN Server** (not an SFU app: its App ID and token are rejected), then:
 
 ```
 wrangler secret put TURN_KEY_ID
