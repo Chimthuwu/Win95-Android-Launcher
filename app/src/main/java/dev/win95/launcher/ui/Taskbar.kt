@@ -199,6 +199,8 @@ private fun Tray(connected: Boolean, onClick: () -> Unit) {
         }
         if (battery.percent >= 0) {
             BatteryGlyph(battery.percent, battery.charging)
+            Spacer(Modifier.width(3.dp))
+            W95Text("${battery.percent}%", size = 13.sp)
             Spacer(Modifier.width(8.dp))
         }
         W95Text(timeText, size = 14.sp)
