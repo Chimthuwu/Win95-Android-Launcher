@@ -61,7 +61,7 @@ private val CodeDashes = VisualTransformation { text ->
 @Composable
 internal fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
     var browser by remember { mutableStateOf(false) }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp - 170).coerceAtLeast(200).dp
+    val maxHeight = (LocalConfiguration.current.screenHeightDp - 210).coerceAtLeast(130).dp
 
     Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
         val linked = vm.linkedPc
