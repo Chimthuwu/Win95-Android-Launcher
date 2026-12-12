@@ -29,7 +29,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   let connected = false;
   let error = '';
   let publicNetwork = ''; // its name, when Windows has it as Public: the firewall then blocks the phone
-  let watcher = null;
+  let checking = false;
   let nextId = 1;
   const pending = new Map(); // id -> {resolve, reject}
 
@@ -56,13 +56,18 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     onChange(status());
   }
 
+  // Each check starts PowerShell and takes seconds, so: once at start, then only when the user comes
+  // back to the window (as they do after changing the setting). Never on a timer.
   function checkNetwork() {
+    if (checking || !server) return;
     const address = lanAddress();
     if (process.platform !== 'win32' || !/^[\d.]+$/.test(address || '')) return;
     const query = `$n = Get-NetConnectionProfile -InterfaceIndex (Get-NetIPAddress -IPAddress ${address}).InterfaceIndex; ` +
       "if ($n.NetworkCategory -eq 'Public') { $n.Name }";
+    checking = true;
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true }, (failed, out) => {
-      const name = failed ? '' : out.trim();
+      checking = false;
+      const name = failed || !server ? '' : out.trim();
       if (name === publicNetwork) return;
       publicNetwork = name;
       changed();
@@ -117,7 +122,6 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     try {
       await server.start();
       checkNetwork();
-      watcher = setInterval(checkNetwork, 10000); // clears the warning once it's changed
     } catch (e) {
       error = e.code === 'EADDRINUSE' ? `Port ${port} is already in use.` : e.message;
       stop();
@@ -125,7 +129,6 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   }
 
   function stop() {
-    clearInterval(watcher);
     publicNetwork = '';
     if (server) server.stop();
     server = null;
@@ -174,6 +177,8 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     disconnect();
     changed();
   }
+
+  app.on('browser-window-focus', () => checkNetwork());
 
   ipcMain.handle('remote-status', () => status());
   ipcMain.handle('remote-phone', () => phone);
