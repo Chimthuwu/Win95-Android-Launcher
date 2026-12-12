@@ -313,6 +313,21 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
 internal fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(vm.bridgeEnabled) { vm.refreshBridgeAddress() }
 
+    // The other computers on the network: tap to see and control one (ui/PcWindow.kt).
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .bevel(raised = false, fill = W95.White)
+            .clickable { vm.openWindow(dev.win95.launcher.WinKind.RemotePc) }
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PixelIcon(Art.remotePc, 32.dp)
+        Spacer(Modifier.width(10.dp))
+        W95Text("Remote PC - control your computer", size = 13.sp, maxLines = 2, modifier = Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(8.dp))
+
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.Top) {
         PixelIcon(Art.network, 40.dp)
         Spacer(Modifier.width(12.dp))

@@ -257,7 +257,6 @@ private fun MyComputerContent(vm: LauncherViewModel) {
                         }
                     }
                     item { ComputerItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() } }
-                    item { ComputerItem("Remote PC", Art.remotePc) { vm.openWindow(WinKind.RemotePc) } }
                 }
                 items(vm.apps, key = { it.id }) { app ->
                     val onDesktop = vm.desktop.any { it.id == app.id }
@@ -268,7 +267,7 @@ private fun MyComputerContent(vm: LauncherViewModel) {
             Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true).padding(horizontal = 4.dp, vertical = 2.dp)) {
                 val onDesk = vm.apps.count { app -> vm.desktop.any { it.id == app.id } }
                 W95Text(
-                    if (choosing) "$onDesk of ${vm.apps.size} program(s) on the desktop" else "${vm.apps.size + 4} object(s)",
+                    if (choosing) "$onDesk of ${vm.apps.size} program(s) on the desktop" else "${vm.apps.size + 3} object(s)",
                     size = 13.sp,
                 )
             }

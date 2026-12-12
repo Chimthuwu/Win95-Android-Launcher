@@ -909,7 +909,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridge?.kickAll()
     }
 
-    // ------------------------------------------------------------------ Remote PC (in My Computer)
+    // ------------------------------------------------------------------ Remote PC (in Network Neighborhood)
 
     val pcAddress: String get() = secrets.getString(KEY_PC_ADDRESS, null) ?: ""
     val pcCode: String get() = secrets.getString(KEY_PC_CODE, null) ?: ""
