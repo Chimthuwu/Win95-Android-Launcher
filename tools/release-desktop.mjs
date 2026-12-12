@@ -34,8 +34,8 @@ const version = JSON.parse(readFileSync(join(ROOT, 'desktop', 'package.json'), '
 const tag = `desktop-v${version}`;
 
 // 2. Publish to GitHub Releases
-const NOTES = "The PC app for Win95 Launcher: edit your phone's desktop and theme, open apps on the phone, and send files " +
-  'between your PC and phone over Wi-Fi.\n\nWindows may say "Windows protected your PC" the first time, because ' +
+const NOTES = "The PC app for Win95 Launcher: edit your phone's desktop and theme, send files between your PC and phone, " +
+  'and control this PC from your phone (on the same Wi-Fi).\n\nWindows may say "Windows protected your PC" the first time, because ' +
   'the installer is not code-signed: click **More info → Run anyway**.';
 function publish(repo, tag) {
   let exists = true;
