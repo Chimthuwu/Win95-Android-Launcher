@@ -459,8 +459,14 @@ function cellAt(x, y) {
   return [col, row];
 }
 
+let lastIconClick = { id: null, time: 0 };
+
 function startIconDrag(e, id, node, hint) {
   e.preventDefault();
+  // Double-click opens it on the phone (the dblclick event is lost when selecting redraws the icon).
+  const now = Date.now();
+  if (lastIconClick.id === id && now - lastIconClick.time < 400) send({ type: 'launch', id });
+  lastIconClick = { id, time: now };
   node.setPointerCapture(e.pointerId);
   const L = layout();
   const startX = e.clientX;
@@ -542,7 +548,7 @@ function renderSelected() {
   const id = S.selected;
   const it = id && S.items.get(id);
   if (!it || !S.config) {
-    box.append(h('p', { class: 'hint', text: 'Click an icon on the phone to rename it, change its icon, or remove it.' }));
+    box.append(h('p', { class: 'hint', text: 'Click an icon on the phone to rename it, change its icon, or remove it. Double-click it to open it on the phone.' }));
     return;
   }
   const custom = !!S.config.icons[id];
