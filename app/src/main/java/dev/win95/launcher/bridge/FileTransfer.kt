@@ -7,6 +7,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -17,14 +19,25 @@ import java.util.concurrent.RejectedExecutionException
  *
  * PC -> phone messages ("req" is echoed back so the PC can match replies):
  *   fs.list   {path}                         -> fs.list  {path, entries:[{name,dir,size,mtime}]}
- *   fs.read   {path, offset}                 -> fs.data  {offset, size, data(base64), eof}
+ *   fs.read   {path, offset}                 -> fs.data  {offset, size, data(base64), eof, mtime}
  *   fs.write  {path, offset, data, last}     -> fs.ok    {offset, path}   (path: final name on last)
  *   fs.mkdir  {path}                         -> fs.ok
  *   fs.delete {path}                         -> fs.ok
+ *   fs.scan   {path}                         -> fs.scan  {path, entries:[{path,dir,size,mtime,hash}]}
+ *   fs.rename {path, to, briefcase}          -> fs.ok    {path}
  * Failures answer fs.error {message}.
  *
  * Uploads go to "<name>.part" and are renamed when the last chunk lands, to "<name> (2).ext" etc.
  * if the name is taken, so a broken transfer never leaves a half file under the real name.
+ *
+ * My Briefcase sync (desktop/briefcase) reuses the same messages with two extras:
+ *  - fs.scan lists a folder recursively with SHA-256 hashes, for the PC's three-way
+ *    comparison against its last agreed state. Hashes are cached by size+mtime.
+ *  - fs.write with briefcase:true stages to "<name>.briefcase-part" instead, and with
+ *    replace:true overwrites the target on the last chunk (a sync update, not a new
+ *    file). fs.rename with briefcase:true moves within the briefcase. Both are
+ *    refused anywhere outside "Documents/My Briefcase" — defence in depth on top of
+ *    the PC engine's own scoping, so a sync bug cannot reach the rest of storage.
  */
 class FileTransfer(
     /** The storage root, or null when the user hasn't given the launcher file access. */
@@ -35,12 +48,48 @@ class FileTransfer(
     companion object {
         /** Raw bytes per chunk; base64 makes it ~350 KB, well under the socket's message cap. */
         const val CHUNK = 256 * 1024
+        /** My Briefcase, relative to the storage root: the one folder sync may touch. */
+        const val BRIEFCASE_REL = "Documents/My Briefcase"
+        /** Temp suffix for sync uploads; scans skip these so a half file is never synced. */
+        const val PART_SUFFIX = ".briefcase-part"
         private const val NO_ACCESS =
             "The launcher can't see the phone's files yet. On the phone, open My Documents and press Allow."
     }
 
     private val io: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "win95-files").apply { isDaemon = true }
+    }
+
+    /** path -> (size, mtime, sha256): unchanged files are not re-hashed on every sync scan. */
+    private val hashCache = ConcurrentHashMap<String, Triple<Long, Long, String>>()
+
+    internal fun briefcaseRoot(base: File): File = resolve(base, BRIEFCASE_REL)
+
+    /** Like [resolve], but the result must be My Briefcase itself or inside it. */
+    internal fun requireBriefcase(base: File, rel: String): File {
+        val root = briefcaseRoot(base)
+        val f = resolve(base, rel)
+        if (f != root && !f.path.startsWith(root.path + File.separator)) throw IOException("My Briefcase sync may only touch the My Briefcase folder.")
+        return f
+    }
+
+    private fun cachedHash(f: File): Triple<Long, Long, String> {
+        val size = f.length()
+        val mtime = f.lastModified()
+        val key = f.canonicalPath
+        hashCache[key]?.let { if (it.first == size && it.second == mtime) return it }
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        val out = Triple(size, mtime, md.digest().joinToString("") { "%02x".format(it) })
+        hashCache[key] = out
+        return out
     }
 
     fun stop() {
@@ -66,9 +115,14 @@ class FileTransfer(
             when (type) {
                 "fs.list" -> list(base, rel)
                 "fs.read" -> read(base, rel, msg.optLong("offset"))
-                "fs.write" -> write(base, rel, msg.optLong("offset"), msg.optString("data"), msg.optBoolean("last"))
+                "fs.write" -> write(
+                    base, rel, msg.optLong("offset"), msg.optString("data"), msg.optBoolean("last"),
+                    replace = msg.optBoolean("replace"), briefcase = msg.optBoolean("briefcase"),
+                )
                 "fs.mkdir" -> mkdir(base, rel)
                 "fs.delete" -> delete(base, rel)
+                "fs.scan" -> scan(base, rel)
+                "fs.rename" -> rename(base, rel, msg.optString("to"), briefcase = msg.optBoolean("briefcase"))
                 else -> throw IOException("Unknown request.")
             }
         } catch (e: Exception) {
@@ -128,24 +182,89 @@ class FileTransfer(
             .put("type", "fs.data")
             .put("offset", offset)
             .put("size", size)
+            .put("mtime", f.lastModified())
             .put("data", Base64.encodeToString(buf, Base64.NO_WRAP))
             .put("eof", offset + buf.size >= size)
     }
 
-    private fun write(base: File, rel: String, offset: Long, data: String, last: Boolean): JSONObject {
-        val target = resolve(base, rel)
+    /**
+     * Recursive listing for sync: every folder and file under [rel] (relative to it),
+     * with SHA-256 hashes. Dotfiles and in-flight ".briefcase-part" uploads are
+     * skipped. A missing folder is created empty, so a first sync has somewhere
+     * to land; anything else missing is an error, like [list].
+     */
+    internal fun scan(base: File, rel: String): JSONObject {
+        val dir = resolve(base, rel)
+        if (!dir.exists()) dir.mkdirs()
+        if (!dir.isDirectory) throw IOException("That folder no longer exists.")
+        val arr = JSONArray()
+        dir.walkTopDown()
+            .onEnter { it.name.isEmpty() || !it.name.startsWith(".") }
+            .filter { it != dir && !it.name.endsWith(PART_SUFFIX) }
+            .sortedBy { relOf(dir, it) }
+            .forEach { f ->
+                val e = JSONObject()
+                    .put("path", relOf(dir, f))
+                    .put("dir", f.isDirectory)
+                    .put("size", if (f.isDirectory) 0 else f.length())
+                    .put("mtime", f.lastModified())
+                if (!f.isDirectory) {
+                    // An unreadable file (mid-write by another app) reports no hash rather
+                    // than failing the whole scan; sync then compares size+mtime for it.
+                    e.put("hash", try { cachedHash(f).third } catch (e: IOException) { "" })
+                } else e.put("hash", "")
+                arr.put(e)
+            }
+        return JSONObject().put("type", "fs.scan").put("path", relOf(base, dir)).put("entries", arr)
+    }
+
+    /** Move/rename a file or folder. With [briefcase], both ends must stay in My Briefcase. */
+    internal fun rename(base: File, rel: String, to: String, briefcase: Boolean = false): JSONObject {
+        val src = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
+        val dst = if (briefcase) requireBriefcase(base, to) else resolve(base, to)
+        if (briefcase && src == briefcaseRoot(base)) throw IOException("You can't rename My Briefcase itself.")
+        if (!src.exists()) throw IOException("${src.name} no longer exists.")
+        if (dst.exists()) throw IOException("${dst.name} already exists.")
+        if (dst.name.isEmpty() || dst.name.any { it in "/\\:*?\"<>|" }) throw IOException("Bad file name.")
+        val parent = dst.parentFile ?: throw IOException("Bad file name.")
+        if (!parent.isDirectory) throw IOException("The folder no longer exists.")
+        if (src.isDirectory && dst.path.startsWith(src.path + File.separator)) throw IOException("A folder can't be moved into itself.")
+        if (!src.renameTo(dst)) throw IOException("Could not move ${src.name}.")
+        onChanged()
+        return JSONObject().put("type", "fs.ok").put("path", relOf(base, dst))
+    }
+
+    internal fun write(
+        base: File, rel: String, offset: Long, data: String, last: Boolean,
+        replace: Boolean = false, briefcase: Boolean = false,
+    ): JSONObject {
+        val target = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
         val dir = target.parentFile ?: throw IOException("Bad file name.")
         if (!dir.isDirectory) throw IOException("The folder no longer exists.")
         if (target.name.isEmpty() || target.name.any { it in "/\\:*?\"<>|" }) throw IOException("Bad file name.")
-        val part = File(dir, target.name + ".part")
+        val part = File(dir, target.name + if (briefcase) PART_SUFFIX else ".part")
         val bytes = Base64.decode(data, Base64.DEFAULT)
         if (offset == 0L) part.delete() else if (part.length() != offset) throw IOException("The upload got out of step. Try again.")
         FileOutputStream(part, true).use { it.write(bytes) }
         val out = JSONObject().put("type", "fs.ok").put("offset", offset + bytes.size)
         if (last) {
-            val final = freeName(target)
-            if (!part.renameTo(final)) throw IOException("Could not save ${final.name}.")
+            val final: File
+            if (replace) {
+                // A sync update: the staged file takes the target's place.
+                if (target.isDirectory) throw IOException("${target.name} is a folder.")
+                if (target.exists() && !target.delete()) throw IOException("Could not save ${target.name}.")
+                if (!part.renameTo(target)) throw IOException("Could not save ${target.name}.")
+                final = target
+            } else {
+                final = freeName(target)
+                if (!part.renameTo(final)) throw IOException("Could not save ${final.name}.")
+            }
             out.put("path", relOf(base, final))
+            if (briefcase) {
+                hashCache.remove(final.canonicalPath)
+                val (size, mtime, hash) = cachedHash(final)
+                out.put("size", size).put("mtime", mtime).put("hash", hash)
+            }
             onChanged()
         }
         return out

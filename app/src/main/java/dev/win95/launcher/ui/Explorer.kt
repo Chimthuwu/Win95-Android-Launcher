@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +26,11 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.win95.launcher.LauncherViewModel
+import dev.win95.launcher.R
 import dev.win95.launcher.asGb
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** The Windows 95 Explorer, browsing the phone's shared storage as drive C:. */
@@ -84,6 +89,110 @@ private fun FileRow(vm: LauncherViewModel, f: File) {
             .pointerInput(f.absolutePath) {
                 detectTapGestures(
                     onTap = { if (f.isDirectory) vm.files.browse(f) else vm.files.openFile(f) },
+                    onLongPress = { at -> vm.showContext(origin[0] + at, vm.files.fileMenu(f)) },
+                )
+            }
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Start,
+    ) {
+        PixelIcon(fileArt(f), 26.dp)
+        Spacer(Modifier.width(8.dp))
+        W95Text(f.name, size = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
+        if (!f.isDirectory) {
+            Spacer(Modifier.width(6.dp))
+            W95Text(sizeText(f.length()), size = 12.sp, color = W95.Shadow, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * My Briefcase: its own little Explorer, rooted at Documents/My Briefcase so Up
+ * stops there. Everything added, edited, renamed or deleted here (or by any file
+ * manager, in the same folder) syncs to the PC while Network Neighborhood is on;
+ * the short poll keeps this window honest about arrivals from the PC.
+ */
+@Composable
+fun BriefcaseContent(vm: LauncherViewModel) {
+    if (!vm.files.fileAccess) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
+            PixelIcon(ResArt(R.drawable.w95_folder_briefcase), 40.dp)
+            Spacer(Modifier.width(14.dp))
+            W95Text(
+                "My Briefcase needs permission to show the files on this phone.\n\n" +
+                    "Press Allow, switch on \"Allow access to manage all files\", then come back.",
+                maxLines = 10,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            W95Button(onClick = { vm.files.requestFileAccess() }, isDefault = true) { W95Text("Allow") }
+        }
+        return
+    }
+
+    val base = vm.files.briefcaseDir
+    var rel by remember { mutableStateOf("") }
+    var entries by remember { mutableStateOf<List<File>>(emptyList()) }
+    LaunchedEffect(rel) {
+        while (true) {
+            entries = withContext(Dispatchers.IO) {
+                val d = if (rel.isEmpty()) base else File(base, rel)
+                (d.listFiles()?.toList() ?: emptyList())
+                    .filter { !it.name.startsWith(".") && !it.name.endsWith(".briefcase-part") }
+                    .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+            }
+            delay(3000)
+        }
+    }
+    val here = if (rel.isEmpty()) base else File(base, rel)
+
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.Top) {
+        PixelIcon(ResArt(R.drawable.w95_folder_briefcase), 40.dp)
+        Spacer(Modifier.width(14.dp))
+        W95Text(
+            if (vm.bridgeEnabled) "These files sync with your PC automatically."
+            else "These files sync with your PC automatically while Network Neighborhood is on (Start > Settings > Network...).",
+            size = 13.sp,
+            maxLines = 4,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        W95Button(
+            onClick = { rel = rel.substringBeforeLast('/', "") },
+            enabled = rel.isNotEmpty(),
+            minWidth = 44.dp,
+        ) { PixelIcon(Art.folder, 20.dp) }
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.weight(1f).bevel(raised = false, fill = W95.White).padding(horizontal = 6.dp, vertical = 7.dp)) {
+            W95Text(vm.files.dosPath(here), size = 13.sp, maxLines = 1)
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    LazyColumn(Modifier.fillMaxWidth().height(300.dp).bevel(raised = false, fill = W95.White)) {
+        items(entries, key = { it.absolutePath }) { f ->
+            BriefcaseRow(vm, f) { rel = if (rel.isEmpty()) f.name else "$rel/${f.name}" }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true).padding(horizontal = 4.dp, vertical = 2.dp)) {
+        W95Text("${entries.size} object(s)", size = 13.sp)
+    }
+}
+
+@Composable
+private fun BriefcaseRow(vm: LauncherViewModel, f: File, openDir: () -> Unit) {
+    val origin = remember { arrayOf(Offset.Zero) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .pointerInput(f.absolutePath) {
+                detectTapGestures(
+                    onTap = { if (f.isDirectory) openDir() else vm.files.openFile(f) },
                     onLongPress = { at -> vm.showContext(origin[0] + at, vm.files.fileMenu(f)) },
                 )
             }

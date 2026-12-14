@@ -41,6 +41,20 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
     /** The phone's shared storage, shown as C:\ */
     val storageRoot: File get() = Environment.getExternalStorageDirectory()
 
+    /**
+     * My Briefcase: "Documents/My Briefcase" in shared storage, so every file
+     * manager on the phone sees the same folder the PC syncs with. The path is
+     * BRIEFCASE_REL in bridge/FileTransfer.kt — keep them in step.
+     */
+    val briefcaseDir: File get() = File(storageRoot, dev.win95.launcher.bridge.FileTransfer.BRIEFCASE_REL)
+
+    fun openBriefcase() {
+        closeMenus()
+        refreshFileAccess()
+        if (fileAccess) briefcaseDir.mkdirs()
+        openWindow(WinKind.Briefcase)
+    }
+
     var fileAccess by mutableStateOf(false)
         private set
     var explorerDir by mutableStateOf<File?>(null)
@@ -59,6 +73,7 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
 
     fun refreshFileAccess() {
         fileAccess = hasFileAccess()
+        if (fileAccess) briefcaseDir.mkdirs()
         refreshRecycleBin()
         if (fileAccess && windows.any { it.kind == WinKind.Explorer }) browse(explorerDir ?: storageRoot)
     }

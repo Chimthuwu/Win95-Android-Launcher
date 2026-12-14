@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 class BridgeSecurityTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -47,6 +48,73 @@ class BridgeSecurityTest {
     @Test(expected = IOException::class)
     fun backslashDotDotIsRefused() {
         ft.resolve(tmp.root, "Download\\..\\..\\outside")
+    }
+
+    private fun briefcaseFile(rel: String): File {
+        val f = File(tmp.root, "Documents/My Briefcase/$rel")
+        f.parentFile!!.mkdirs()
+        return f
+    }
+
+    @Test fun briefcasePathsStayInsideTheBriefcase() {
+        val root = tmp.root.canonicalFile
+        assertEquals(File(root, "Documents/My Briefcase").canonicalFile, ft.requireBriefcase(tmp.root, FileTransfer.BRIEFCASE_REL))
+        assertEquals(File(root, "Documents/My Briefcase/a.txt").canonicalFile, ft.requireBriefcase(tmp.root, "Documents/My Briefcase/a.txt"))
+        assertEquals(File(root, "Documents/My Briefcase").canonicalFile, ft.requireBriefcase(tmp.root, "Documents\\My Briefcase"))
+    }
+
+    @Test(expected = IOException::class)
+    fun briefcaseSyncRefusesTheRestOfStorage() {
+        ft.requireBriefcase(tmp.root, "Documents/Other.txt")
+    }
+
+    @Test(expected = IOException::class)
+    fun briefcaseSyncRefusesDotDot() {
+        ft.requireBriefcase(tmp.root, "Documents/My Briefcase/../../outside")
+    }
+
+    @Test fun scanListsTheBriefcaseRecursivelyWithHashes() {
+        briefcaseFile("a/b.txt").writeText("hello")
+        briefcaseFile(".hidden.txt").writeText("nope")
+        briefcaseFile("draft.briefcase-part").writeText("half")
+        val entries = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL).getJSONArray("entries")
+        val byPath = (0 until entries.length()).associate { entries.getJSONObject(it).getString("path") to entries.getJSONObject(it) }
+        assertEquals(setOf("a", "a/b.txt"), byPath.keys)
+        assertTrue(byPath.getValue("a").getBoolean("dir"))
+        val expect = MessageDigest.getInstance("SHA-256").digest("hello".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        assertEquals(expect, byPath.getValue("a/b.txt").getString("hash"))
+        assertEquals(5L, byPath.getValue("a/b.txt").getLong("size"))
+    }
+
+    @Test fun scanCreatesAMissingBriefcase() {
+        val scanned = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL)
+        assertEquals(0, scanned.getJSONArray("entries").length())
+        assertTrue(File(tmp.root, "Documents/My Briefcase").isDirectory)
+    }
+
+    @Test fun renameStaysInsideTheBriefcase() {
+        briefcaseFile("a.txt").writeText("x")
+        ft.rename(tmp.root, "Documents/My Briefcase/a.txt", "Documents/My Briefcase/b.txt", briefcase = true)
+        assertTrue(File(tmp.root, "Documents/My Briefcase/b.txt").exists())
+        assertFalse(File(tmp.root, "Documents/My Briefcase/a.txt").exists())
+    }
+
+    @Test(expected = IOException::class)
+    fun renameOutOfTheBriefcaseIsRefused() {
+        briefcaseFile("a.txt").writeText("x")
+        try {
+            ft.rename(tmp.root, "Documents/My Briefcase/a.txt", "Documents/Other.txt", briefcase = true)
+        } finally {
+            assertTrue(File(tmp.root, "Documents/My Briefcase/a.txt").exists())
+        }
+    }
+
+    @Test(expected = IOException::class)
+    fun renameOntoAnExistingFileIsRefused() {
+        briefcaseFile("a.txt").writeText("x")
+        briefcaseFile("b.txt").writeText("y")
+        ft.rename(tmp.root, "Documents/My Briefcase/a.txt", "Documents/My Briefcase/b.txt", briefcase = true)
     }
 
     @Test fun subnets() {

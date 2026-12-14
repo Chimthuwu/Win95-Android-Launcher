@@ -17,6 +17,14 @@ contextBridge.exposeInMainWorld('win95Desktop', {
     pair: (address, code) => ipcRenderer.invoke('phone-pair', String(address || ''), String(code || '')),
     onProgress: (fn) => ipcRenderer.on('phone-progress', (_e, text) => fn(text)),
   },
+  /** My Briefcase automatic sync (briefcase/sync.js, in the main process): status and target. */
+  briefcase: {
+    status: () => ipcRenderer.invoke('briefcase-status'),
+    setTarget: (address, token) => ipcRenderer.invoke('briefcase-set-target', String(address || ''), String(token || '')),
+    clearTarget: () => ipcRenderer.invoke('briefcase-clear-target'),
+    openFolder: () => ipcRenderer.invoke('briefcase-open'),
+    onStatus: (fn) => ipcRenderer.on('briefcase-status', (_e, s) => fn(s)),
+  },
   /** Phone remote control (remote/agent.js): its settings, and the phone once it has linked. */
   remote: {
     status: () => ipcRenderer.invoke('remote-status'),

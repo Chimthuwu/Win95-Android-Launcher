@@ -52,6 +52,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.zIndex
 import dev.win95.launcher.AppEntry
+import dev.win95.launcher.R
 import dev.win95.launcher.ICON_SCALES
 import dev.win95.launcher.MenuItem
 import dev.win95.launcher.MsgIcon
@@ -80,6 +81,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Update -> Art.computer
     WinKind.Icons -> Art.controlPanel
     WinKind.Explorer -> Art.folder
+    WinKind.Briefcase -> ResArt(R.drawable.w95_folder_briefcase)
     WinKind.RecycleBin -> Art.bin
     WinKind.LockScreen -> Art.logonKey
     WinKind.Minesweeper -> Art.mine
@@ -142,6 +144,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Update -> UpdateContent(vm, close)
                             WinKind.Icons -> IconsContent(vm, close)
                             WinKind.Explorer -> ExplorerContent(vm)
+                            WinKind.Briefcase -> BriefcaseContent(vm)
                             WinKind.RecycleBin -> RecycleBinContent(vm)
                             WinKind.LockScreen -> LockScreenContent(vm, close)
                             WinKind.Minesweeper -> MinesweeperContent(vm)

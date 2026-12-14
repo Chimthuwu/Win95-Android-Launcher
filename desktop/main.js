@@ -1,10 +1,13 @@
-const { app, BrowserWindow, Menu, Tray, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, safeStorage, shell } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const installServer = require('./install-server');
 const { findPhones } = require('./discover');
 const { createAgent } = require('./remote/agent');
 const { startUpdates } = require('./update');
 const { createPhoneControl } = require('./phone');
+const { BriefcaseSync } = require('./briefcase/sync');
+const { WsBriefcaseTransport } = require('./briefcase/transport');
 
 const SITE = 'https://windows-95.pages.dev';
 // The editor's web files: in a checkout, ../web; installed, the copy built into the app. Never
@@ -22,8 +25,22 @@ let agent = null;
 let phone = null;
 let tray = null;
 let editor = null;
+let briefcase = null;
+let briefcaseTransport = null;
+let briefcaseStatus = null;
+let remoteStatusText = 'Win95 Launcher Bridge';
+let quitting = false; // true only for an explicit Exit: closing the window just hides it
+let hideNotified = false;
 let update = ''; // the version that is downloaded and waiting
 let restart = null; // restarts into it
+
+/** Tray tooltip: remote-control state plus My Briefcase state, on one line each. */
+function refreshTrayTip() {
+  if (!tray) return;
+  const parts = [remoteStatusText];
+  if (briefcaseStatus) parts.push(`My Briefcase: ${briefcaseStatus.text}`);
+  tray.setToolTip(parts.join('\n'));
+}
 
 function openEditor() {
   if (editor) { editor.show(); editor.focus(); return; }
@@ -38,12 +55,23 @@ function createTray() {
 }
 
 function trayMenu() {
+  if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open', click: openEditor },
-    ...(update ? [{ label: `Restart to update to ${update}`, click: () => restart() }] : []),
+    ...(update ? [{ label: `Restart to update to ${update}`, click: () => { quitting = true; restart(); } }] : []),
     { type: 'separator' },
-    { label: 'Exit', click: () => app.quit() },
+    { label: briefcaseStatus ? `My Briefcase: ${briefcaseStatus.text}` : 'My Briefcase: starting…', enabled: false },
+    { label: 'Open My Briefcase folder', click: () => { if (briefcase) shell.openPath(briefcase.root); } },
+    { type: 'separator' },
+    { label: 'Exit', click: () => { quitting = true; app.quit(); } },
   ]));
+}
+
+function briefcaseChanged(status) {
+  briefcaseStatus = status;
+  trayMenu();
+  refreshTrayTip();
+  if (editor && !editor.isDestroyed()) editor.webContents.send('briefcase-status', status);
 }
 
 function updateReady(version) {
@@ -83,6 +111,21 @@ function createWindow() {
   win.loadFile(path.join(webDir(), 'index.html'));
   editor = win;
   agent.attach(win.webContents);
+  // Closing the window is not exiting: hide to the tray and let background sync
+  // (My Briefcase, phone remote control) carry on. Only Exit — tray, or app.quit()
+  // after quitting is set — really ends the app.
+  win.on('close', (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    win.hide();
+    if (!hideNotified && tray) {
+      hideNotified = true;
+      tray.displayBalloon({
+        title: 'Win95 Launcher Bridge',
+        content: 'Still running in the tray, so My Briefcase keeps syncing. Right-click the tray icon and choose Exit to stop it.',
+      });
+    }
+  });
   win.on('closed', () => { editor = null; });
 }
 
@@ -103,13 +146,70 @@ app.whenReady().then(async () => {
   }
   ipcMain.handle('install-info', () => installServer.info());
   ipcMain.handle('find-phones', () => findPhones(installServer.lanAddress()));
+  // ---- My Briefcase: automatic two-way sync, owned here so it outlives the window.
+  // The phone to sync with arrives two ways: pairing through Network Neighborhood
+  // (agent's onPhoneLink) and typing a connection into the editor (briefcase-set-target).
+  // The last one is kept DPAPI-encrypted in userData, so sync resumes on launch.
+  const briefcaseRootDir = process.env.WIN95_BRIEFCASE_DIR || path.join(app.getPath('documents'), 'My Briefcase');
+  const targetFile = path.join(app.getPath('userData'), 'briefcase-target.json');
+  const hideToken = (s) => {
+    try { return safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null; }
+    catch { return null; }
+  };
+  const revealToken = (s) => {
+    try { return s ? safeStorage.decryptString(Buffer.from(s, 'base64')).toString('utf8') : ''; }
+    catch { return ''; }
+  };
+  const persistBriefcaseTarget = () => {
+    try {
+      const t = briefcaseTransport && briefcaseTransport.target;
+      fs.writeFileSync(targetFile, JSON.stringify(
+        t && t.address ? { address: t.address, token: hideToken(t.token) } : { address: '' },
+      ));
+    } catch { /* sync still works this session */ }
+  };
+  briefcaseTransport = new WsBriefcaseTransport();
+  briefcase = new BriefcaseSync({
+    root: briefcaseRootDir,
+    remote: briefcaseTransport,
+    stateFile: path.join(app.getPath('userData'), 'briefcase-state.json'),
+    onStatus: briefcaseChanged,
+  });
+  ipcMain.handle('briefcase-status', () => briefcase.status());
+  ipcMain.handle('briefcase-set-target', (_e, address, token) => {
+    briefcase.setTarget(String(address || ''), String(token || ''));
+    persistBriefcaseTarget();
+  });
+  ipcMain.handle('briefcase-clear-target', () => {
+    briefcase.clearTarget();
+    persistBriefcaseTarget();
+  });
+  ipcMain.handle('briefcase-open', () => shell.openPath(briefcaseRootDir));
+  await briefcase.start();
+  try {
+    const saved = JSON.parse(fs.readFileSync(targetFile, 'utf8'));
+    const token = revealToken(saved.token);
+    if (saved.address && token) briefcase.setTarget(saved.address, token);
+  } catch { /* first run, or no saved phone yet */ }
+
   agent = createAgent({
-    onChange: (s) => tray && tray.setToolTip(
-      s.connected ? 'Your phone is controlling this PC' : s.enabled ? 'Phone remote control is on' : 'Win95 Launcher Bridge',
-    ),
+    onChange: (s) => {
+      remoteStatusText = s.connected ? 'Your phone is controlling this PC' : s.enabled ? 'Phone remote control is on' : 'Win95 Launcher Bridge';
+      refreshTrayTip();
+    },
+    onPhoneLink: (linked) => {
+      if (!briefcase) return;
+      if (linked) {
+        briefcase.setTarget(linked.address, linked.token);
+        persistBriefcaseTarget();
+      } else {
+        briefcase.clearTarget();
+        persistBriefcaseTarget();
+      }
+    },
   });
   ipcMain.handle('update-status', () => update);
-  ipcMain.handle('update-restart', () => restart && restart());
+  ipcMain.handle('update-restart', () => { quitting = true; if (restart) restart(); });
   phone = createPhoneControl(path.join(app.getPath('userData'), 'scrcpy'), (text) => editor && editor.webContents.send('phone-progress', text));
   ipcMain.handle('phone-start', (_e, address) => phone.start(address));
   ipcMain.handle('phone-pair', (_e, address, code) => phone.pair(address, code));
@@ -123,10 +223,15 @@ app.whenReady().then(async () => {
 });
 
 app.on('will-quit', () => {
+  quitting = true;
+  if (briefcase) briefcase.stop();
   if (agent) agent.stop();
   if (phone) phone.stop();
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // The editor window hides to the tray instead of closing (see createWindow), so
+  // reaching here means there is no tray to come back from — only then does
+  // closing every window end the app. On macOS the tray still exists either way.
+  if (!tray && process.platform !== 'darwin') app.quit();
 });

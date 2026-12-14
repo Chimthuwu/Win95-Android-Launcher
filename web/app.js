@@ -59,6 +59,8 @@ const S = {
 };
 
 let ws = null;
+let currentAddr = '';
+let currentCode = '';
 let wantConnected = false;
 let everConnected = false;
 let lastError = '';
@@ -129,6 +131,8 @@ function connectFromForm() {
 }
 
 function openSocket(addr, code) {
+  currentAddr = addr;
+  currentCode = code;
   setConnectStatus('Connecting…', true);
   let sock;
   try {
@@ -155,7 +159,7 @@ function onClosed(sock, addr, code) {
   clearInterval(pingTimer);
   setLive(false);
   fsFailAll('The connection to the phone was lost.');
-  if (!wantConnected) { show('connect'); return; }
+  if (!wantConnected) { briefcaseTargetOff(); show('connect'); return; }
   if (everConnected) {
     show('connect');
     setConnectStatus('Connection lost. Reconnecting…', true);
@@ -167,8 +171,14 @@ function onClosed(sock, addr, code) {
   }
 }
 
+function briefcaseTargetOff() {
+  const bc = window.win95Desktop && window.win95Desktop.briefcase;
+  if (bc && bc.clearTarget) bc.clearTarget().catch(() => {});
+}
+
 function disconnect() {
   wantConnected = false;
+  briefcaseTargetOff();
   clearTimeout(reconnectTimer);
   if (ws) ws.close();
   show('connect');
@@ -181,9 +191,19 @@ function send(obj) {
 
 function onMessage(msg) {
   switch (msg.type) {
-    case 'welcome':
+    case 'welcome': {
       S.welcome = msg;
       everConnected = true;
+      // Desktop app: the briefcase sync in the main process follows this connection,
+      // so it keeps syncing with the window closed to the tray.
+      const bc = window.win95Desktop && window.win95Desktop.briefcase;
+      if (bc && bc.setTarget) bc.setTarget(currentAddr, currentCode).catch(() => {});
+      break;
+    }
+    case 'briefcase.changed':
+      // The phone's My Briefcase changed underneath us: refresh if we're looking at it.
+      if (FS.loaded && !FS.busy && (FS.path === 'Documents/My Briefcase' || FS.path.startsWith('Documents/My Briefcase/'))) fsOpen(FS.path);
+      break;
       $('#deviceName').textContent = (msg.device && msg.device.name) || 'Phone';
       setLive(true);
       clearInterval(pingTimer);
@@ -928,6 +948,24 @@ async function fsDelete() {
   }
 }
 
+/** My Briefcase: one click to the shared folder; in the desktop app, its live sync status. */
+function setupBriefcase() {
+  const btn = $('#fsBriefcase');
+  if (btn) btn.addEventListener('click', () => { if (!FS.busy) fsOpen('Documents/My Briefcase'); });
+  const bc = window.win95Desktop && window.win95Desktop.briefcase;
+  if (!bc) return;
+  const openPc = $('#bcOpenPc');
+  openPc.classList.remove('hidden');
+  openPc.addEventListener('click', () => bc.openFolder && bc.openFolder().catch(() => {}));
+  const show = (s) => {
+    if (!s) return;
+    const el = $('#bcStatus');
+    if (el) el.textContent = s.text || '';
+  };
+  if (bc.onStatus) bc.onStatus(show);
+  if (bc.status) bc.status().then(show).catch(() => {});
+}
+
 function setupFiles() {
   $('#fsUp').addEventListener('click', () => fsOpen(FS.path.split('/').slice(0, -1).join('/')));
   $('#fsRefresh').addEventListener('click', () => fsOpen(FS.path));
@@ -1143,6 +1181,7 @@ function init() {
   });
 
   setupFiles();
+  setupBriefcase();
   setupControlPhone();
 
   $('#appSearch').addEventListener('input', (e) => { S.appFilter = e.target.value; renderLists(); });

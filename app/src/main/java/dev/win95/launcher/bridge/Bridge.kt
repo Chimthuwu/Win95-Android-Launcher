@@ -79,6 +79,9 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
     /** PC <-> phone file transfer; set before start(). */
     var files: FileTransfer? = null
 
+    /** Watches My Briefcase for changes made on the phone; set before start(). */
+    var briefcase: BriefcaseWatcher? = null
+
     var port: Int = -1
         private set
 
@@ -88,6 +91,7 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
             try {
                 server.start(p)
                 port = server.port
+                briefcase?.start()
                 return true
             } catch (e: IOException) {
                 // port busy, try the next
@@ -96,7 +100,11 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
         return false
     }
 
+    /** Tells every connected PC its My Briefcase folder changed on the phone. */
+    fun broadcastBriefcaseChanged() = broadcast("{\"type\":\"briefcase.changed\"}")
+
     fun stop() {
+        briefcase?.stop()
         server.stop()
         files?.stop()
         authed.clear()

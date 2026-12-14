@@ -29,7 +29,8 @@ phone changes too, the preview follows.
 ## Phone pairing and remote control
 
 The app has one window: it shows a QR code and the pairing code, and once the phone has linked (Network Neighborhood >
-Connect) it becomes the editor. While "Allow" is ticked the app stays in the tray when closed.
+Connect) it becomes the editor. Closing the window hides it to the tray — background work (below) keeps running;
+**Exit** in the tray menu is what stops the app.
 
 | Port | Use |
 |---|---|
@@ -41,6 +42,41 @@ Connect) it becomes the editor. While "Allow" is ticked the app stays in the tra
 code; `box` is the bridge's port and password, AES-256-GCM encrypted. Input travels on the WebRTC data
 channel (`remote/protocol.js`) to `remote/input.ps1` (`SendInput`). The QR code is
 `win95pc://pair?host=&port=&code=&name=`; the phone only accepts home-network addresses from it.
+
+## My Briefcase (automatic two-way sync)
+
+My Briefcase is a shared folder, like the Windows 95 original: add, edit, rename, move or delete a file on either
+device and it appears on the other, with no app open on either side. It runs in this app's main process, so closing
+the editor window (it hides to the tray) does not stop it; **Exit** in the tray menu does. The tray menu shows its
+state and can open the PC folder.
+
+| Side | Folder |
+|---|---|
+| PC | `%USERPROFILE%\Documents\My Briefcase` (or `$WIN95_BRIEFCASE_DIR` for development) |
+| Phone | `Documents/My Briefcase` in shared storage — the **My Briefcase** desktop icon, or any file manager |
+
+Both are ordinary folders in each device's own file manager. How it decides what changed: the PC keeps the last
+state both sides agreed on (`briefcase-state.json` in the app's settings folder) and, on every pass, compares it
+with a fresh hash scan of both folders. Only-one-side-changed propagates; both-changed keeps both versions — the
+PC's under the real name, the phone's beside it as `name (conflict phone 20260830-121500).ext` on both devices —
+and a delete racing an edit brings the edited file back instead of losing it. Renames (files and folders) are
+detected by content, so a move is a move, not a copy. Changes are noticed by a folder watch on the PC, a folder
+watch on the phone (`briefcase.changed`), and a 20-second poll as a safety net, on top of the reconnect scan after
+any time apart. Transfers are chunked (256 KB) and staged through temp files, so a half file never appears under
+its real name; a file locked or busy on one side is retried next pass, not fatal.
+
+Limits, honestly:
+
+* **Home Wi-Fi only.** Sync rides the same unencrypted bridge WebSocket as everything else (pairing-code
+  authenticated, path-checked on the phone, and the sync ops may only touch the briefcase folder). The phone's
+  BridgeGuard still switches the bridge off on another network or after 30 idle minutes; sync then waits, and
+  reconciles when the bridge is on and the phone is reachable again.
+* **Desktop app only.** The browser editor has no background process, so in a browser My Briefcase is just a
+  folder in the manual Files tab. Sync needs this app running (tray is fine).
+* Dotfiles, symlinks and in-flight temp files are not synced. A delete propagated from the PC lands in the
+  phone's Recycle Bin (undoable on the phone); a delete on the PC is gone from the PC for good, as in Windows.
+* The first sync hashes both folders once. After that, unchanged large files are not re-read (size + time +
+  cached hash on both sides).
 
 ## Control Phone (the phone on the PC)
 
@@ -97,7 +133,11 @@ and drops silent clients after 60 s.
 | PC -> phone | `fs.list {req,path}` | list a folder of the phone's shared storage (`""` = root, shown as `C:\`) |
 | PC -> phone | `fs.read {req,path,offset}` | read up to 256 KB of a file -> `fs.data {req,offset,size,data(base64),eof}` |
 | PC -> phone | `fs.write {req,path,offset,data,last}` | append to `<name>.part`; on `last` it is renamed (to `name (2).ext` if taken) -> `fs.ok` |
-| PC -> phone | `fs.mkdir {req,path}`, `fs.delete {req,path}` | new folder / delete (folders recursively) -> `fs.ok` |
+| PC -> phone | `fs.write {req,path,offset,data,last,replace:true,briefcase:true}` | My Briefcase sync: stages to `<name>.briefcase-part` and replaces the target on `last` -> `fs.ok {path,size,mtime,hash}` |
+| PC -> phone | `fs.scan {req,path}` | recursive listing for sync -> `fs.scan {req,path,entries:[{path,dir,size,mtime,hash}]}` |
+| PC -> phone | `fs.rename {req,path,to,briefcase:true}` | move/rename inside My Briefcase (refused outside it, and onto an existing name) -> `fs.ok` |
+| PC -> phone | `fs.mkdir {req,path}`, `fs.delete {req,path}` | new folder / delete (to the phone's Recycle Bin) -> `fs.ok` |
+| phone -> PC | `briefcase.changed` | My Briefcase changed on the phone; reconcile now |
 | phone -> PC | `fs.error {req,message}` | a file request failed; paths outside shared storage are always refused |
 | phone -> PC | `welcome {protocol, app, version, device}` | login OK |
 | phone -> PC | `layout {desktopW, desktopH, top, nav, padX, cellW, cellH, taskbar, cols, rows}` | grid geometry in dp |

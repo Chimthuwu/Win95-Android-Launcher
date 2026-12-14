@@ -18,7 +18,7 @@ const { lanAddress } = require('../install-server');
 
 const MAX_DEVICES = 10;
 
-function createAgent({ input = createInput(), port = p.PORT, onChange = () => {} } = {}) {
+function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}, onPhoneLink = () => {} } = {}) {
   const file = path.join(app.getPath('userData'), 'remote.json');
   let settings = { enabled: false, code: p.newCode() };
   try {
@@ -97,6 +97,11 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   });
 
   const send = (channel, value) => { if (page && !page.isDestroyed()) page.send(channel, value); };
+
+  /** Whoever needs the phone's bridge address the moment it links (My Briefcase sync). */
+  function notifyPhoneLink() {
+    try { onPhoneLink(phone); } catch { /* a listener must not break pairing */ }
+  }
 
   function changed() {
     send('remote-status', status());
@@ -242,6 +247,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     settings.devices = settings.devices.filter((d) => identity.idOf(d.key) !== deviceId);
     settings.code = p.newCode();
     phone = null;
+    notifyPhoneLink();
     save();
     if (cloud) cloud.devicesChanged();
     disconnect();
@@ -257,6 +263,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     const link = (address, token, device) => {
       phone = { address, token };
       send('remote-phone', phone);
+      notifyPhoneLink();
       return pair(device);
     };
     server = createServer({ code: () => settings.code, answer: (sdp) => answer(sdp), link, port });
@@ -280,6 +287,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     host = null;
     connected = false;
     phone = null;
+    notifyPhoneLink();
     input.releaseAll();
     showBanner(false);
   }
@@ -333,6 +341,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     settings.code = p.newCode();
     settings.devices = []; // every phone has to pair again
     phone = null;
+    notifyPhoneLink();
     save();
     if (cloud) cloud.devicesChanged();
     disconnect();
@@ -352,6 +361,8 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
 
   return {
     status,
+    /** The phone that linked ({address, token}), or null. */
+    phone: () => phone,
     enable,
     newCode,
     setAnywhere,

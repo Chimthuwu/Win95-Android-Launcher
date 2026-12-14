@@ -44,6 +44,7 @@ import dev.win95.launcher.remote.RemoteActivity
 import dev.win95.launcher.ui.Art
 import dev.win95.launcher.ui.IconRes
 import dev.win95.launcher.ui.PixelArt
+import dev.win95.launcher.ui.ResArt
 import dev.win95.launcher.ui.TASKBAR_DP
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -56,6 +57,7 @@ import kotlin.math.roundToInt
 private const val KEY_CONFIG = "config"
 private const val KEY_SEEDED = "seeded"
 private const val KEY_NETWORK_ADDED = "network_icon_added"
+private const val KEY_BRIEFCASE_ADDED = "briefcase_icon_added"
 /** The PC's last address and pairing code; kept with the other secrets, out of backups. */
 private const val KEY_PC_ADDRESS = "pc_address"
 private const val KEY_PC_CODE = "pc_code"
@@ -98,7 +100,7 @@ private const val KEY_ICON_STYLE = "icon_style"
 private const val KEY_APP_ICON_STYLES = "app_icon_styles"
 
 // Desktop order on first run: down the left edge, top to bottom.
-private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_NETWORK, SYS_BIN)
+private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_BRIEFCASE, SYS_NETWORK, SYS_BIN)
 /** Desktop icons one build added that don't belong there: taken off again on start. */
 private val RETIRED_IDS = setOf("sys:mypc", "sys:mines", "sys:solitaire")
 
@@ -330,6 +332,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             persist()
         }
         prefs.edit().putBoolean(KEY_NETWORK_ADDED, true).apply()
+        if (!prefs.getBoolean(KEY_BRIEFCASE_ADDED, false)) {
+            // Desktops made before My Briefcase existed get it once, under My Documents.
+            if (desktop.none { it.id == SYS_BRIEFCASE }) {
+                val docs = desktop.firstOrNull { it.id == SYS_DOCS && it.col >= 0 }
+                val cell = if (docs != null) nearestFree(docs.col, docs.row + 1, takenCells()) else firstFree(takenCells())
+                desktop.add(DesktopSlot(SYS_BRIEFCASE, cell?.first ?: -1, cell?.second ?: -1))
+                persist()
+            }
+            prefs.edit().putBoolean(KEY_BRIEFCASE_ADDED, true).apply()
+        }
         if (desktop.removeAll { it.id in RETIRED_IDS }) persist()
         // (Older versions kept it with the other settings: move it over once.)
         prefs.getString(KEY_BRIDGE_TOKEN, null)?.let { old ->
@@ -545,6 +557,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun baseArt(id: String): PixelArt = when (id) {
         SYS_COMPUTER -> Art.computer
         SYS_DOCS -> Art.folder
+        SYS_BRIEFCASE -> ResArt(R.drawable.w95_folder_briefcase)
         SYS_NETWORK -> Art.network
         else -> if (files.binItems.isEmpty()) Art.bin else Art.binFull
     }
@@ -552,6 +565,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun baseLabel(id: String): String? = when (id) {
         SYS_COMPUTER -> "My Computer"
         SYS_DOCS -> "My Documents"
+        SYS_BRIEFCASE -> "My Briefcase"
         SYS_BIN -> "Recycle Bin"
         SYS_NETWORK -> "Network Neighborhood"
         else -> if (isFolderId(id)) folderOf(id)?.name else apps.firstOrNull { it.id == id }?.label
@@ -855,6 +869,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             root = { if (files.hasFileAccess()) files.storageRoot else null },
             onChanged = { viewModelScope.launch { files.explorerDir?.let { files.browse(it) }; files.refreshRecycleBin() } },
         )
+        b.briefcase = dev.win95.launcher.bridge.BriefcaseWatcher(
+            root = { if (files.hasFileAccess()) files.briefcaseDir else null },
+            onChanged = { b.broadcastBriefcaseChanged() },
+        )
         if (b.start(Bridge.DEFAULT_PORT)) {
             bridge = b
             startAlias()
@@ -1145,6 +1163,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         when (id) {
             SYS_COMPUTER -> openWindow(WinKind.MyComputer)
             SYS_DOCS -> files.openExplorer()
+            SYS_BRIEFCASE -> files.openBriefcase()
             SYS_NETWORK -> openWindow(WinKind.Network)
             SYS_BIN -> files.openRecycleBin()
             else -> if (isFolderId(id)) {

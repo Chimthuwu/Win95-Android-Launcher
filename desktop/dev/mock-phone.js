@@ -68,7 +68,7 @@ function appIcon(seed) {
   });
 }
 function sysIcon(kind) {
-  const col = { computer: [0, 128, 128], folder: [255, 255, 0], bin: [192, 192, 192] }[kind];
+  const col = { computer: [0, 128, 128], folder: [255, 255, 0], bin: [192, 192, 192], briefcase: [128, 64, 0] }[kind];
   return png(16, 16, (x, y) => (x < 1 || y < 2 || x > 14 || y > 13 ? [0, 0, 0, 0] : x === 1 || y === 2 || x === 14 || y === 13 ? [0, 0, 0, 255] : [...col, 255]));
 }
 
@@ -78,6 +78,7 @@ const APP_NAMES = ['Calculator', 'Calendar', 'Camera', 'Chrome', 'Clock', 'Conta
 const items = [
   { id: 'sys:computer', label: 'My Computer', kind: 'sys', icon: sysIcon('computer').toString('base64') },
   { id: 'sys:docs', label: 'My Documents', kind: 'sys', icon: sysIcon('folder').toString('base64') },
+  { id: 'sys:briefcase', label: 'My Briefcase', kind: 'sys', icon: sysIcon('briefcase').toString('base64') },
   { id: 'sys:bin', label: 'Recycle Bin', kind: 'sys', icon: sysIcon('bin').toString('base64') },
   ...APP_NAMES.map((n, i) => ({ id: `app:com.example.${n.toLowerCase().replace(/\W/g, '')}/.Main`, label: n, kind: 'app', icon: appIcon(i).toString('base64') })),
 ];
@@ -89,7 +90,7 @@ let config = {
   v: 1,
   theme: { wallpaper: '#008080', titleStart: '#000080', titleEnd: '#1084D0', label: '#FFFFFF', highlight: '#000080' },
   desktop: [
-    { id: 'sys:computer', col: 0, row: 0 }, { id: 'sys:docs', col: 0, row: 1 }, { id: 'sys:bin', col: 0, row: 2 },
+    { id: 'sys:computer', col: 0, row: 0 }, { id: 'sys:docs', col: 0, row: 1 }, { id: 'sys:briefcase', col: 0, row: 2 }, { id: 'sys:bin', col: 0, row: 3 },
     { id: items[3].id, col: 1, row: 0 }, { id: items[5].id, col: 2, row: 0 }, { id: items[7].id, col: 3, row: 0 },
   ],
   labels: {},

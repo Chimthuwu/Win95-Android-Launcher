@@ -31,6 +31,7 @@ publishes the website.
 | Recycle Bin | Drop an app shortcut on it to remove the shortcut from the desktop. |
 | My Computer | Window with a disk-usage readout, a floppy that errors out, and Control Panel (= Android Settings). |
 | My Documents | Opens Downloads. |
+| My Briefcase | A folder shared with the PC: changes sync automatically both ways (see below). |
 | Taskbar | Start button, a task button per open window (tap = restore / minimise), tray with battery and clock. |
 | Start menu | Programs (every installed app; hold one for *Create Shortcut*), Documents, Settings, Find, Help, Run, Shut Down. |
 | Run… | Type an app name, a URL, or `cmd`, `explorer`, `control`, `winver`. |
@@ -95,6 +96,13 @@ screen, which can't be controlled from the phone; a PC that was shut down also n
 
 **Lost a phone?** Press **New code** on the PC (or **Remove** beside the phone, which also changes the code).
 
+**My Briefcase** is automatic: `%USERPROFILE%\Documents\My Briefcase` on the PC and `Documents/My Briefcase` on the
+phone (the My Briefcase desktop icon) are one folder. Files added, edited, renamed, moved or deleted on either side
+appear on the other — with the PC app in the tray and no window open on the phone. If both sides change the same
+file while apart, neither is lost: the phone's version is kept beside it as a `(conflict phone …)` copy. Sync runs
+inside the desktop app (closing its window hides it to the tray; **Exit** stops sync), over the same home-Wi-Fi
+bridge connection. See [desktop/README.md](desktop/README.md#my-briefcase-automatic-two-way-sync).
+
 **From another network:** pair once on Wi-Fi, tick **Also allow from anywhere** on the PC, and Network
 Neighborhood shows the PC online wherever you are. It needs the small Cloudflare service in
 [cloud/README.md](cloud/README.md).
@@ -132,6 +140,5 @@ so it stops if Android kills the launcher.
 * Windows can't be resized; there's no maximise.
 * Custom labels apply to desktop shortcuts only (not the Start menu list).
 * The browser route has no QR pairing: type the address shown on the phone.
-* Not built yet: sending files to the phone, remote launch from the PC UI beyond "Open on phone",
-  notification/media mirroring, screen mirroring.
+* Not built yet: notification/media mirroring.
 * Desktop positions reset to a fresh packing if the grid shrinks (e.g. rotating to landscape).

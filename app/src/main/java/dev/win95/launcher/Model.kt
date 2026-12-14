@@ -10,6 +10,7 @@ const val SYS_COMPUTER = "sys:computer"
 const val SYS_DOCS = "sys:docs"
 const val SYS_BIN = "sys:bin"
 const val SYS_NETWORK = "sys:network"
+const val SYS_BRIEFCASE = "sys:briefcase"
 
 /** An always-open strip of program icons along one edge of the desktop (Display Properties). */
 enum class ProgramsBar(val label: String) { Off("Off"), Left("Left"), Right("Right") }
@@ -71,6 +72,7 @@ sealed class WinKind(val title: String) {
     data object Update : WinKind("Windows Update")
     data object Icons : WinKind("Icons")
     data object Explorer : WinKind("Exploring")
+    data object Briefcase : WinKind("My Briefcase")
     data object LockScreen : WinKind("Lock Screen Properties")
     data class Message(val caption: String, val text: String, val icon: MsgIcon) : WinKind(caption)
     data class Rename(val path: String) : WinKind("Rename")
