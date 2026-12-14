@@ -1,6 +1,8 @@
 'use strict';
 /*
- * My Suitcase — the Windows desktop shortcut to the My Briefcase folder.
+ * My Briefcase — the Windows desktop shortcut to the My Briefcase folder,
+ * named as classic Windows 95 named it. (0.5.1 briefly called it "My
+ * Suitcase"; LEGACY_NAMES below migrates those shortcuts in place.)
  *
  * A plain .lnk on the user's desktop, pointing at explorer.exe with the
  * briefcase folder as its argument: double-clicking opens the real folder in
@@ -10,7 +12,7 @@
  *
  * Ownership: a shortcut is ours only if its description carries OWNER_MARKER
  * (the installer.nsh uninstall check looks for the same token). An existing
- * "My Suitcase.lnk" without the marker is somebody else's file: it is never
+ * "My Briefcase.lnk" without the marker is somebody else's file: it is never
  * overwritten or deleted; create() reports 'conflict' and the UI offers the
  * alternate name instead. Removing checks ownership the same way.
  *
@@ -25,9 +27,11 @@ const path = require('path');
 
 const OWNER_MARKER = 'win95-bridge-suitcase-owner-v1';
 const OWNER_ID = 'dev.win95.launcher.bridge.suitcase';
-const DEFAULT_NAME = 'My Suitcase';
-const ALT_NAME = 'My Suitcase (Win95)';
+const DEFAULT_NAME = 'My Briefcase';
+const ALT_NAME = 'My Briefcase (Win95)';
 const BACKGROUND_ARG = '--background';
+/** 0.5.1 called the shortcut "My Suitcase"; map those names (and their files) forward. */
+const LEGACY_NAMES = { 'My Suitcase': 'My Briefcase', 'My Suitcase (Win95)': 'My Briefcase (Win95)' };
 
 class SuitcaseManager {
   constructor({
@@ -59,15 +63,18 @@ class SuitcaseManager {
     this.exists = exists;
     this.removeFile = removeFile;
     this.settings = this._load();
+    if (this._nameMigrated) this._save();
   }
 
   _load() {
     const defaults = { shortcutEnabled: true, shortcutName: DEFAULT_NAME, startupEnabled: true };
     try {
       const saved = JSON.parse(this.readFile(this.settingsFile));
+      const savedName = typeof saved.shortcutName === 'string' && saved.shortcutName ? saved.shortcutName : DEFAULT_NAME;
+      this._nameMigrated = Boolean(LEGACY_NAMES[savedName]);
       return {
         shortcutEnabled: saved.shortcutEnabled !== false,
-        shortcutName: typeof saved.shortcutName === 'string' && saved.shortcutName ? saved.shortcutName : DEFAULT_NAME,
+        shortcutName: LEGACY_NAMES[savedName] || savedName,
         startupEnabled: saved.startupEnabled !== false,
       };
     } catch {
@@ -103,7 +110,7 @@ class SuitcaseManager {
       target: this.explorerPath,
       args: `"${this.folderDir}"`,
       workingDirectory: this.folderDir,
-      description: `My Suitcase — opens ${this.folderDir} (${OWNER_MARKER})`,
+      description: `My Briefcase — opens ${this.folderDir} (${OWNER_MARKER})`,
       icon: this.iconPath,
       iconIndex: 0,
       appUserModelId: OWNER_ID,
@@ -111,7 +118,24 @@ class SuitcaseManager {
     if (ok === false) throw new Error('Windows refused to create the shortcut.');
   }
 
+  /**
+   * Move an owned legacy "My Suitcase" shortcut to the current name.
+   * Only ever touches files carrying our owner marker; if the new name is
+   * taken by a foreign shortcut, the legacy one is left exactly where it is.
+   */
+  _migrateLegacyShortcut() {
+    const current = this.settings.shortcutName;
+    const legacy = Object.keys(LEGACY_NAMES).find((old) => LEGACY_NAMES[old] === current);
+    if (!legacy) return;
+    if (this._readExisting(legacy).state !== 'owned') return;
+    const fresh = this._readExisting(current).state;
+    if (fresh === 'foreign') return;
+    if (fresh === 'missing') this._write(current, 'create');
+    this.removeFile(this.shortcutPath(legacy));
+  }
+
   create(name) {
+    this._migrateLegacyShortcut();
     const targetName = name || this.settings.shortcutName;
     const existing = this._readExisting(targetName);
     if (existing.state === 'foreign') return { ok: false, state: 'conflict', name: targetName };
@@ -120,7 +144,7 @@ class SuitcaseManager {
       // Electron's 'replace' refuses to create a file that is not already there.
       this._write(targetName, existing.state === 'missing' ? 'create' : 'update');
     } catch (e) {
-      console.error('My Suitcase shortcut:', e.message);
+      console.error('My Briefcase shortcut:', e.message);
       return { ok: false, state: 'error', name: targetName, message: e.message };
     }
     if (targetName !== this.settings.shortcutName) {

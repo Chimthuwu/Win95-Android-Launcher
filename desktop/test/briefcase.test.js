@@ -678,7 +678,7 @@ test('pairing survives a simulated shutdown and the transport reconnects to the 
 });
 
 // ---------------------------------------------------------------------------------------------
-// My Suitcase shortcut + startup settings
+// My Briefcase desktop shortcut + startup settings
 // ---------------------------------------------------------------------------------------------
 
 /** Fake .lnk store: the file is JSON, readLink parses it back like the real COM reader. */
@@ -723,7 +723,7 @@ test('suitcase: first launch creates the shortcut; relaunch updates ours in plac
   const st = mgr.ensureOnLaunch();
   assert.equal(st.shortcutState, 'owned');
   assert.equal(st.shortcutEnabled, true);
-  const lnk = path.join(desktopDir, 'My Suitcase.lnk');
+  const lnk = path.join(desktopDir, 'My Briefcase.lnk');
   assert.ok(fs.existsSync(lnk));
   const w = links.written.at(-1);
   assert.equal(w.options.target, 'C:\\Windows\\explorer.exe');
@@ -734,9 +734,9 @@ test('suitcase: first launch creates the shortcut; relaunch updates ours in plac
   assert.equal(fs.readdirSync(desktopDir).filter((f) => f.endsWith('.lnk')).length, 1);
 });
 
-test('suitcase: a foreign My Suitcase.lnk is never overwritten or removed', (t) => {
+test('suitcase: a foreign My Briefcase.lnk is never overwritten or removed', (t) => {
   const { mgr, desktopDir } = makeSuitcase(t);
-  const lnk = path.join(desktopDir, 'My Suitcase.lnk');
+  const lnk = path.join(desktopDir, 'My Briefcase.lnk');
   fs.writeFileSync(lnk, 'someone elses shortcut');
   assert.equal(mgr.create().state, 'conflict');
   assert.equal(fs.readFileSync(lnk, 'utf8'), 'someone elses shortcut');
@@ -745,8 +745,8 @@ test('suitcase: a foreign My Suitcase.lnk is never overwritten or removed', (t) 
   // The safe way out: the alternate name.
   const alt = mgr.createAlternate();
   assert.equal(alt.ok, true);
-  assert.ok(fs.existsSync(path.join(desktopDir, 'My Suitcase (Win95).lnk')));
-  assert.equal(mgr.status().shortcutName, 'My Suitcase (Win95)');
+  assert.ok(fs.existsSync(path.join(desktopDir, 'My Briefcase (Win95).lnk')));
+  assert.equal(mgr.status().shortcutName, 'My Briefcase (Win95)');
 });
 
 test('suitcase: removing the shortcut leaves every file in the folder alone', (t) => {
@@ -754,7 +754,7 @@ test('suitcase: removing the shortcut leaves every file in the folder alone', (t
   mgr.create();
   const gone = mgr.remove();
   assert.equal(gone.state, 'removed');
-  assert.ok(!fs.existsSync(path.join(desktopDir, 'My Suitcase.lnk')));
+  assert.ok(!fs.existsSync(path.join(desktopDir, 'My Briefcase.lnk')));
   assert.equal(read(folderDir, 'precious.txt'), 'do not delete');
   assert.equal(mgr.remove().state, 'missing'); // safe to call again
 });
@@ -762,14 +762,14 @@ test('suitcase: removing the shortcut leaves every file in the folder alone', (t
 test('suitcase: a deleted shortcut is recreated on launch; disabling creation persists', (t) => {
   const { mgr, desktopDir } = makeSuitcase(t);
   mgr.create();
-  fs.rmSync(path.join(desktopDir, 'My Suitcase.lnk'));
+  fs.rmSync(path.join(desktopDir, 'My Briefcase.lnk'));
   mgr.ensureOnLaunch();
-  assert.ok(fs.existsSync(path.join(desktopDir, 'My Suitcase.lnk')), 'recreated after external deletion');
+  assert.ok(fs.existsSync(path.join(desktopDir, 'My Briefcase.lnk')), 'recreated after external deletion');
   mgr.setShortcutEnabled(false);
-  fs.rmSync(path.join(desktopDir, 'My Suitcase.lnk'));
+  fs.rmSync(path.join(desktopDir, 'My Briefcase.lnk'));
   const st = mgr.ensureOnLaunch();
   assert.equal(st.shortcutState, 'disabled');
-  assert.ok(!fs.existsSync(path.join(desktopDir, 'My Suitcase.lnk')));
+  assert.ok(!fs.existsSync(path.join(desktopDir, 'My Briefcase.lnk')));
   // Settings survive a restart of the manager (new instance, same file).
   const again = new SuitcaseManager({
     settingsFile: mgr.settingsFile, desktopDir, folderDir: mgr.folderDir, iconPath: mgr.iconPath,
@@ -777,6 +777,26 @@ test('suitcase: a deleted shortcut is recreated on launch; disabling creation pe
   });
   assert.equal(again.settings.shortcutEnabled, false);
   assert.equal(again.settings.startupEnabled, true);
+});
+
+test('suitcase: a legacy owned My Suitcase shortcut migrates to My Briefcase', (t) => {
+  const { mgr, desktopDir, folderDir } = makeSuitcase(t);
+  // Simulate a 0.5.1 desktop: our owned "My Suitcase" shortcut + settings naming it.
+  mgr.writeLink(path.join(desktopDir, 'My Suitcase.lnk'), 'create', {
+    target: 'C:\\Windows\\explorer.exe', args: `"${folderDir}"`,
+    description: `My Suitcase — opens ${folderDir} (${OWNER_MARKER})`, icon: 'x.ico', appUserModelId: 'dev.win95.launcher.bridge.suitcase',
+  });
+  fs.writeFileSync(mgr.settingsFile, JSON.stringify({ shortcutEnabled: true, shortcutName: 'My Suitcase', startupEnabled: true }));
+  const migrated = new SuitcaseManager({
+    settingsFile: mgr.settingsFile, desktopDir, folderDir, iconPath: mgr.iconPath,
+    writeLink: mgr.writeLink, readLink: mgr.readLink, setLoginItem: mgr.setLoginItem,
+  });
+  assert.equal(migrated.settings.shortcutName, 'My Briefcase');
+  const st = migrated.ensureOnLaunch();
+  assert.equal(st.shortcutState, 'owned');
+  assert.ok(fs.existsSync(path.join(desktopDir, 'My Briefcase.lnk')), 'new-name shortcut created');
+  assert.ok(!fs.existsSync(path.join(desktopDir, 'My Suitcase.lnk')), 'legacy shortcut moved, not duplicated');
+  assert.equal(read(folderDir, 'precious.txt'), 'do not delete');
 });
 
 test('suitcase: startup setting drives the login item (background arg for tray-only launch)', (t) => {

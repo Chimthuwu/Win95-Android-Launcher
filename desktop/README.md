@@ -74,16 +74,18 @@ every path in the phone's manifest before using it locally. The saved phone pair
 shutdowns, and is cleared only by removing the device, changing the pairing code, or **Forget this phone** in
 settings.
 
-### My Suitcase, and starting at sign-in
+### The desktop shortcut, and starting at sign-in
 
-On the Windows desktop the folder appears as **My Suitcase**: a shortcut (created on first launch) with a
-Windows 95 briefcase icon, opening `%USERPROFILE%\Documents\My Briefcase` in Explorer. It is a plain shortcut to
-the real folder — not an app window, not a second copy — and it works whether or not the Bridge is running.
-Settings (in the editor's connect window, under **My Suitcase & sign-in**) control both behaviours below:
+On the Windows desktop the folder appears as **My Briefcase** — named as classic Windows 95 named it: a shortcut
+(created on first launch, and migrated from the “My Suitcase” name 0.5.1 briefly used) with a Windows 95 briefcase
+icon, opening `%USERPROFILE%\Documents\My Briefcase` in Explorer. Explorer's title bar will still read “My
+Briefcase” when open, because that is the folder's real name. It is a plain shortcut to the real folder — not an
+app window, not a second copy — and it works whether or not the Bridge is running.
+Settings (in the editor's connect window, under **My Briefcase & sign-in**) control both behaviours below:
 
-* **Create My Suitcase on my desktop** (on by default): create it, remove it (files are never touched), or
+* **Create My Briefcase on my desktop** (on by default): create it, remove it (files are never touched), or
   recreate it if it goes missing. If a shortcut with that name already exists that isn't ours, it is left alone
-  and you can create **My Suitcase (Win95)** instead. Uninstalling the Bridge removes only our own shortcut.
+  and you can create **My Briefcase (Win95)** instead. Uninstalling the Bridge removes only our own shortcut.
 * **Start Win95 Launcher Bridge when I sign in to Windows** (on by default in the installed app): at sign-in the
   Bridge starts in the tray only — sync engine running, saved phone restored and reconnecting — with no editor
   window. Launching it yourself still opens the editor. (In a dev checkout the checkbox is stored but only the
