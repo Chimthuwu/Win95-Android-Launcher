@@ -1,8 +1,8 @@
-version: 0.5.1
+version: 0.5.2
 files:
-  - url: https://github.com/Chimthuwu/Win95-Android-Launcher/releases/download/desktop-v0.5.1/Win95-Launcher-Bridge-Setup.exe
-    sha512: 7kyNp1BViQo8BOVW7KAmeObzrJZZszAv74dQQ2dg8IlGyKK0yHmcbitQTYssO29/3QUedoHqwcfb2RYC/7siWw==
-    size: 121807639
-path: https://github.com/Chimthuwu/Win95-Android-Launcher/releases/download/desktop-v0.5.1/Win95-Launcher-Bridge-Setup.exe
-sha512: 7kyNp1BViQo8BOVW7KAmeObzrJZZszAv74dQQ2dg8IlGyKK0yHmcbitQTYssO29/3QUedoHqwcfb2RYC/7siWw==
-releaseDate: '2026-12-14T16:46:44.162Z'
+  - url: https://github.com/Chimthuwu/Win95-Android-Launcher/releases/download/desktop-v0.5.2/Win95-Launcher-Bridge-Setup.exe
+    sha512: wswdmHWJln739GKJ1r9VkQ5qMFvI2FijU7G88OH71Vjw4GiXvpFSjXpv9pq1LqqcysJlWG2mYZV8zBsLGkkSuw==
+    size: 121807939
+path: https://github.com/Chimthuwu/Win95-Android-Launcher/releases/download/desktop-v0.5.2/Win95-Launcher-Bridge-Setup.exe
+sha512: wswdmHWJln739GKJ1r9VkQ5qMFvI2FijU7G88OH71Vjw4GiXvpFSjXpv9pq1LqqcysJlWG2mYZV8zBsLGkkSuw==
+releaseDate: '2026-12-14T17:53:51.888Z'
