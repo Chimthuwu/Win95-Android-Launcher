@@ -199,8 +199,9 @@ class FileTransfer(
         if (!dir.isDirectory) throw IOException("That folder no longer exists.")
         val arr = JSONArray()
         dir.walkTopDown()
+            // onEnter prunes hidden folders; the filter also drops hidden files.
             .onEnter { it.name.isEmpty() || !it.name.startsWith(".") }
-            .filter { it != dir && !it.name.endsWith(PART_SUFFIX) }
+            .filter { it != dir && !it.name.startsWith(".") && !it.name.endsWith(PART_SUFFIX) }
             .sortedBy { relOf(dir, it) }
             .forEach { f ->
                 val e = JSONObject()
