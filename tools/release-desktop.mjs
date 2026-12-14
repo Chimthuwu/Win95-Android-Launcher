@@ -43,7 +43,8 @@ if (!manifest.includes(`version: ${version}\n`)) throw new Error('desktop/dist i
 // 2. Publish to GitHub Releases
 const NOTES = "The PC app for Win95 Launcher: edit your phone's desktop and theme, send files between your PC and phone, " +
   'control this PC from your phone, and keep a folder in sync both ways: **My Briefcase** (`Documents/My Briefcase` on ' +
-  'the PC and on the phone) copies changes automatically, even with the app closed to the tray. ' +
+  'the PC and on the phone — the PC side gets a **My Suitcase** shortcut on your desktop) copies changes automatically, ' +
+  'even with the app closed to the tray or started at sign-in. ' +
   'Connect by scanning the QR code, and the app updates itself from then on.\n\n' +
   'Windows may say "Windows protected your PC" the first time, because the installer is not code-signed: click **More info → Run anyway**.';
 const assets = [exe, exe + '.blockmap']; // the blockmap lets an update download only what changed

@@ -948,6 +948,51 @@ async function fsDelete() {
   }
 }
 
+/** My Suitcase settings (desktop app only): desktop shortcut + sign-in start + pairing. */
+function setupSuitcase() {
+  const suitcase = window.win95Desktop && window.win95Desktop.suitcase;
+  const bc = window.win95Desktop && window.win95Desktop.briefcase;
+  if (!suitcase) return;
+  $('#suitcaseSettings').classList.remove('hidden');
+  const render = (s) => {
+    if (!s) return;
+    $('#suitcaseOn').checked = !!s.shortcutEnabled;
+    const startup = $('#startupOn');
+    startup.checked = !!s.startupEnabled;
+    startup.disabled = !s.startupSupported;
+    const stateText = {
+      owned: `“${s.shortcutName}” is on your desktop, opening ${s.folderDir}.`,
+      missing: 'No My Suitcase shortcut right now — Create shortcut puts it back.',
+      conflict: `There is already a “${s.shortcutName}” on your desktop that isn’t ours, so we left it alone. Create it under another name instead:`,
+      disabled: 'My Suitcase shortcut creation is off.',
+    }[s.shortcutState] || '';
+    $('#suitcaseStatus').textContent = stateText + (!s.startupSupported ? ' Sign-in start is available in the installed app.' : '');
+    $('#suitcaseAlt').classList.toggle('hidden', s.shortcutState !== 'conflict');
+    $('#suitcaseCreate').disabled = s.shortcutState === 'owned' || !s.shortcutEnabled;
+    $('#suitcaseRemove').disabled = s.shortcutState !== 'owned';
+  };
+  const refresh = () => suitcase.status().then(render).catch(() => {});
+  suitcase.status().then(render).catch(() => {});
+  $('#suitcaseOn').addEventListener('change', (e) => suitcase.setShortcutEnabled(e.target.checked).then(render).catch(() => {}));
+  $('#startupOn').addEventListener('change', (e) => suitcase.setStartup(e.target.checked).then(render).catch(() => {}));
+  $('#suitcaseCreate').addEventListener('click', () => suitcase.create().then(render).catch(() => {}));
+  $('#suitcaseAlt').addEventListener('click', () => suitcase.createAlternate().then(render).catch(() => {}));
+  $('#suitcaseRemove').addEventListener('click', () => {
+    if (confirm('Remove the My Suitcase shortcut from your desktop? Your files stay right where they are.')) {
+      suitcase.remove().then(render).catch(() => {});
+    }
+  });
+  if (bc) {
+    $('#bcFolder').addEventListener('click', () => bc.openFolder && bc.openFolder().catch(() => {}));
+    $('#bcForget').addEventListener('click', () => {
+      if (confirm('Forget the saved phone? My Briefcase will stop syncing until you pair again.')) {
+        bc.forget().catch(() => {});
+        refresh();
+      }
+    });
+  }
+}
+
 /** My Briefcase: one click to the shared folder; in the desktop app, its live sync status. */
 function setupBriefcase() {
   const btn = $('#fsBriefcase');
@@ -961,6 +1006,8 @@ function setupBriefcase() {
     if (!s) return;
     const el = $('#bcStatus');
     if (el) el.textContent = s.text || '';
+    const pair = $('#bcPairStatus');
+    if (pair) pair.textContent = s.text ? 'My Briefcase: ' + s.text : '';
   };
   if (bc.onStatus) bc.onStatus(show);
   if (bc.status) bc.status().then(show).catch(() => {});
@@ -1182,6 +1229,7 @@ function init() {
 
   setupFiles();
   setupBriefcase();
+  setupSuitcase();
   setupControlPhone();
 
   $('#appSearch').addEventListener('input', (e) => { S.appFilter = e.target.value; renderLists(); });

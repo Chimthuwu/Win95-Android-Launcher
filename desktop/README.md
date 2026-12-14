@@ -62,8 +62,32 @@ PC's under the real name, the phone's beside it as `name (conflict phone 2026083
 and a delete racing an edit brings the edited file back instead of losing it. Renames (files and folders) are
 detected by content, so a move is a move, not a copy. Changes are noticed by a folder watch on the PC, a folder
 watch on the phone (`briefcase.changed`), and a 20-second poll as a safety net, on top of the reconnect scan after
-any time apart. Transfers are chunked (256 KB) and staged through temp files, so a half file never appears under
-its real name; a file locked or busy on one side is retried next pass, not fatal.
+any time apart. Transfers are chunked (256 KB) and staged through temp files whose size and SHA-256 must match
+the manifest entry before they are committed over the old file (old version kept as a backup until the new one is
+in place), so a half file never appears under its real name and a bad transfer changes nothing; a file locked or
+busy on one side is retried next pass, not fatal. If either side's scan is incomplete (a folder could not be
+read, a file could not be hashed, a symlink is in the way), the pass applies nothing at all — an unreadable
+folder is never read as "deleted everything" — and retries with the last good state intact. Every sync operation
+(read, write, scan, mkdir, rename, delete) is confined to the briefcase folder on both sides, and the PC validates
+every path in the phone's manifest before using it locally. The saved phone pairing is its own record
+(`briefcase-target.json`, token DPAPI-encrypted): it survives remote-control stops, window closes and app
+shutdowns, and is cleared only by removing the device, changing the pairing code, or **Forget this phone** in
+settings.
+
+### My Suitcase, and starting at sign-in
+
+On the Windows desktop the folder appears as **My Suitcase**: a shortcut (created on first launch) with a
+Windows 95 briefcase icon, opening `%USERPROFILE%\Documents\My Briefcase` in Explorer. It is a plain shortcut to
+the real folder — not an app window, not a second copy — and it works whether or not the Bridge is running.
+Settings (in the editor's connect window, under **My Suitcase & sign-in**) control both behaviours below:
+
+* **Create My Suitcase on my desktop** (on by default): create it, remove it (files are never touched), or
+  recreate it if it goes missing. If a shortcut with that name already exists that isn't ours, it is left alone
+  and you can create **My Suitcase (Win95)** instead. Uninstalling the Bridge removes only our own shortcut.
+* **Start Win95 Launcher Bridge when I sign in to Windows** (on by default in the installed app): at sign-in the
+  Bridge starts in the tray only — sync engine running, saved phone restored and reconnecting — with no editor
+  window. Launching it yourself still opens the editor. (In a dev checkout the checkbox is stored but only the
+  installed app registers the login item.)
 
 Limits, honestly:
 
@@ -73,10 +97,12 @@ Limits, honestly:
   reconciles when the bridge is on and the phone is reachable again.
 * **Desktop app only.** The browser editor has no background process, so in a browser My Briefcase is just a
   folder in the manual Files tab. Sync needs this app running (tray is fine).
-* Dotfiles, symlinks and in-flight temp files are not synced. A delete propagated from the PC lands in the
-  phone's Recycle Bin (undoable on the phone); a delete on the PC is gone from the PC for good, as in Windows.
-* The first sync hashes both folders once. After that, unchanged large files are not re-read (size + time +
-  cached hash on both sides).
+* Dotfiles and in-flight temp files are not synced; a symlink in the folder pauses the pass (see above) rather
+  than being followed or silently dropped. A delete propagated from the PC lands in the phone's Recycle Bin
+  (undoable on the phone); a delete on the PC is gone from the PC for good, as in Windows.
+* The first sync hashes both folders once. After that, unchanged large files are not re-read on every pass
+  (size + time + cached hash), but watched changes invalidate their cache entries immediately and both sides
+  fully re-hash periodically (10 minutes), so an edit that preserves size and timestamp is still caught.
 
 ## Control Phone (the phone on the PC)
 
@@ -134,9 +160,9 @@ and drops silent clients after 60 s.
 | PC -> phone | `fs.read {req,path,offset}` | read up to 256 KB of a file -> `fs.data {req,offset,size,data(base64),eof}` |
 | PC -> phone | `fs.write {req,path,offset,data,last}` | append to `<name>.part`; on `last` it is renamed (to `name (2).ext` if taken) -> `fs.ok` |
 | PC -> phone | `fs.write {req,path,offset,data,last,replace:true,briefcase:true}` | My Briefcase sync: stages to `<name>.briefcase-part` and replaces the target on `last` -> `fs.ok {path,size,mtime,hash}` |
-| PC -> phone | `fs.scan {req,path}` | recursive listing for sync -> `fs.scan {req,path,entries:[{path,dir,size,mtime,hash}]}` |
+| PC -> phone | `fs.scan {req,path,briefcase:true,verify}` | recursive listing for sync -> `fs.scan {req,path,entries:[{path,dir,size,mtime,hash}],complete,errors}` (`verify:true` re-hashes ignoring caches; `complete:false` means "do not trust this listing") |
 | PC -> phone | `fs.rename {req,path,to,briefcase:true}` | move/rename inside My Briefcase (refused outside it, and onto an existing name) -> `fs.ok` |
-| PC -> phone | `fs.mkdir {req,path}`, `fs.delete {req,path}` | new folder / delete (to the phone's Recycle Bin) -> `fs.ok` |
+| PC -> phone | `fs.mkdir {req,path}`, `fs.delete {req,path}` | new folder / delete (to the phone's Recycle Bin) -> `fs.ok` (sync adds `briefcase:true` to both, and to `fs.read`) |
 | phone -> PC | `briefcase.changed` | My Briefcase changed on the phone; reconcile now |
 | phone -> PC | `fs.error {req,message}` | a file request failed; paths outside shared storage are always refused |
 | phone -> PC | `welcome {protocol, app, version, device}` | login OK |

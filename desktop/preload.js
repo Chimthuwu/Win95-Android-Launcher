@@ -22,8 +22,18 @@ contextBridge.exposeInMainWorld('win95Desktop', {
     status: () => ipcRenderer.invoke('briefcase-status'),
     setTarget: (address, token) => ipcRenderer.invoke('briefcase-set-target', String(address || ''), String(token || '')),
     clearTarget: () => ipcRenderer.invoke('briefcase-clear-target'),
+    forget: () => ipcRenderer.invoke('briefcase-clear-target'),
     openFolder: () => ipcRenderer.invoke('briefcase-open'),
     onStatus: (fn) => ipcRenderer.on('briefcase-status', (_e, s) => fn(s)),
+  },
+  /** My Suitcase desktop shortcut + sign-in startup (briefcase/suitcase.js). */
+  suitcase: {
+    status: () => ipcRenderer.invoke('suitcase-status'),
+    setShortcutEnabled: (on) => ipcRenderer.invoke('suitcase-set-shortcut', !!on),
+    create: () => ipcRenderer.invoke('suitcase-create'),
+    createAlternate: () => ipcRenderer.invoke('suitcase-create-alt'),
+    remove: () => ipcRenderer.invoke('suitcase-remove'),
+    setStartup: (on) => ipcRenderer.invoke('suitcase-set-startup', !!on),
   },
   /** Phone remote control (remote/agent.js): its settings, and the phone once it has linked. */
   remote: {

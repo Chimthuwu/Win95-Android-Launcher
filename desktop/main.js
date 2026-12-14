@@ -1,5 +1,4 @@
 const { app, BrowserWindow, Menu, Tray, ipcMain, safeStorage, shell } = require('electron');
-const fs = require('fs');
 const path = require('path');
 const installServer = require('./install-server');
 const { findPhones } = require('./discover');
@@ -8,6 +7,8 @@ const { startUpdates } = require('./update');
 const { createPhoneControl } = require('./phone');
 const { BriefcaseSync } = require('./briefcase/sync');
 const { WsBriefcaseTransport } = require('./briefcase/transport');
+const { BriefcaseTargetStore } = require('./briefcase/pairing');
+const { createSuitcaseManager } = require('./briefcase/suitcase');
 
 const SITE = 'https://windows-95.pages.dev';
 // The editor's web files: in a checkout, ../web; installed, the copy built into the app. Never
@@ -26,7 +27,10 @@ let phone = null;
 let tray = null;
 let editor = null;
 let briefcase = null;
+let suitcase = null;
 let briefcaseTransport = null;
+// Launched by Windows sign-in (suitcase.js login item): tray + sync, no editor window.
+const backgroundLaunch = process.argv.includes('--background');
 let briefcaseStatus = null;
 let remoteStatusText = 'Win95 Launcher Bridge';
 let quitting = false; // true only for an explicit Exit: closing the window just hides it
@@ -57,11 +61,12 @@ function createTray() {
 function trayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open', click: openEditor },
+    { label: 'Open Win95 Launcher Bridge', click: openEditor },
     ...(update ? [{ label: `Restart to update to ${update}`, click: () => { quitting = true; restart(); } }] : []),
     { type: 'separator' },
     { label: briefcaseStatus ? `My Briefcase: ${briefcaseStatus.text}` : 'My Briefcase: starting…', enabled: false },
     { label: 'Open My Briefcase folder', click: () => { if (briefcase) shell.openPath(briefcase.root); } },
+    { label: 'My Suitcase settings…', click: openEditor },
     { type: 'separator' },
     { label: 'Exit', click: () => { quitting = true; app.quit(); } },
   ]));
@@ -147,27 +152,21 @@ app.whenReady().then(async () => {
   ipcMain.handle('install-info', () => installServer.info());
   ipcMain.handle('find-phones', () => findPhones(installServer.lanAddress()));
   // ---- My Briefcase: automatic two-way sync, owned here so it outlives the window.
-  // The phone to sync with arrives two ways: pairing through Network Neighborhood
-  // (agent's onPhoneLink) and typing a connection into the editor (briefcase-set-target).
-  // The last one is kept DPAPI-encrypted in userData, so sync resumes on launch.
+  // The saved pairing lives in its own store (briefcase/pairing.js): a phone linking
+  // saves it, removing a device / changing the code / Forget clears it, and a remote
+  // session ending — including this app shutting down — leaves it untouched.
   const briefcaseRootDir = process.env.WIN95_BRIEFCASE_DIR || path.join(app.getPath('documents'), 'My Briefcase');
-  const targetFile = path.join(app.getPath('userData'), 'briefcase-target.json');
-  const hideToken = (s) => {
-    try { return safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null; }
-    catch { return null; }
-  };
-  const revealToken = (s) => {
-    try { return s ? safeStorage.decryptString(Buffer.from(s, 'base64')).toString('utf8') : ''; }
-    catch { return ''; }
-  };
-  const persistBriefcaseTarget = () => {
-    try {
-      const t = briefcaseTransport && briefcaseTransport.target;
-      fs.writeFileSync(targetFile, JSON.stringify(
-        t && t.address ? { address: t.address, token: hideToken(t.token) } : { address: '' },
-      ));
-    } catch { /* sync still works this session */ }
-  };
+  const targetStore = new BriefcaseTargetStore({
+    file: path.join(app.getPath('userData'), 'briefcase-target.json'),
+    encrypt: (s) => {
+      try { return safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null; }
+      catch { return null; }
+    },
+    decrypt: (s) => {
+      try { return s ? safeStorage.decryptString(Buffer.from(s, 'base64')).toString('utf8') : ''; }
+      catch { return ''; }
+    },
+  });
   briefcaseTransport = new WsBriefcaseTransport();
   briefcase = new BriefcaseSync({
     root: briefcaseRootDir,
@@ -177,35 +176,64 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('briefcase-status', () => briefcase.status());
   ipcMain.handle('briefcase-set-target', (_e, address, token) => {
-    briefcase.setTarget(String(address || ''), String(token || ''));
-    persistBriefcaseTarget();
+    const target = { address: String(address || ''), token: String(token || '') };
+    targetStore.save(target);
+    briefcase.setTarget(target.address, target.token);
   });
   ipcMain.handle('briefcase-clear-target', () => {
+    targetStore.clear();
     briefcase.clearTarget();
-    persistBriefcaseTarget();
   });
   ipcMain.handle('briefcase-open', () => shell.openPath(briefcaseRootDir));
   await briefcase.start();
-  try {
-    const saved = JSON.parse(fs.readFileSync(targetFile, 'utf8'));
-    const token = revealToken(saved.token);
-    if (saved.address && token) briefcase.setTarget(saved.address, token);
-  } catch { /* first run, or no saved phone yet */ }
+  const savedTarget = targetStore.load();
+  if (savedTarget) briefcase.setTarget(savedTarget.address, savedTarget.token);
+
+  // ---- My Suitcase: the desktop shortcut to the folder above, and sign-in startup.
+  // The .ico is an external resource (resources/), never inside app.asar, so the
+  // shortcut's icon path stays valid across updates. Login items only register
+  // for the packaged app; in dev the setting is stored but not enforced.
+  suitcase = createSuitcaseManager({
+    settingsFile: path.join(app.getPath('userData'), 'briefcase-settings.json'),
+    desktopDir: app.getPath('desktop'),
+    folderDir: briefcaseRootDir,
+    iconPath: app.isPackaged
+      ? path.join(process.resourcesPath, 'suitcase.ico')
+      : path.join(__dirname, 'suitcase.ico'),
+    writeLink: (p, operation, options) => shell.writeShortcutLink(p, operation, options),
+    readLink: (p) => shell.readShortcutLink(p),
+    startupSupported: app.isPackaged,
+    setLoginItem: (enabled) => {
+      if (app.isPackaged) {
+        app.setLoginItemSettings({
+          openAtLogin: enabled,
+          path: process.execPath,
+          args: ['--background'],
+          name: 'Win95 Launcher Bridge',
+        });
+      }
+    },
+  });
+  suitcase.applyLoginItem();
+  suitcase.ensureOnLaunch();
+  ipcMain.handle('suitcase-status', () => suitcase.status());
+  ipcMain.handle('suitcase-set-shortcut', (_e, on) => { suitcase.setShortcutEnabled(!!on); return suitcase.status(); });
+  ipcMain.handle('suitcase-create', () => { suitcase.create(); return suitcase.status(); });
+  ipcMain.handle('suitcase-create-alt', () => { suitcase.createAlternate(); return suitcase.status(); });
+  ipcMain.handle('suitcase-remove', () => { suitcase.remove(); return suitcase.status(); });
+  ipcMain.handle('suitcase-set-startup', (_e, on) => suitcase.setStartupEnabled(!!on));
 
   agent = createAgent({
     onChange: (s) => {
       remoteStatusText = s.connected ? 'Your phone is controlling this PC' : s.enabled ? 'Phone remote control is on' : 'Win95 Launcher Bridge';
       refreshTrayTip();
     },
-    onPhoneLink: (linked) => {
+    onPhoneLink: (linked, reason) => {
       if (!briefcase) return;
-      if (linked) {
-        briefcase.setTarget(linked.address, linked.token);
-        persistBriefcaseTarget();
-      } else {
-        briefcase.clearTarget();
-        persistBriefcaseTarget();
-      }
+      const action = targetStore.handleLink(linked, reason);
+      if (action === 'saved' && linked) briefcase.setTarget(linked.address, linked.token);
+      else if (action === 'cleared') briefcase.clearTarget();
+      // 'kept' (session ended): sync pairing and transport are left exactly as they were.
     },
   });
   ipcMain.handle('update-status', () => update);
@@ -216,7 +244,9 @@ app.whenReady().then(async () => {
   createTray();
   if (app.isPackaged) restart = startUpdates(updateReady);
   await agent.resume();
-  openEditor();
+  // A sign-in launch goes straight to the tray (sync already running above);
+  // a manual launch opens the editor as always.
+  if (!backgroundLaunch) openEditor();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openEditor();
   });
