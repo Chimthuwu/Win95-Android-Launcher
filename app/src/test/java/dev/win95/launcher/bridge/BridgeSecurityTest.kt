@@ -117,6 +117,84 @@ class BridgeSecurityTest {
         ft.rename(tmp.root, "Documents/My Briefcase/a.txt", "Documents/My Briefcase/b.txt", briefcase = true)
     }
 
+    @Test fun scanReportsCompleteness() {
+        briefcaseFile("a.txt").writeText("hello")
+        val scanned = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true)
+        assertTrue(scanned.getBoolean("complete"))
+        assertEquals(0, scanned.getJSONArray("errors").length())
+    }
+
+    @Test(expected = IOException::class)
+    fun briefcaseScanRefusesOutsideTheBriefcase() {
+        ft.scan(tmp.root, "Documents/Other", briefcase = true)
+    }
+
+    @Test(expected = IOException::class)
+    fun briefcaseReadRefusesOutsideTheBriefcase() {
+        File(tmp.root, "Documents/secret.txt").apply { parentFile.mkdirs(); writeText("s") }
+        ft.read(tmp.root, "Documents/secret.txt", 0, briefcase = true)
+    }
+
+    @Test(expected = IOException::class)
+    fun briefcaseMkdirRefusesOutsideTheBriefcase() {
+        ft.mkdir(tmp.root, "Documents/Other", briefcase = true)
+    }
+
+    @Test fun briefcaseMkdirIsIdempotent() {
+        ft.mkdir(tmp.root, "Documents/My Briefcase/sub", briefcase = true)
+        ft.mkdir(tmp.root, "Documents/My Briefcase/sub", briefcase = true)
+        assertTrue(File(tmp.root, "Documents/My Briefcase/sub").isDirectory)
+    }
+
+    @Test(expected = IOException::class)
+    fun briefcaseDeleteRefusesOutsideTheBriefcase() {
+        File(tmp.root, "Documents/secret.txt").apply { parentFile.mkdirs(); writeText("s") }
+        try {
+            ft.delete(tmp.root, "Documents/secret.txt", briefcase = true)
+        } finally {
+            assertTrue(File(tmp.root, "Documents/secret.txt").exists())
+        }
+    }
+
+    @Test(expected = IOException::class)
+    fun briefcaseDeleteRefusesTheBriefcaseItself() {
+        briefcaseFile("a.txt").writeText("x")
+        ft.delete(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true)
+    }
+
+    @Test fun backslashAndDrivePathsStayInsideOrAreRefused() {
+        assertEquals(
+            File(tmp.root, "Documents/My Briefcase/a.txt").canonicalFile,
+            ft.requireBriefcase(tmp.root, "Documents\\My Briefcase\\a.txt"),
+        )
+        try {
+            ft.requireBriefcase(tmp.root, "Documents\\My Briefcase\\..\\..\\outside")
+            throw AssertionError("backslash traversal accepted")
+        } catch (expected: IOException) {
+            // refused
+        }
+        try {
+            ft.requireBriefcase(tmp.root, "C:\\outside")
+            throw AssertionError("drive path accepted")
+        } catch (expected: IOException) {
+            // refused
+        }
+    }
+
+    @Test fun metadataPreservingEditIsFoundAfterInvalidation() {
+        val f = briefcaseFile("a.txt")
+        f.writeText("hello")
+        fun scannedHash() = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true)
+            .getJSONArray("entries").let { arr -> (0 until arr.length()).map { arr.getJSONObject(it) }.first { it.getString("path") == "a.txt" }.getString("hash") }
+        val before = scannedHash()
+        val mtime = f.lastModified()
+        f.writeText("HELLO") // same size…
+        f.setLastModified(mtime) // …and the same mtime back
+        assertEquals(before, scannedHash()) // the size+mtime cache cannot see this edit
+        ft.invalidateHash(tmp.root, "a.txt") // …but the folder watcher's invalidation can
+        assertFalse(before == scannedHash())
+    }
+
     @Test fun subnets() {
         assertEquals("192.168.0.0/24", BridgeGuard.subnetOf(byteArrayOf(192.toByte(), 168.toByte(), 0, 81), 24))
         assertEquals("10.1.0.0/16", BridgeGuard.subnetOf(byteArrayOf(10, 1, 2, 3), 16))

@@ -30,14 +30,18 @@ import java.util.concurrent.RejectedExecutionException
  * Uploads go to "<name>.part" and are renamed when the last chunk lands, to "<name> (2).ext" etc.
  * if the name is taken, so a broken transfer never leaves a half file under the real name.
  *
- * My Briefcase sync (desktop/briefcase) reuses the same messages with two extras:
+ * My Briefcase sync (desktop/briefcase) reuses the same messages with extras:
  *  - fs.scan lists a folder recursively with SHA-256 hashes, for the PC's three-way
- *    comparison against its last agreed state. Hashes are cached by size+mtime.
+ *    comparison against its last agreed state. Hashes are cached by size+mtime;
+ *    verify:true bypasses the cache, and the reply reports complete/errors so an
+ *    unreadable folder is never mistaken for an empty one.
+ *  - Every sync message carries briefcase:true, and then every operation — read,
+ *    write, scan, mkdir, delete, rename — is refused anywhere outside
+ *    "Documents/My Briefcase" (requireBriefcase), defence in depth on top of the
+ *    PC engine's own scoping, so a sync bug cannot reach the rest of storage.
  *  - fs.write with briefcase:true stages to "<name>.briefcase-part" instead, and with
- *    replace:true overwrites the target on the last chunk (a sync update, not a new
- *    file). fs.rename with briefcase:true moves within the briefcase. Both are
- *    refused anywhere outside "Documents/My Briefcase" — defence in depth on top of
- *    the PC engine's own scoping, so a sync bug cannot reach the rest of storage.
+ *    replace:true commits over the target on the last chunk (old file kept as
+ *    "<name>.briefcase-backup" until the staged file is in place), not a new file.
  */
 class FileTransfer(
     /** The storage root, or null when the user hasn't given the launcher file access. */
@@ -52,6 +56,8 @@ class FileTransfer(
         const val BRIEFCASE_REL = "Documents/My Briefcase"
         /** Temp suffix for sync uploads; scans skip these so a half file is never synced. */
         const val PART_SUFFIX = ".briefcase-part"
+        /** Suffix of the previous-version backup kept during a sync replace (see [write]). */
+        const val BACKUP_SUFFIX = ".briefcase-backup"
         private const val NO_ACCESS =
             "The launcher can't see the phone's files yet. On the phone, open My Documents and press Allow."
     }
@@ -73,11 +79,11 @@ class FileTransfer(
         return f
     }
 
-    private fun cachedHash(f: File): Triple<Long, Long, String> {
+    private fun cachedHash(f: File, verify: Boolean = false): Triple<Long, Long, String> {
         val size = f.length()
         val mtime = f.lastModified()
         val key = f.canonicalPath
-        hashCache[key]?.let { if (it.first == size && it.second == mtime) return it }
+        if (!verify) hashCache[key]?.let { if (it.first == size && it.second == mtime) return it }
         val md = MessageDigest.getInstance("SHA-256")
         f.inputStream().use { input ->
             val buf = ByteArray(64 * 1024)
@@ -90,6 +96,19 @@ class FileTransfer(
         val out = Triple(size, mtime, md.digest().joinToString("") { "%02x".format(it) })
         hashCache[key] = out
         return out
+    }
+
+    /**
+     * Forget cached hashes at/under the briefcase-relative [rel] (null = the whole
+     * briefcase). The folder watcher calls this for every change it sees: an edit
+     * that preserves size+mtime must still be re-hashed on the next scan.
+     */
+    internal fun invalidateHash(base: File, rel: String?) {
+        val root = briefcaseRoot(base).canonicalPath
+        val prefix = if (rel.isNullOrEmpty()) root else root + File.separator + rel.split('/').joinToString(File.separator)
+        for (k in hashCache.keys) {
+            if (k == prefix || k.startsWith(prefix + File.separator)) hashCache.remove(k)
+        }
     }
 
     fun stop() {
@@ -114,14 +133,14 @@ class FileTransfer(
             val rel = msg.optString("path")
             when (type) {
                 "fs.list" -> list(base, rel)
-                "fs.read" -> read(base, rel, msg.optLong("offset"))
+                "fs.read" -> read(base, rel, msg.optLong("offset"), briefcase = msg.optBoolean("briefcase"))
                 "fs.write" -> write(
                     base, rel, msg.optLong("offset"), msg.optString("data"), msg.optBoolean("last"),
                     replace = msg.optBoolean("replace"), briefcase = msg.optBoolean("briefcase"),
                 )
-                "fs.mkdir" -> mkdir(base, rel)
-                "fs.delete" -> delete(base, rel)
-                "fs.scan" -> scan(base, rel)
+                "fs.mkdir" -> mkdir(base, rel, briefcase = msg.optBoolean("briefcase"))
+                "fs.delete" -> delete(base, rel, briefcase = msg.optBoolean("briefcase"))
+                "fs.scan" -> scan(base, rel, briefcase = msg.optBoolean("briefcase"), verify = msg.optBoolean("verify"))
                 "fs.rename" -> rename(base, rel, msg.optString("to"), briefcase = msg.optBoolean("briefcase"))
                 else -> throw IOException("Unknown request.")
             }
@@ -138,6 +157,7 @@ class FileTransfer(
 
     /** [rel] resolved under [base]; refuses anything that would step outside it. */
     internal fun resolve(base: File, rel: String): File {
+        if (rel.contains('\u0000')) throw IOException("Bad file name.")
         val root = base.canonicalFile
         val clean = rel.replace('\\', '/').trim('/')
         val f = if (clean.isEmpty()) root else File(root, clean).canonicalFile
@@ -167,8 +187,8 @@ class FileTransfer(
         return JSONObject().put("type", "fs.list").put("path", relOf(base, dir)).put("entries", arr)
     }
 
-    private fun read(base: File, rel: String, offset: Long): JSONObject {
-        val f = resolve(base, rel)
+    internal fun read(base: File, rel: String, offset: Long, briefcase: Boolean = false): JSONObject {
+        val f = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
         if (!f.isFile) throw IOException("That file no longer exists.")
         val size = f.length()
         val buf: ByteArray
@@ -192,31 +212,53 @@ class FileTransfer(
      * with SHA-256 hashes. Dotfiles and in-flight ".briefcase-part" uploads are
      * skipped. A missing folder is created empty, so a first sync has somewhere
      * to land; anything else missing is an error, like [list].
+     *
+     * The reply carries `complete` and `errors`: if any folder could not be listed
+     * or any file could not be hashed, complete is false and the PC must not treat
+     * the listing as authoritative (an unreadable folder is not an empty one).
+     * With [briefcase], [rel] must be inside My Briefcase; with [verify], hashes
+     * are recomputed ignoring the cache (the PC's periodic stronger check).
      */
-    internal fun scan(base: File, rel: String): JSONObject {
-        val dir = resolve(base, rel)
+    internal fun scan(base: File, rel: String, briefcase: Boolean = false, verify: Boolean = false): JSONObject {
+        val dir = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
         if (!dir.exists()) dir.mkdirs()
         if (!dir.isDirectory) throw IOException("That folder no longer exists.")
         val arr = JSONArray()
-        dir.walkTopDown()
-            // onEnter prunes hidden folders; the filter also drops hidden files.
-            .onEnter { it.name.isEmpty() || !it.name.startsWith(".") }
-            .filter { it != dir && !it.name.startsWith(".") && !it.name.endsWith(PART_SUFFIX) }
-            .sortedBy { relOf(dir, it) }
-            .forEach { f ->
-                val e = JSONObject()
-                    .put("path", relOf(dir, f))
-                    .put("dir", f.isDirectory)
-                    .put("size", if (f.isDirectory) 0 else f.length())
-                    .put("mtime", f.lastModified())
-                if (!f.isDirectory) {
-                    // An unreadable file (mid-write by another app) reports no hash rather
-                    // than failing the whole scan; sync then compares size+mtime for it.
-                    e.put("hash", try { cachedHash(f).third } catch (e: IOException) { "" })
-                } else e.put("hash", "")
-                arr.put(e)
+        val errors = JSONArray()
+        fun walk(d: File, prefix: String) {
+            val children = d.listFiles()
+            if (children == null) {
+                errors.put(prefix.ifEmpty { "(briefcase)" })
+                return
             }
+            for (f in children.sortedBy { it.name.lowercase() }) {
+                if (f.name.startsWith(".") || f.name.endsWith(PART_SUFFIX) || f.name.endsWith(BACKUP_SUFFIX)) continue
+                val childRel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
+                if (f.isDirectory) {
+                    arr.put(
+                        JSONObject().put("path", childRel).put("dir", true).put("size", 0)
+                            .put("mtime", f.lastModified()).put("hash", "")
+                    )
+                    walk(f, childRel)
+                } else if (f.isFile) {
+                    val hashed = try {
+                        cachedHash(f, verify)
+                    } catch (e: IOException) {
+                        errors.put(childRel)
+                        Triple(f.length(), f.lastModified(), "")
+                    }
+                    arr.put(
+                        JSONObject().put("path", childRel).put("dir", false).put("size", hashed.first)
+                            .put("mtime", hashed.second).put("hash", hashed.third)
+                    )
+                } else {
+                    errors.put(childRel)
+                }
+            }
+        }
+        walk(dir, "")
         return JSONObject().put("type", "fs.scan").put("path", relOf(base, dir)).put("entries", arr)
+            .put("complete", errors.length() == 0).put("errors", errors)
     }
 
     /** Move/rename a file or folder. With [briefcase], both ends must stay in My Briefcase. */
@@ -231,6 +273,10 @@ class FileTransfer(
         if (!parent.isDirectory) throw IOException("The folder no longer exists.")
         if (src.isDirectory && dst.path.startsWith(src.path + File.separator)) throw IOException("A folder can't be moved into itself.")
         if (!src.renameTo(dst)) throw IOException("Could not move ${src.name}.")
+        if (briefcase) {
+            invalidateHash(base, relOf(briefcaseRoot(base), src))
+            invalidateHash(base, relOf(briefcaseRoot(base), dst))
+        }
         onChanged()
         return JSONObject().put("type", "fs.ok").put("path", relOf(base, dst))
     }
@@ -251,10 +297,20 @@ class FileTransfer(
         if (last) {
             val final: File
             if (replace) {
-                // A sync update: the staged file takes the target's place.
+                // A sync update with a commit gap no wider than two renames: the old
+                // file moves aside to "<name>.briefcase-backup", the staged file takes
+                // its place, and only then is the backup deleted. A crash in between
+                // leaves the old version (as the backup) or the new one — never nothing.
                 if (target.isDirectory) throw IOException("${target.name} is a folder.")
-                if (target.exists() && !target.delete()) throw IOException("Could not save ${target.name}.")
-                if (!part.renameTo(target)) throw IOException("Could not save ${target.name}.")
+                val backup = File(dir, target.name + BACKUP_SUFFIX)
+                backup.delete()
+                val hadOld = target.exists()
+                if (hadOld && !target.renameTo(backup)) throw IOException("Could not save ${target.name}.")
+                if (!part.renameTo(target)) {
+                    if (hadOld) backup.renameTo(target)
+                    throw IOException("Could not save ${target.name}.")
+                }
+                if (hadOld) backup.delete()
                 final = target
             } else {
                 final = freeName(target)
@@ -285,21 +341,27 @@ class FileTransfer(
         }
     }
 
-    private fun mkdir(base: File, rel: String): JSONObject {
-        val f = resolve(base, rel)
-        if (f.exists()) throw IOException("${f.name} already exists.")
+    internal fun mkdir(base: File, rel: String, briefcase: Boolean = false): JSONObject {
+        val f = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
+        if (f.exists()) {
+            // Sync mkdirs must be idempotent (a retried pass re-creates folders).
+            if (briefcase && f.isDirectory) return JSONObject().put("type", "fs.ok").put("path", relOf(base, f))
+            throw IOException("${f.name} already exists.")
+        }
         if (!f.mkdirs()) throw IOException("Could not create ${f.name}.")
         onChanged()
         return JSONObject().put("type", "fs.ok").put("path", relOf(base, f))
     }
 
-    private fun delete(base: File, rel: String): JSONObject {
-        val f = resolve(base, rel)
+    internal fun delete(base: File, rel: String, briefcase: Boolean = false): JSONObject {
+        val f = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
         if (f == base.canonicalFile) throw IOException("You can't delete the whole drive.")
+        if (briefcase && f == briefcaseRoot(base)) throw IOException("You can't delete My Briefcase itself.")
         val bin = dev.win95.launcher.RecycleBin(base)
         if (bin.contains(f)) throw IOException("That is in the phone's Recycle Bin; empty it on the phone.")
         // Into the phone's Recycle Bin, so a delete from the PC can be undone on the phone.
         bin.recycle(f)
+        if (briefcase) invalidateHash(base, relOf(briefcaseRoot(base), f))
         onChanged()
         return JSONObject().put("type", "fs.ok")
     }

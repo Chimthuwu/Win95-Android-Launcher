@@ -7,10 +7,12 @@ import java.io.File
 
 /**
  * Watches My Briefcase (recursively, one FileObserver per folder) so a change made
- * on the phone itself — in Explorer, My Briefcase, or any file manager — nudges the
- * connected PC to reconcile straight away instead of waiting for its next poll.
- * Changes made while no PC is connected need no watcher at all: the PC's next
- * three-way scan finds them against its saved base state.
+ * on the phone itself — in Explorer, My Briefcase, or any file manager — both
+ * invalidates the affected hash-cache entries (see FileTransfer.invalidateHash)
+ * and nudges the connected PC to reconcile straight away instead of waiting for
+ * its next poll. Changes made while no PC is connected need no watcher at all:
+ * the PC's next three-way scan finds them against its saved base state, and its
+ * periodic full rehash (fs.scan verify) covers metadata-preserving edits.
  *
  * Sync's own writes to the folder also fire events; that is harmless — the PC
  * re-scans, finds both sides equal to its new base, and does nothing.
@@ -18,14 +20,24 @@ import java.io.File
 class BriefcaseWatcher(
     /** The briefcase folder, or null without file access. */
     private val root: () -> File?,
-    private val onChanged: () -> Unit,
+    /** Briefcase-relative paths that changed ("" = the whole folder), debounced. */
+    private val onChanged: (Set<String>) -> Unit,
 ) {
     private val observers = mutableListOf<FileObserver>()
+    private val pending = linkedSetOf<String>()
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     private var running = false
+    private var rootDir: File? = null
 
-    private val CRUNCH = Runnable { onChanged() }
+    private val CRUNCH = Runnable {
+        val changed = synchronized(pending) {
+            val copy = pending.toSet()
+            pending.clear()
+            copy
+        }
+        if (changed.isNotEmpty()) onChanged(changed)
+    }
 
     fun start() {
         synchronized(observers) {
@@ -34,6 +46,7 @@ class BriefcaseWatcher(
             dir.mkdirs()
             if (!dir.isDirectory) return
             running = true
+            rootDir = dir
             val t = HandlerThread("win95-briefcase").apply { start() }
             thread = t
             handler = Handler(t.looper)
@@ -46,12 +59,22 @@ class BriefcaseWatcher(
             if (!running) return
             running = false
             handler?.removeCallbacks(CRUNCH)
+            synchronized(pending) { pending.clear() }
             observers.forEach { it.stopWatching() }
             observers.clear()
             thread?.quitSafely()
             thread = null
             handler = null
+            rootDir = null
         }
+    }
+
+    /** Briefcase-relative path of [child] inside watched [dir], for cache invalidation. */
+    private fun relOf(dir: File, child: String?): String {
+        val base = rootDir?.absolutePath?.trimEnd('/') ?: ""
+        val relDir = dir.absolutePath.removePrefix(base).trim('/').replace(File.separatorChar, '/')
+        val parts = listOf(relDir, child.orEmpty()).filter { it.isNotEmpty() }
+        return parts.joinToString("/")
     }
 
     private fun watch(dir: File) {
@@ -60,7 +83,9 @@ class BriefcaseWatcher(
             FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
         val observer = object : FileObserver(dir.absolutePath, mask) {
             override fun onEvent(event: Int, path: String?) {
-                if (path != null && (path.startsWith(".") || path.endsWith(FileTransfer.PART_SUFFIX))) return
+                if (path != null && (path.startsWith(".") || path.endsWith(FileTransfer.PART_SUFFIX) ||
+                        path.endsWith(FileTransfer.BACKUP_SUFFIX))
+                ) return
                 // A new (or moved-in) folder needs its own watcher for what happens inside it.
                 if (path != null && event and (FileObserver.CREATE or FileObserver.MOVED_TO) != 0) {
                     val child = File(dir, path)
@@ -68,6 +93,7 @@ class BriefcaseWatcher(
                         synchronized(observers) { if (running) watch(child) }
                     }
                 }
+                synchronized(pending) { pending.add(relOf(dir, path)) }
                 // Coalesce a burst (a file copy fires many events) into one nudge.
                 val h = handler ?: return
                 h.removeCallbacks(CRUNCH)

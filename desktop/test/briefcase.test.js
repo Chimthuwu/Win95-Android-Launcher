@@ -14,9 +14,11 @@ const crypto = require('crypto');
 const http = require('http');
 const { WebSocketServer } = require('ws');
 
-const { scanLocal, planSync } = require('../briefcase/manifest');
+const { scanLocal, planSync, validateRelPath } = require('../briefcase/manifest');
 const { BriefcaseSync } = require('../briefcase/sync');
 const { WsBriefcaseTransport, PHONE_PREFIX } = require('../briefcase/transport');
+const { BriefcaseTargetStore } = require('../briefcase/pairing');
+const { SuitcaseManager, OWNER_MARKER, BACKGROUND_ARG } = require('../briefcase/suitcase');
 
 const NOW = new Date(2026, 0, 2, 3, 4, 5);
 const file = (hash, mtime = 1000, size = 10) => ({ dir: false, size, mtime, hash });
@@ -44,7 +46,7 @@ class FolderRemote {
     this.cache = new Map();
   }
   isConnected() { return true; }
-  async scan() { return (await scanLocal(this.root, this.cache)).entries; }
+  async scan({ verify = false } = {}) { return scanLocal(this.root, this.cache, { rehashAll: verify }); }
   _abs(rel) { return path.join(this.root, ...rel.split('/')); }
   async downloadTo(rel, tmp) { fs.copyFileSync(this._abs(rel), tmp); const st = fs.statSync(this._abs(rel)); return { size: st.size, mtime: Math.round(st.mtimeMs) }; }
   async uploadFrom(rel, src) { fs.mkdirSync(path.dirname(this._abs(rel)), { recursive: true }); fs.copyFileSync(src, this._abs(rel)); }
@@ -339,7 +341,7 @@ function startFakePhone(storageRoot) {
           case 'fs.scan': {
             const abs = resolve(m.path);
             fs.mkdirSync(abs, { recursive: true });
-            reply({ type: 'fs.scan', path: m.path, entries: await scanEntries(abs) });
+            reply({ type: 'fs.scan', path: m.path, entries: await scanEntries(abs), complete: true, errors: [] });
             break;
           }
           case 'fs.read': {
@@ -359,7 +361,8 @@ function startFakePhone(storageRoot) {
               if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) throw new Error('is a directory');
               fs.rmSync(abs, { force: true });
               fs.renameSync(part, abs);
-              reply({ type: 'fs.ok', path: m.path, mtime: Math.round(fs.statSync(abs).mtimeMs) });
+              const hash = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+              reply({ type: 'fs.ok', path: m.path, mtime: Math.round(fs.statSync(abs).mtimeMs), hash });
             } else reply({ type: 'fs.ok', offset: (m.offset || 0) + bytes.length });
             break;
           }
@@ -435,4 +438,354 @@ test('transport+engine over a real socket: phone folder and PC folder converge',
     engine.stop();
     server.close();
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Data-safety regressions (handoff issues A–E)
+// ---------------------------------------------------------------------------------------------
+
+test('validateRelPath rejects traversal, absolute, drive, UNC and backslash paths', () => {
+  for (const ok of ['a.txt', 'a/b/c.txt', 'with space.txt', 'a..b.txt', '.hidden/file.txt']) {
+    assert.equal(validateRelPath(ok), true, ok);
+  }
+  for (const bad of [
+    '../evil.txt', 'a/../../evil.txt', '/etc/passwd', '\\windows\\evil', 'a\\b.txt',
+    'C:/evil.txt', 'C:\\evil.txt', '\\\\server\\share\\evil', 'a//b.txt', './a.txt',
+    'a/./b.txt', 'a/\0b.txt', '', 'a/', '/a.txt',
+  ]) {
+    assert.equal(validateRelPath(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('scanLocal: a missing root is an incomplete scan, never an empty one', async (t) => {
+  const missing = path.join(tmpdir(t), 'no-such-folder');
+  const scan = await scanLocal(missing, new Map());
+  assert.equal(scan.complete, false);
+  assert.equal(scan.entries.size, 0);
+  assert.ok(scan.errors.length >= 1);
+});
+
+test('scanLocal: rehashAll sees an edit that preserves size and mtime', async (t) => {
+  const root = tmpdir(t);
+  const abs = write(root, 'a.txt', 'hello');
+  const cache = new Map();
+  const first = await scanLocal(root, cache);
+  const mtime = first.entries.get('a.txt').mtime;
+  write(root, 'a.txt', 'HELLO'); // same size, same contents length
+  fs.utimesSync(abs, new Date(mtime), new Date(mtime)); // and the same mtime back
+  const cached = await scanLocal(root, cache);
+  assert.equal(cached.entries.get('a.txt').hash, first.entries.get('a.txt').hash); // cache trusts metadata…
+  const verified = await scanLocal(root, cache, { rehashAll: true });
+  assert.notEqual(verified.entries.get('a.txt').hash, first.entries.get('a.txt').hash); // …verification does not
+});
+
+test('watch invalidation drops cache entries for the changed path and its subtree', async (t) => {
+  const { engine } = await makeEngine(t);
+  try {
+    engine.cache.set('sub/a.txt', { size: 1, mtime: 1, hash: 'x' });
+    engine.cache.set('sub/deep/b.txt', { size: 1, mtime: 1, hash: 'y' });
+    engine.cache.set('other.txt', { size: 1, mtime: 1, hash: 'z' });
+    engine._invalidateCacheFor('sub');
+    assert.ok(!engine.cache.has('sub/a.txt'));
+    assert.ok(!engine.cache.has('sub/deep/b.txt'));
+    assert.ok(engine.cache.has('other.txt'));
+    engine._invalidateCacheFor('other.txt');
+    assert.ok(!engine.cache.has('other.txt'));
+  } finally {
+    engine.stop();
+  }
+});
+
+test('engine: an incomplete remote scan propagates nothing and keeps the base', async (t) => {
+  const localRoot = tmpdir(t);
+  const remoteRoot = tmpdir(t);
+  const stateFile = path.join(tmpdir(t), 's.json');
+  write(localRoot, 'keep.txt', 'precious');
+  const remote = new FolderRemote(remoteRoot);
+  const engine = new BriefcaseSync({ root: localRoot, remote, stateFile, pollMs: 60000, debounceMs: 10 });
+  await engine.start();
+  await engine.reconcile();
+  assert.equal(read(remoteRoot, 'keep.txt'), 'precious');
+  const baseBefore = fs.readFileSync(stateFile, 'utf8');
+  // The phone now reports a scan that could not read a folder — and omits keep.txt,
+  // which a naive planner would read as "deleted on the phone".
+  const realScan = remote.scan.bind(remote);
+  remote.scan = async () => ({ entries: new Map(), complete: false, errors: ['docs: permission denied'] });
+  try {
+    await engine.reconcile();
+    assert.equal(read(localRoot, 'keep.txt'), 'precious');
+    assert.equal(engine.status().state, 'error');
+    assert.match(engine.status().text, /nothing was changed/);
+    assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).base['keep.txt']?.hash, JSON.parse(baseBefore).base['keep.txt'].hash);
+  } finally {
+    remote.scan = realScan;
+    engine.stop();
+  }
+});
+
+test('engine: a remote manifest path that escapes the briefcase is refused', async (t) => {
+  const localRoot = tmpdir(t);
+  const remoteRoot = tmpdir(t);
+  const engine = new BriefcaseSync({ root: localRoot, remote: new FolderRemote(remoteRoot), stateFile: path.join(tmpdir(t), 's.json'), pollMs: 60000, debounceMs: 10 });
+  await engine.start();
+  try {
+    // A hostile/buggy phone offers a path outside the root.
+    engine.remote.scan = async () => ({
+      entries: new Map([['../evil.txt', { dir: false, size: 4, mtime: 1, hash: 'x' }]]),
+      complete: true, errors: [],
+    });
+    await engine.reconcile();
+    assert.equal(engine.status().state, 'error');
+    assert.ok(!fs.existsSync(path.join(localRoot, '..', 'evil.txt')));
+    assert.ok(!fs.existsSync(path.join(localRoot, 'evil.txt')));
+  } finally {
+    engine.stop();
+  }
+});
+
+test('engine: a metadata-preserving phone edit is found by the periodic verify pass', async (t) => {
+  const { engine, localRoot, remoteRoot } = await makeEngine(t);
+  try {
+    write(localRoot, 'a.txt', 'version-one');
+    await engine.reconcile();
+    const abs = path.join(remoteRoot, 'a.txt');
+    const mtime = fs.statSync(abs).mtimeMs;
+    write(remoteRoot, 'a.txt', 'version-two'); // same size
+    fs.utimesSync(abs, new Date(mtime), new Date(mtime)); // same mtime: cache would miss this
+    engine.lastVerifyAt = 0; // force the verify pass the 10-minute timer would run
+    await engine.reconcile();
+    assert.equal(read(localRoot, 'a.txt'), 'version-two');
+  } finally {
+    engine.stop();
+  }
+});
+
+test('engine: a corrupt download is rejected and the old file stays put', async (t) => {
+  const { engine, localRoot, remoteRoot } = await makeEngine(t);
+  try {
+    write(localRoot, 'doc.txt', 'good version');
+    await engine.reconcile();
+    write(remoteRoot, 'doc.txt', 'bad version!');
+    const remote = engine.remote;
+    const real = remote.downloadTo.bind(remote);
+    remote.downloadTo = async (rel, tmp) => { fs.writeFileSync(tmp, 'short'); return { size: 5, mtime: Date.now() }; };
+    try {
+      await engine.reconcile();
+      assert.equal(read(localRoot, 'doc.txt'), 'good version');
+      assert.equal(engine.status().state, 'error');
+    } finally {
+      remote.downloadTo = real;
+    }
+    // And the next honest pass completes the update.
+    await engine.reconcile();
+    assert.equal(read(localRoot, 'doc.txt'), 'bad version!');
+  } finally {
+    engine.stop();
+  }
+});
+
+test('engine: a failed conflict-preservation copy stops the overwrite', async (t) => {
+  const { engine, localRoot, remoteRoot } = await makeEngine(t);
+  try {
+    write(localRoot, 'shared.txt', 'base');
+    await engine.reconcile();
+    write(localRoot, 'shared.txt', 'pc edit');
+    write(remoteRoot, 'shared.txt', 'phone edit');
+    const remote = engine.remote;
+    const real = remote.downloadTo.bind(remote);
+    let failing = true;
+    remote.downloadTo = async (...args) => {
+      if (failing) throw new Error('connection dropped mid-copy');
+      return real(...args);
+    };
+    try {
+      await engine.reconcile();
+      // The phone original must not have been overwritten by the PC version.
+      assert.equal(read(remoteRoot, 'shared.txt'), 'phone edit');
+      assert.equal(read(localRoot, 'shared.txt'), 'pc edit');
+    } finally {
+      failing = false;
+      remote.downloadTo = real;
+    }
+  } finally {
+    engine.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Pairing persistence (issue A)
+// ---------------------------------------------------------------------------------------------
+
+test('pairing store: linked saves, session-ended keeps, unpaired clears, restart reloads', (t) => {
+  const file = path.join(tmpdir(t), 'briefcase-target.json');
+  const fake = { encrypt: (s) => 'enc:' + s, decrypt: (s) => s.replace(/^enc:/, '') };
+  const store = new BriefcaseTargetStore({ file, ...fake });
+  assert.equal(store.handleLink({ address: '192.168.1.2:8095', token: 'ABCD-EFGH' }, 'linked'), 'saved');
+  // Remote control stopping / app shutdown must not erase it.
+  assert.equal(store.handleLink(null, 'session-ended'), 'kept');
+  assert.equal(store.handleLink(null, 'session-ended'), 'kept');
+  const afterRestart = new BriefcaseTargetStore({ file, ...fake });
+  assert.deepEqual(afterRestart.load(), { address: '192.168.1.2:8095', token: 'ABCD-EFGH' });
+  // The token at rest is the encrypted form, never the plaintext field.
+  const stored = fs.readFileSync(file, 'utf8');
+  assert.ok(stored.includes('"token":"enc:ABCD-EFGH"'));
+  assert.ok(!stored.includes('"token":"ABCD-EFGH"'));
+  // Explicit unpair and Forget clear it for good.
+  assert.equal(afterRestart.handleLink(null, 'unpaired'), 'cleared');
+  assert.equal(new BriefcaseTargetStore({ file, ...fake }).load(), null);
+  afterRestart.save({ address: '10.0.0.2:8095', token: 'ZZZZ-YYYY' });
+  afterRestart.clear();
+  assert.equal(new BriefcaseTargetStore({ file, ...fake }).load(), null);
+});
+
+test('pairing survives a simulated shutdown and the transport reconnects to the same phone', async (t) => {
+  const storage = tmpdir(t);
+  const phoneBriefcase = path.join(storage, ...PHONE_PREFIX.split('/'));
+  write(phoneBriefcase, 'hello.txt', 'hi');
+  const { server, port } = await startFakePhone(storage);
+  const file = path.join(tmpdir(t), 'target.json');
+  const fake = { encrypt: (s) => 'enc:' + s, decrypt: (s) => s.replace(/^enc:/, '') };
+  try {
+    // First session: pair, then shut down (agent stop -> 'session-ended', transport closed).
+    const store1 = new BriefcaseTargetStore({ file, ...fake });
+    const tr1 = new WsBriefcaseTransport();
+    const p1 = connectOnceWith(tr1);
+    tr1.setTarget(`127.0.0.1:${port}`, 'TEST-CODE');
+    await p1;
+    assert.equal(store1.handleLink({ address: `127.0.0.1:${port}`, token: 'TEST-CODE' }, 'linked'), 'saved');
+    assert.equal(store1.handleLink(null, 'session-ended'), 'kept'); // what agent.stop() now sends
+    tr1.close();
+    // Second session: a fresh store + transport restore the saved target and reconnect.
+    const store2 = new BriefcaseTargetStore({ file, ...fake });
+    const saved = store2.load();
+    assert.deepEqual(saved, { address: `127.0.0.1:${port}`, token: 'TEST-CODE' });
+    const tr2 = new WsBriefcaseTransport();
+    const p2 = connectOnceWith(tr2);
+    tr2.setTarget(saved.address, saved.token);
+    await p2;
+    const scan = await tr2.scan();
+    assert.ok(scan.entries.has('hello.txt'));
+    tr2.close();
+  } finally {
+    server.close();
+  }
+  function connectOnceWith(tr) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('never connected')), 10000);
+      tr.bind({ onConnect: () => { clearTimeout(timer); resolve(); } });
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// My Suitcase shortcut + startup settings
+// ---------------------------------------------------------------------------------------------
+
+/** Fake .lnk store: the file is JSON, readLink parses it back like the real COM reader. */
+function fakeLinks() {
+  const written = [];
+  return {
+    written,
+    writeLink(p, operation, options) {
+      written.push({ p, operation, options });
+      fs.writeFileSync(p, JSON.stringify(options));
+      return true;
+    },
+    readLink(p) {
+      const o = JSON.parse(fs.readFileSync(p, 'utf8'));
+      return { target: o.target, args: o.args, description: o.description, appUserModelId: o.appUserModelId, icon: o.icon };
+    },
+  };
+}
+
+function makeSuitcase(t, extra = {}) {
+  const desktopDir = tmpdir(t);
+  const folderDir = tmpdir(t);
+  write(folderDir, 'precious.txt', 'do not delete');
+  const links = fakeLinks();
+  const loginCalls = [];
+  const mgr = new SuitcaseManager({
+    settingsFile: path.join(tmpdir(t), 'suitcase-settings.json'),
+    desktopDir,
+    folderDir,
+    iconPath: path.join(folderDir, 'suitcase.ico'),
+    explorerPath: 'C:\\Windows\\explorer.exe',
+    writeLink: links.writeLink,
+    readLink: links.readLink,
+    setLoginItem: (on) => loginCalls.push(on),
+    ...extra,
+  });
+  return { mgr, desktopDir, folderDir, links, loginCalls };
+}
+
+test('suitcase: first launch creates the shortcut; relaunch updates ours in place', (t) => {
+  const { mgr, desktopDir, folderDir, links } = makeSuitcase(t);
+  const st = mgr.ensureOnLaunch();
+  assert.equal(st.shortcutState, 'owned');
+  assert.equal(st.shortcutEnabled, true);
+  const lnk = path.join(desktopDir, 'My Suitcase.lnk');
+  assert.ok(fs.existsSync(lnk));
+  const w = links.written.at(-1);
+  assert.equal(w.options.target, 'C:\\Windows\\explorer.exe');
+  assert.equal(w.options.args, `"${folderDir}"`);
+  assert.match(w.options.description, new RegExp(OWNER_MARKER));
+  // A second launch refreshes our own shortcut (icon/target), never duplicates.
+  mgr.ensureOnLaunch();
+  assert.equal(fs.readdirSync(desktopDir).filter((f) => f.endsWith('.lnk')).length, 1);
+});
+
+test('suitcase: a foreign My Suitcase.lnk is never overwritten or removed', (t) => {
+  const { mgr, desktopDir } = makeSuitcase(t);
+  const lnk = path.join(desktopDir, 'My Suitcase.lnk');
+  fs.writeFileSync(lnk, 'someone elses shortcut');
+  assert.equal(mgr.create().state, 'conflict');
+  assert.equal(fs.readFileSync(lnk, 'utf8'), 'someone elses shortcut');
+  assert.equal(mgr.remove().ok, false);
+  assert.equal(fs.readFileSync(lnk, 'utf8'), 'someone elses shortcut');
+  // The safe way out: the alternate name.
+  const alt = mgr.createAlternate();
+  assert.equal(alt.ok, true);
+  assert.ok(fs.existsSync(path.join(desktopDir, 'My Suitcase (Win95).lnk')));
+  assert.equal(mgr.status().shortcutName, 'My Suitcase (Win95)');
+});
+
+test('suitcase: removing the shortcut leaves every file in the folder alone', (t) => {
+  const { mgr, desktopDir, folderDir } = makeSuitcase(t);
+  mgr.create();
+  const gone = mgr.remove();
+  assert.equal(gone.state, 'removed');
+  assert.ok(!fs.existsSync(path.join(desktopDir, 'My Suitcase.lnk')));
+  assert.equal(read(folderDir, 'precious.txt'), 'do not delete');
+  assert.equal(mgr.remove().state, 'missing'); // safe to call again
+});
+
+test('suitcase: a deleted shortcut is recreated on launch; disabling creation persists', (t) => {
+  const { mgr, desktopDir } = makeSuitcase(t);
+  mgr.create();
+  fs.rmSync(path.join(desktopDir, 'My Suitcase.lnk'));
+  mgr.ensureOnLaunch();
+  assert.ok(fs.existsSync(path.join(desktopDir, 'My Suitcase.lnk')), 'recreated after external deletion');
+  mgr.setShortcutEnabled(false);
+  fs.rmSync(path.join(desktopDir, 'My Suitcase.lnk'));
+  const st = mgr.ensureOnLaunch();
+  assert.equal(st.shortcutState, 'disabled');
+  assert.ok(!fs.existsSync(path.join(desktopDir, 'My Suitcase.lnk')));
+  // Settings survive a restart of the manager (new instance, same file).
+  const again = new SuitcaseManager({
+    settingsFile: mgr.settingsFile, desktopDir, folderDir: mgr.folderDir, iconPath: mgr.iconPath,
+    writeLink: mgr.writeLink, readLink: mgr.readLink, setLoginItem: mgr.setLoginItem,
+  });
+  assert.equal(again.settings.shortcutEnabled, false);
+  assert.equal(again.settings.startupEnabled, true);
+});
+
+test('suitcase: startup setting drives the login item (background arg for tray-only launch)', (t) => {
+  const { mgr, loginCalls } = makeSuitcase(t);
+  mgr.applyLoginItem();
+  assert.deepEqual(loginCalls, [true]); // enabled by default
+  mgr.setStartupEnabled(false);
+  assert.deepEqual(loginCalls, [true, false]);
+  mgr.setStartupEnabled(true);
+  assert.deepEqual(loginCalls, [true, false, true]);
+  assert.equal(BACKGROUND_ARG, '--background');
 });

@@ -18,6 +18,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const WebSocket = require('ws');
+const { validateRelPath, hashFile } = require('./manifest');
 
 const PHONE_PREFIX = 'Documents/My Briefcase';
 const CHUNK = 256 * 1024; // matches FileTransfer.CHUNK on the phone
@@ -171,14 +172,21 @@ class WsBriefcaseTransport {
     return rel ? `${PHONE_PREFIX}/${rel}` : PHONE_PREFIX;
   }
 
-  /** Recursive listing of the phone's briefcase: Map rel -> {dir,size,mtime,hash}. */
-  async scan() {
-    const m = await this.request({ type: 'fs.scan', path: PHONE_PREFIX });
+  /**
+   * Recursive listing of the phone's briefcase:
+   * { entries: Map rel -> {dir,size,mtime,hash}, complete, errors }.
+   * Every path the phone offers is validated before it can become a local path —
+   * a phone (or a bug in one) must never talk us outside the briefcase.
+   * { verify: true } asks the phone to re-hash everything, ignoring its cache.
+   */
+  async scan({ verify = false } = {}) {
+    const m = await this.request({ type: 'fs.scan', path: PHONE_PREFIX, briefcase: true, verify });
     const out = new Map();
     for (const e of m.entries || []) {
+      if (!validateRelPath(e.path)) throw new Error(`The phone sent an unsafe path: ${JSON.stringify(e.path)}`);
       out.set(e.path, { dir: !!e.dir, size: e.size || 0, mtime: e.mtime || 0, hash: e.dir ? null : e.hash || null });
     }
-    return out;
+    return { entries: out, complete: m.complete !== false, errors: Array.isArray(m.errors) ? m.errors : [] };
   }
 
   /** Download [rel] to a local temp file. Returns {size, mtime}. */
@@ -189,7 +197,7 @@ class WsBriefcaseTransport {
     let mtime = 0;
     try {
       for (;;) {
-        const m = await this.request({ type: 'fs.read', path: this._phonePath(rel), offset });
+        const m = await this.request({ type: 'fs.read', path: this._phonePath(rel), offset, briefcase: true });
         size = m.size || 0;
         mtime = m.mtime || 0;
         const bytes = Buffer.from(m.data || '', 'base64');
@@ -204,8 +212,12 @@ class WsBriefcaseTransport {
     return { size, mtime };
   }
 
-  /** Upload a local file over [rel] on the phone (sync writes replace via a temp name). */
-  async uploadFrom(rel, srcAbs, onProgress = () => {}) {
+  /**
+   * Upload a local file over [rel] on the phone (sync writes replace via a temp name).
+   * The phone answers with the stored file's hash; when [expectedHash] is given, a
+   * mismatch is an error — an upload is not "done" until its contents check out.
+   */
+  async uploadFrom(rel, srcAbs, onProgress = () => {}, expectedHash = null) {
     const size = fs.statSync(srcAbs).size;
     const fd = fs.openSync(srcAbs, 'r');
     let offset = 0;
@@ -227,12 +239,18 @@ class WsBriefcaseTransport {
     } finally {
       fs.closeSync(fd);
     }
+    if (expectedHash && reply && reply.hash && reply.hash !== expectedHash) {
+      throw new Error(`Upload of ${rel} did not verify (hash mismatch).`);
+    }
+    if (expectedHash && reply && !reply.hash) {
+      throw new Error(`Upload of ${rel} did not verify (no hash returned).`);
+    }
     return reply;
   }
 
   async mkdir(rel) {
     try {
-      await this.request({ type: 'fs.mkdir', path: this._phonePath(rel) });
+      await this.request({ type: 'fs.mkdir', path: this._phonePath(rel), briefcase: true });
     } catch (e) {
       if (!/already exists/i.test(e.message)) throw e;
     }
@@ -241,7 +259,7 @@ class WsBriefcaseTransport {
   /** Deleting on the phone sends the file to the phone's Recycle Bin (FileTransfer). */
   async delete(rel) {
     try {
-      await this.request({ type: 'fs.delete', path: this._phonePath(rel) });
+      await this.request({ type: 'fs.delete', path: this._phonePath(rel), briefcase: true });
     } catch (e) {
       if (!/no longer exists/i.test(e.message)) throw e;
     }
@@ -251,12 +269,14 @@ class WsBriefcaseTransport {
     await this.request({ type: 'fs.rename', path: this._phonePath(from), to: this._phonePath(to), briefcase: true });
   }
 
-  /** Copy within the phone's briefcase (conflict copies): down to a temp file and back up. */
-  async copyWithin(from, to) {
+  /** Copy within the phone's briefcase (conflict copies): down to a temp file and back up, hash-checked both ways. */
+  async copyWithin(from, to, expectedHash = null) {
     const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'win95-briefcase-')), 'copy');
     try {
       await this.downloadTo(from, tmp);
-      await this.uploadFrom(to, tmp);
+      const got = expectedHash ? await hashFile(tmp) : null;
+      if (expectedHash && got !== expectedHash) throw new Error(`Copy of ${from} did not verify (hash mismatch).`);
+      await this.uploadFrom(to, tmp, () => {}, expectedHash);
     } finally {
       try { fs.rmSync(path.dirname(tmp), { recursive: true, force: true }); } catch { /* best effort */ }
     }

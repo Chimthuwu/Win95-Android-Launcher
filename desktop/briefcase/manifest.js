@@ -16,8 +16,23 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-/** Names sync never touches: dotfiles (Recycle Bin, our temp downloads) and in-flight uploads. */
-const isExcludedName = (name) => name.startsWith('.') || name.endsWith('.briefcase-part');
+/** Names sync never touches: dotfiles (Recycle Bin, our temp downloads) and in-flight uploads/backups. */
+const isExcludedName = (name) =>
+  name.startsWith('.') || name.endsWith('.briefcase-part') || name.endsWith('.briefcase-backup');
+
+/**
+ * Is [rel] a safe briefcase-relative path? Sync paths are always relative, '/'-separated,
+ * and inside the root. Anything absolute, drive- or UNC-prefixed, backslash-bearing,
+ * dot-segmented, empty-segmented or NUL-bearing is refused — the PC validates every
+ * path the phone's manifest offers before it touches the local disk, and the phone
+ * enforces the same boundary canonical-side (FileTransfer.requireBriefcase).
+ */
+function validateRelPath(rel) {
+  if (typeof rel !== 'string' || rel.length === 0) return false;
+  if (rel.includes('\0') || rel.includes('\\')) return false;
+  if (rel.startsWith('/') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rel)) return false; // absolute or drive/scheme
+  return rel.split('/').every((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+}
 
 function hashFile(abs) {
   return new Promise((resolve, reject) => {
@@ -31,11 +46,17 @@ function hashFile(abs) {
 
 /**
  * Scan a local briefcase folder. [cache] maps path -> {size, mtime, hash} and is
- * updated in place, so unchanged large files are not re-hashed on every scan.
- * Unreadable files are included with hash null (the plan then falls back to
- * size+mtime) and named in [errors], so one locked file never stops the rest.
+ * updated in place, so unchanged large files are not re-hashed on every scan;
+ * pass { rehashAll: true } for a full content verification pass (the engine does
+ * this periodically, and watch events invalidate individual cache entries — a
+ * size+mtime cache alone can miss an edit that preserves both).
+ *
+ * Returns { entries, errors, complete }. complete is false when anything in the
+ * intended root could not be listed or hashed — callers must not treat such a
+ * scan as authoritative (in particular, never as "the folder is empty").
+ * Unreadable files are included with hash null and named in [errors].
  */
-async function scanLocal(rootAbs, cache = new Map()) {
+async function scanLocal(rootAbs, cache = new Map(), { rehashAll = false } = {}) {
   const entries = new Map();
   const errors = [];
   async function walk(absDir, relDir) {
@@ -43,7 +64,7 @@ async function scanLocal(rootAbs, cache = new Map()) {
     try {
       names = fs.readdirSync(absDir);
     } catch (e) {
-      if (relDir) errors.push(`${relDir}: ${e.message}`);
+      errors.push(`${relDir || '(briefcase)'}: ${e.message}`);
       return;
     }
     for (const name of names.sort()) {
@@ -57,7 +78,12 @@ async function scanLocal(rootAbs, cache = new Map()) {
         errors.push(`${rel}: ${e.message}`);
         continue;
       }
-      if (st.isSymbolicLink()) continue; // a synced folder holds real files only
+      if (st.isSymbolicLink()) {
+        // Never follow one, and don't silently omit it either: an omitted entry
+        // looks like a deletion. An incomplete scan pauses sync instead.
+        errors.push(`${rel}: symbolic links are not synced`);
+        continue;
+      }
       const mtime = Math.round(st.mtimeMs);
       if (st.isDirectory()) {
         entries.set(rel, { dir: true, size: 0, mtime, hash: null });
@@ -65,7 +91,7 @@ async function scanLocal(rootAbs, cache = new Map()) {
       } else if (st.isFile()) {
         let hash = null;
         const hit = cache.get(rel);
-        if (hit && hit.size === st.size && hit.mtime === mtime) {
+        if (!rehashAll && hit && hit.size === st.size && hit.mtime === mtime) {
           hash = hit.hash;
         } else {
           try {
@@ -82,7 +108,7 @@ async function scanLocal(rootAbs, cache = new Map()) {
   await walk(rootAbs, '');
   // Forget cache entries for files that are gone, so the map stays briefcase-sized.
   for (const k of [...cache.keys()]) if (!entries.has(k)) cache.delete(k);
-  return { entries, errors };
+  return { entries, errors, complete: errors.length === 0 };
 }
 
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -339,4 +365,4 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
   return { ops, nextBase, conflicts };
 }
 
-module.exports = { scanLocal, hashFile, conflictNameFor, sameContent, planSync, isExcludedName };
+module.exports = { scanLocal, hashFile, conflictNameFor, sameContent, planSync, isExcludedName, validateRelPath };

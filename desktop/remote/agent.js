@@ -98,9 +98,14 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
 
   const send = (channel, value) => { if (page && !page.isDestroyed()) page.send(channel, value); };
 
-  /** Whoever needs the phone's bridge address the moment it links (My Briefcase sync). */
-  function notifyPhoneLink() {
-    try { onPhoneLink(phone); } catch { /* a listener must not break pairing */ }
+  /**
+   * Whoever needs the phone's bridge address the moment it links (My Briefcase sync).
+   * The reason separates a session ending ('session-ended': remote control stopped,
+   * app shutting down — the saved pairing must survive) from actually unpairing
+   * ('unpaired': device removed or code changed — the saved pairing must go).
+   */
+  function notifyPhoneLink(reason) {
+    try { onPhoneLink(phone, reason); } catch { /* a listener must not break pairing */ }
   }
 
   function changed() {
@@ -247,7 +252,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     settings.devices = settings.devices.filter((d) => identity.idOf(d.key) !== deviceId);
     settings.code = p.newCode();
     phone = null;
-    notifyPhoneLink();
+    notifyPhoneLink('unpaired');
     save();
     if (cloud) cloud.devicesChanged();
     disconnect();
@@ -263,7 +268,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     const link = (address, token, device) => {
       phone = { address, token };
       send('remote-phone', phone);
-      notifyPhoneLink();
+      notifyPhoneLink('linked');
       return pair(device);
     };
     server = createServer({ code: () => settings.code, answer: (sdp) => answer(sdp), link, port });
@@ -287,7 +292,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     host = null;
     connected = false;
     phone = null;
-    notifyPhoneLink();
+    notifyPhoneLink('session-ended');
     input.releaseAll();
     showBanner(false);
   }
@@ -341,7 +346,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     settings.code = p.newCode();
     settings.devices = []; // every phone has to pair again
     phone = null;
-    notifyPhoneLink();
+    notifyPhoneLink('unpaired');
     save();
     if (cloud) cloud.devicesChanged();
     disconnect();

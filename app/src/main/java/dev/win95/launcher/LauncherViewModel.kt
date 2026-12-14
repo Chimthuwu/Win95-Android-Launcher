@@ -871,7 +871,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         )
         b.briefcase = dev.win95.launcher.bridge.BriefcaseWatcher(
             root = { if (files.hasFileAccess()) files.briefcaseDir else null },
-            onChanged = { b.broadcastBriefcaseChanged() },
+            onChanged = { changed ->
+                // Invalidate before nudging the PC, so its rescan re-hashes what changed.
+                changed.forEach { b.files?.invalidateHash(files.storageRoot, it) }
+                b.broadcastBriefcaseChanged()
+            },
         )
         if (b.start(Bridge.DEFAULT_PORT)) {
             bridge = b

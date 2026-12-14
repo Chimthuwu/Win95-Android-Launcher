@@ -20,7 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { scanLocal, planSync, sameContent } = require('./manifest');
+const { scanLocal, planSync, hashFile, validateRelPath } = require('./manifest');
 
 class BriefcaseSync {
   constructor({
@@ -30,6 +30,7 @@ class BriefcaseSync {
     onStatus = () => {},
     pollMs = 20000,
     debounceMs = 400,
+    verifyIntervalMs = 10 * 60 * 1000,
     now = () => new Date(),
   } = {}) {
     this.root = root;
@@ -38,7 +39,9 @@ class BriefcaseSync {
     this.onStatus = onStatus;
     this.pollMs = pollMs;
     this.debounceMs = debounceMs;
+    this.verifyIntervalMs = verifyIntervalMs;
     this.now = now;
+    this.lastVerifyAt = 0;
     this.base = new Map();
     this.cache = new Map();
     this.running = false; // reconciling right now
@@ -88,7 +91,10 @@ class BriefcaseSync {
       });
     }
     try {
-      this.watcher = fs.watch(this.root, { recursive: true }, () => this.schedule('folder changed'));
+      this.watcher = fs.watch(this.root, { recursive: true }, (_event, filename) => {
+        this._invalidateCacheFor(filename);
+        this.schedule('folder changed');
+      });
       this.watcher.on('error', () => {});
     } catch (e) {
       // Watching is a promptness extra; the poll below still catches everything.
@@ -136,6 +142,20 @@ class BriefcaseSync {
     if (this.debounceTimer.unref) this.debounceTimer.unref();
   }
 
+  /**
+   * A watched change invalidates the hash cache for that path (and everything
+   * under it, for a folder rename): size+mtime alone can miss an edit that
+   * preserves both, so a change we *saw* must never be answered from cache.
+   * The periodic full rehash (verifyIntervalMs) covers changes we didn't see.
+   */
+  _invalidateCacheFor(filename) {
+    if (!filename) return;
+    const rel = String(filename).split(path.sep).join('/');
+    for (const k of [...this.cache.keys()]) {
+      if (k === rel || k.startsWith(rel + '/')) this.cache.delete(k);
+    }
+  }
+
   /** Serialize reconciliations; a schedule during one queues exactly one more pass.
    *  Callers that arrive mid-pass wait for the queued pass too, so awaiting
    *  reconcile() means "everything scheduled so far has been applied". */
@@ -166,23 +186,66 @@ class BriefcaseSync {
     }
     this._setStatus('syncing', 'Syncing My Briefcase…');
     let local;
-    let remoteMap;
+    let remoteScan;
+    const verify = Date.now() - this.lastVerifyAt >= this.verifyIntervalMs;
     try {
-      local = await scanLocal(this.root, this.cache);
-      remoteMap = await this.remote.scan();
+      local = await scanLocal(this.root, this.cache, { rehashAll: verify });
+      const raw = await this.remote.scan({ verify });
+      // Older fakes/hand-rolled remotes return a bare Map; treat that as a complete scan.
+      remoteScan = raw instanceof Map
+        ? { entries: raw, complete: true, errors: [] }
+        : { entries: raw.entries, complete: raw.complete !== false, errors: raw.errors || [] };
+      if (verify) this.lastVerifyAt = Date.now();
     } catch (e) {
       this.lastError = e.message;
       this._setStatus('waiting', 'Waiting for your phone…');
       return;
     }
+    // The phone's paths will become local paths: validate every one before planning.
+    for (const p of [...local.entries.keys(), ...remoteScan.entries.keys()]) {
+      if (!validateRelPath(p)) {
+        this.lastError = `Unsafe path refused: ${JSON.stringify(p)}`;
+        this._setStatus('error', 'Your phone sent a file path outside My Briefcase, so nothing was changed. This will be retried.');
+        return;
+      }
+    }
+    // An incomplete scan is not "an empty folder": applying a plan from one could
+    // delete the other side's files. Keep the last good base and retry next pass.
+    if (!local.complete || !remoteScan.complete) {
+      const bad = [
+        ...(local.complete ? [] : local.errors.map((e) => `this PC: ${e}`)),
+        ...(remoteScan.complete ? [] : remoteScan.errors.map((e) => `phone: ${e}`)),
+      ];
+      this.lastError = bad[0] || 'scan incomplete';
+      this._setStatus('error', `Couldn’t read the whole folder (${bad.slice(0, 2).join('; ')}), so nothing was changed. Retrying…`);
+      return;
+    }
+    const remoteMap = remoteScan.entries;
     const plan = planSync(this.base, local.entries, remoteMap, { now: this.now() });
     const errors = [];
+    let aborted = false;
+    const deletes = [];
     for (const op of plan.ops) {
       if (this.stopped) return;
+      if (op.kind === 'delete') { deletes.push(op); continue; }
       try {
         await this._exec(op);
       } catch (e) {
         errors.push(`${op.path || op.from}: ${e.message}`);
+        // A failed conflict-preservation copy is critical: never go on to
+        // overwrite the original it was meant to preserve.
+        if (op.kind === 'write' && op.conflict) { aborted = true; break; }
+      }
+    }
+    // Deletions run last, and only when everything they depend on succeeded.
+    if (!aborted && errors.length === 0) {
+      for (const op of deletes) {
+        if (this.stopped) return;
+        try {
+          await this._exec(op);
+        } catch (e) {
+          errors.push(`${op.path || op.from}: ${e.message}`);
+        }
       }
     }
     this.conflicts = plan.conflicts;
@@ -212,10 +275,52 @@ class BriefcaseSync {
   }
 
   _abs(rel) {
-    return path.join(this.root, ...rel.split('/'));
+    const abs = path.resolve(this.root, ...rel.split('/'));
+    const rootAbs = path.resolve(this.root);
+    if (abs !== rootAbs && !abs.startsWith(rootAbs + path.sep)) {
+      throw new Error(`Path escapes My Briefcase: ${JSON.stringify(rel)}`);
+    }
+    return abs;
+  }
+
+  /** Verify a staged file against the manifest entry it is meant to become. */
+  async _verifyStaged(tmpAbs, entry, rel) {
+    const st = fs.statSync(tmpAbs);
+    if (entry && entry.size != null && st.size !== entry.size) {
+      throw new Error(`Copy of ${rel} is the wrong size (${st.size} != ${entry.size}); not installed.`);
+    }
+    if (entry && entry.hash) {
+      const got = await hashFile(tmpAbs);
+      if (got !== entry.hash) throw new Error(`Copy of ${rel} failed its hash check; not installed.`);
+    }
+  }
+
+  /**
+   * Commit a verified staged file over its destination: the old file moves to a
+   * backup name first, the staged file renames in, and only then is the backup
+   * deleted. A crash between the renames leaves either the old file or the new
+   * one in place — never a gap. (The backup names are excluded from scans.)
+   */
+  _commit(tmpAbs, destAbs) {
+    if (!fs.existsSync(destAbs)) {
+      fs.renameSync(tmpAbs, destAbs);
+      return;
+    }
+    const backup = path.join(path.dirname(destAbs), `.win95-bc-backup-${crypto.randomBytes(6).toString('hex')}`);
+    fs.renameSync(destAbs, backup);
+    try {
+      fs.renameSync(tmpAbs, destAbs);
+    } catch (e) {
+      try { fs.renameSync(backup, destAbs); } catch { /* the backup file is still beside it */ }
+      throw e;
+    }
+    fs.rmSync(backup, { recursive: true, force: true });
   }
 
   async _exec(op) {
+    for (const p of [op.path, op.from, op.to].filter(Boolean)) {
+      if (!validateRelPath(p)) throw new Error(`Unsafe path in sync operation: ${JSON.stringify(p)}`);
+    }
     if (op.kind === 'mkdir') return this._mkdir(op);
     if (op.kind === 'delete') return this._delete(op);
     if (op.kind === 'rename') return this._rename(op);
@@ -258,31 +363,38 @@ class BriefcaseSync {
     const { side, path: rel, srcSide, srcPath, entry } = op;
     this._progress(`Copying ${rel}…`);
     if (side === 'local' && srcSide === 'local') {
-      // Copy within this PC (conflict copies of the PC's own entry).
+      // Copy within this PC (conflict copies of the PC's own entry), staged and verified.
       const from = this._abs(srcPath);
       const to = this._abs(rel);
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      if (fs.existsSync(to)) fs.rmSync(to, { recursive: true, force: true });
-      fs.copyFileSync(from, to);
-      if (entry && entry.mtime) fs.utimesSync(to, new Date(), new Date(entry.mtime));
+      const tmp = path.join(path.dirname(to), `.win95-bc-${crypto.randomBytes(6).toString('hex')}.part`);
+      try {
+        fs.copyFileSync(from, tmp);
+        await this._verifyStaged(tmp, entry, rel);
+        this._commit(tmp, to);
+      } catch (e) {
+        try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
+        throw e;
+      }
+      if (entry && entry.mtime) {
+        try { fs.utimesSync(to, new Date(), new Date(entry.mtime)); } catch { /* cosmetic */ }
+      }
       return;
     }
     if (side === 'local') {
       const to = this._abs(rel);
       fs.mkdirSync(path.dirname(to), { recursive: true });
       const tmp = path.join(path.dirname(to), `.win95-bc-${crypto.randomBytes(6).toString('hex')}.part`);
-      let size = 0;
       let mtime = entry ? entry.mtime : 0;
       try {
         const got = await this.remote.downloadTo(srcPath, tmp, (done, total) => {
-          size = total;
           this._progress(total ? `Copying ${rel}… ${Math.round((done / total) * 100)}%` : `Copying ${rel}…`);
         });
         if (got && got.mtime) mtime = got.mtime;
-        size = got && got.size != null ? got.size : size;
-        if (fs.existsSync(to) && fs.lstatSync(to).isDirectory()) fs.rmSync(to, { recursive: true, force: true });
-        else if (fs.existsSync(to)) fs.rmSync(to, { force: true });
-        fs.renameSync(tmp, to);
+        // Verified before the old file is touched: a short/corrupt transfer
+        // leaves the previous version exactly where it was.
+        await this._verifyStaged(tmp, entry, rel);
+        this._commit(tmp, to);
       } catch (e) {
         try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
         throw e;
@@ -290,26 +402,25 @@ class BriefcaseSync {
       if (mtime) {
         try { fs.utimesSync(to, new Date(), new Date(mtime)); } catch { /* cosmetic */ }
       }
-      void size;
       return;
     }
     // side === 'remote'
     if (srcSide === 'remote') {
-      if (this.remote.copyWithin) return this.remote.copyWithin(srcPath, rel);
+      if (this.remote.copyWithin) return this.remote.copyWithin(srcPath, rel, entry ? entry.hash : null);
       const tmp = path.join(this.root, `.win95-bc-${crypto.randomBytes(6).toString('hex')}.part`);
       try {
         await this.remote.downloadTo(srcPath, tmp);
-        await this.remote.uploadFrom(rel, tmp);
+        await this._verifyStaged(tmp, entry, rel);
+        await this.remote.uploadFrom(rel, tmp, () => {}, entry ? entry.hash : null);
       } finally {
         try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
       }
       return;
     }
     const src = this._abs(srcPath);
-    const reply = await this.remote.uploadFrom(rel, src, (done, total) => {
+    await this.remote.uploadFrom(rel, src, (done, total) => {
       this._progress(total ? `Copying ${rel}… ${Math.round((done / total) * 100)}%` : `Copying ${rel}…`);
-    });
-    void reply;
+    }, entry ? entry.hash : null);
   }
 
   _loadState() {
