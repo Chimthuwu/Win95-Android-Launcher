@@ -30,6 +30,10 @@ class BriefcaseWatcher(
     private var running = false
     private var rootDir: File? = null
 
+    private companion object {
+        const val Q_OVERFLOW = 0x4000
+    }
+
     private val CRUNCH = Runnable {
         val changed = synchronized(pending) {
             val copy = pending.toSet()
@@ -81,13 +85,14 @@ class BriefcaseWatcher(
         // Never follow links or revisit a directory: a link cycle would recurse
         // forever, and an outside tree would exhaust inotify watches.
         if (!visited.add(dir.canonicalPath)) return
+        // FileObserver.Q_OVERFLOW (0x4000) is not exposed in the compile stub we target.
         val mask = FileObserver.MODIFY or FileObserver.CREATE or FileObserver.DELETE or
             FileObserver.MOVED_FROM or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE or
-            FileObserver.DELETE_SELF or FileObserver.MOVE_SELF or FileObserver.Q_OVERFLOW
+            FileObserver.DELETE_SELF or FileObserver.MOVE_SELF or Q_OVERFLOW
         val observer = object : FileObserver(dir.absolutePath, mask) {
             override fun onEvent(event: Int, path: String?) {
                 val h = handler ?: return
-                if (event and FileObserver.Q_OVERFLOW != 0) {
+                if (event and Q_OVERFLOW != 0) {
                     // Events were dropped: invalidate everything rather than guessing.
                     synchronized(pending) { pending.add("") }
                     h.removeCallbacks(CRUNCH)
