@@ -913,7 +913,8 @@ test('engine: folder→file and file→folder replacements converge on a strict 
     try {
       got = read(remoteRoot, 'thing/child.txt');
     } catch (e) {
-      assert.fail(`${e.message} | status=${engine.status().state}: ${engine.status().text} lastError=${engine.lastError} remote=${fs.readdirSync(remoteRoot).join(',')}`);
+      const dump = (m) => JSON.stringify([...(m || new Map()).entries()]);
+      assert.fail(`${e.message} | status=${engine.status().state}: ${engine.status().text} lastError=${engine.lastError} remote=${fs.readdirSync(remoteRoot).join(',')} base=${dump(engine.base)} localScan=${dump(engine._localScan)} remoteScan=${dump(engine._remoteScan)}`);
     }
     assert.equal(got, 'child');
     assert.ok(fs.statSync(path.join(remoteRoot, 'thing')).isDirectory());
