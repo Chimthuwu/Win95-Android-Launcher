@@ -899,12 +899,14 @@ test('engine: folder→file and file→folder replacements converge on a strict 
   try {
     write(localRoot, 'thing/inner.txt', 'inner');
     await engine.reconcile();
-    assert.equal(read(remoteRoot, 'thing/inner.txt'), 'inner');
+    assert.equal(read(remoteRoot, 'thing/inner.txt'), 'inner',
+      `leg1 status=${engine.status().state}: ${engine.status().text}`);
     // PC replaces the folder with a file of the same name.
     fs.rmSync(path.join(localRoot, 'thing'), { recursive: true });
     write(localRoot, 'thing', 'now a file');
     await engine.reconcile();
-    assert.equal(read(remoteRoot, 'thing'), 'now a file');
+    assert.equal(read(remoteRoot, 'thing'), 'now a file',
+      `leg2 status=${engine.status().state}: ${engine.status().text} lastError=${engine.lastError} base=${JSON.stringify([...engine.base.entries()])}`);
     // And back: file becomes a folder with a child.
     fs.rmSync(path.join(localRoot, 'thing'));
     write(localRoot, 'thing/child.txt', 'child');
