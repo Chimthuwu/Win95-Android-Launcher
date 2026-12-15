@@ -490,7 +490,13 @@ class BriefcaseSync {
         throw new Error(`${op.path} changed while syncing; will retry`);
       }
     }
-    fs.rmSync(abs, { recursive: true, force: true });
+    try {
+      fs.rmSync(abs, { recursive: true, force: true });
+    } catch (e) {
+      // A parent replaced by a file earlier in this pass already took the path
+      // with it (ENOTDIR on unlink) — that is the deletion having happened.
+      if (e.code !== 'ENOTDIR' && e.code !== 'ENOENT') throw e;
+    }
   }
 
   async _rename(op) {
