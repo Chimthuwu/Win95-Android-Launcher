@@ -896,6 +896,12 @@ async function makeStrictEngine(t) {
 
 test('engine: folder→file and file→folder replacements converge on a strict phone', async (t) => {
   const { engine, localRoot, remoteRoot } = await makeStrictEngine(t);
+  const opLog = [];
+  const realExec = engine._exec.bind(engine);
+  engine._exec = async (op) => {
+    try { const r = await realExec(op); opLog.push(`${op.kind}:${op.side}:${op.path} ok`); return r; }
+    catch (e) { opLog.push(`${op.kind}:${op.side}:${op.path} ERR ${e.message}`); throw e; }
+  };
   try {
     write(localRoot, 'thing/inner.txt', 'inner');
     await engine.reconcile();
@@ -915,7 +921,7 @@ test('engine: folder→file and file→folder replacements converge on a strict 
     try {
       got = read(remoteRoot, 'thing/child.txt');
     } catch (e) {
-      assert.fail(`${e.message} | status=${engine.status().state}: ${engine.status().text} lastError=${engine.lastError} remote=${fs.readdirSync(remoteRoot).join(',')}`);
+      assert.fail(`${e.message} | status=${engine.status().state}: ${engine.status().text} lastError=${engine.lastError} remote=${fs.readdirSync(remoteRoot).join(',')} ops=${opLog.join(' | ')}`);
     }
     assert.equal(got, 'child');
     assert.ok(fs.statSync(path.join(remoteRoot, 'thing')).isDirectory());
