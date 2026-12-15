@@ -74,6 +74,9 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
     fun refreshFileAccess() {
         fileAccess = hasFileAccess()
         if (fileAccess) briefcaseDir.mkdirs()
+        // Access may have been granted after the bridge started: the watcher
+        // (started only when the folder was reachable) gets another chance here.
+        vm.restartBriefcaseWatcher()
         refreshRecycleBin()
         if (fileAccess && windows.any { it.kind == WinKind.Explorer }) browse(explorerDir ?: storageRoot)
     }

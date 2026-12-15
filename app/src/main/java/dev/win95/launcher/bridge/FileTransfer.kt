@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -58,6 +59,9 @@ class FileTransfer(
         const val PART_SUFFIX = ".briefcase-part"
         /** Suffix of the previous-version backup kept during a sync replace (see [write]). */
         const val BACKUP_SUFFIX = ".briefcase-backup"
+        /** Scan caps: beyond these the scan reports incomplete instead of growing without bound. */
+        const val MAX_SCAN_ENTRIES = 50000
+        const val MAX_SCAN_DEPTH = 64
         private const val NO_ACCESS =
             "The launcher can't see the phone's files yet. On the phone, open My Documents and press Allow."
     }
@@ -93,6 +97,10 @@ class FileTransfer(
                 md.update(buf, 0, n)
             }
         }
+        // Re-stat after reading: a file edited mid-hash must not cache a torn hash
+        // under its old metadata (a later invalidateHash during the read would
+        // otherwise be overwritten by this very store).
+        if (f.length() != size || f.lastModified() != mtime) throw IOException("${f.name} changed while hashing.")
         val out = Triple(size, mtime, md.digest().joinToString("") { "%02x".format(it) })
         hashCache[key] = out
         return out
@@ -112,7 +120,15 @@ class FileTransfer(
     }
 
     fun stop() {
-        io.shutdownNow()
+        // Let an in-flight commit finish (bounded), so a stop never lands between
+        // the two renames of a replace; queued work is then dropped.
+        io.shutdown()
+        try {
+            if (!io.awaitTermination(300, java.util.concurrent.TimeUnit.MILLISECONDS)) io.shutdownNow()
+        } catch (e: InterruptedException) {
+            io.shutdownNow()
+            Thread.currentThread().interrupt()
+        }
     }
 
     /** True if [type] is a file message (handled here, off the socket thread). */
@@ -127,12 +143,15 @@ class FileTransfer(
     }
 
     private fun run(c: MiniWebSocketServer.Connection, type: String, msg: JSONObject) {
+        // Queued work for a client that has gone away must not execute later:
+        // a delete/write landing after the PC gave up (and possibly retried) is a hazard.
+        if (c.isClosed) return
         val req = msg.opt("req")
         val reply = try {
             val base = root() ?: throw IOException(NO_ACCESS)
             val rel = msg.optString("path")
             when (type) {
-                "fs.list" -> list(base, rel)
+                "fs.list" -> list(base, rel, briefcase = msg.optBoolean("briefcase"))
                 "fs.read" -> read(base, rel, msg.optLong("offset"), briefcase = msg.optBoolean("briefcase"))
                 "fs.write" -> write(
                     base, rel, msg.optLong("offset"), msg.optString("data"), msg.optBoolean("last"),
@@ -168,12 +187,13 @@ class FileTransfer(
     private fun relOf(base: File, f: File): String =
         f.canonicalPath.removePrefix(base.canonicalPath).trim(File.separatorChar).replace(File.separatorChar, '/')
 
-    private fun list(base: File, rel: String): JSONObject {
-        val dir = resolve(base, rel)
+    internal fun list(base: File, rel: String, briefcase: Boolean = false): JSONObject {
+        val dir = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
         if (!dir.isDirectory) throw IOException("That folder no longer exists.")
         val arr = JSONArray()
         (dir.listFiles() ?: emptyArray())
-            .filter { !it.name.startsWith(".") }
+            // Hidden files and sync staging/backup files never show as deletable entries.
+            .filter { !it.name.startsWith(".") && !it.name.endsWith(PART_SUFFIX) && !it.name.endsWith(BACKUP_SUFFIX) }
             .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
             .forEach {
                 arr.put(
@@ -219,27 +239,67 @@ class FileTransfer(
      * With [briefcase], [rel] must be inside My Briefcase; with [verify], hashes
      * are recomputed ignoring the cache (the PC's periodic stronger check).
      */
+    /**
+     * Recover stranded replace backups under the briefcase root: "<name>.briefcase-backup"
+     * with no "<name>" beside it is the only surviving copy of a file whose commit was
+     * interrupted — put it back. With the destination present, the backup is debris.
+     * Runs before scans so an orphan can never be read as a deletion.
+     */
+    private fun recoverBackups(rootDir: File) {
+        fun walk(d: File) {
+            val children = d.listFiles() ?: return
+            for (f in children) {
+                if (Files.isSymbolicLink(f.toPath())) continue
+                if (f.isDirectory) walk(f)
+                else if (f.name.endsWith(BACKUP_SUFFIX)) {
+                    val dest = File(f.parentFile, f.name.dropLast(BACKUP_SUFFIX.length))
+                    try {
+                        if (dest.exists()) f.delete() else f.renameTo(dest)
+                    } catch (e: IOException) {
+                        // best effort; the scan below reports what it can see
+                    }
+                }
+            }
+        }
+        walk(rootDir)
+    }
+
     internal fun scan(base: File, rel: String, briefcase: Boolean = false, verify: Boolean = false): JSONObject {
         val dir = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
-        if (!dir.exists()) dir.mkdirs()
+        if (!dir.exists()) {
+            // Creating on a read is a sync-only convenience (first sync landing place).
+            if (!briefcase) throw IOException("That folder no longer exists.")
+            dir.mkdirs()
+        }
         if (!dir.isDirectory) throw IOException("That folder no longer exists.")
+        if (dir.canonicalFile == briefcaseRoot(base).canonicalFile) recoverBackups(dir)
         val arr = JSONArray()
         val errors = JSONArray()
-        fun walk(d: File, prefix: String) {
+        var truncated = false
+        fun walk(d: File, prefix: String, depth: Int) {
+            if (truncated) return
             val children = d.listFiles()
             if (children == null) {
                 errors.put(prefix.ifEmpty { "(briefcase)" })
                 return
             }
             for (f in children.sortedBy { it.name.lowercase() }) {
+                if (truncated) return
                 if (f.name.startsWith(".") || f.name.endsWith(PART_SUFFIX) || f.name.endsWith(BACKUP_SUFFIX)) continue
                 val childRel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
+                // Never follow links: a cycle would recurse forever (only depth-capped
+                // by the stack) and outside trees would leak into the listing. Like the
+                // PC scanner, a symlink makes the scan incomplete instead of vanishing.
+                if (Files.isSymbolicLink(f.toPath())) {
+                    errors.put(childRel)
+                    continue
+                }
                 if (f.isDirectory) {
                     arr.put(
                         JSONObject().put("path", childRel).put("dir", true).put("size", 0)
                             .put("mtime", f.lastModified()).put("hash", "")
                     )
-                    walk(f, childRel)
+                    if (depth >= MAX_SCAN_DEPTH) errors.put(childRel) else walk(f, childRel, depth + 1)
                 } else if (f.isFile) {
                     val hashed = try {
                         cachedHash(f, verify)
@@ -254,9 +314,13 @@ class FileTransfer(
                 } else {
                     errors.put(childRel)
                 }
+                if (arr.length() >= MAX_SCAN_ENTRIES) {
+                    truncated = true
+                    errors.put("(too many files)")
+                }
             }
         }
-        walk(dir, "")
+        walk(dir, "", 0)
         return JSONObject().put("type", "fs.scan").put("path", relOf(base, dir)).put("entries", arr)
             .put("complete", errors.length() == 0).put("errors", errors)
     }
@@ -285,6 +349,9 @@ class FileTransfer(
         base: File, rel: String, offset: Long, data: String, last: Boolean,
         replace: Boolean = false, briefcase: Boolean = false,
     ): JSONObject {
+        // Overwrite-in-place semantics exist only for briefcase sync; the manual
+        // Explorer upload keeps its never-clobber "(2)" behaviour.
+        if (replace && !briefcase) throw IOException("replace is only for briefcase sync.")
         val target = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
         val dir = target.parentFile ?: throw IOException("Bad file name.")
         if (!dir.isDirectory) throw IOException("The folder no longer exists.")
@@ -303,11 +370,19 @@ class FileTransfer(
                 // leaves the old version (as the backup) or the new one — never nothing.
                 if (target.isDirectory) throw IOException("${target.name} is a folder.")
                 val backup = File(dir, target.name + BACKUP_SUFFIX)
-                backup.delete()
+                // A stranded backup from an interrupted earlier commit is the only
+                // surviving copy when the target is missing: restore it first,
+                // never blindly delete it.
+                if (backup.exists() && !target.exists()) backup.renameTo(target)
                 val hadOld = target.exists()
-                if (hadOld && !target.renameTo(backup)) throw IOException("Could not save ${target.name}.")
+                if (hadOld) {
+                    backup.delete()
+                    if (!target.renameTo(backup)) throw IOException("Could not save ${target.name}.")
+                }
                 if (!part.renameTo(target)) {
-                    if (hadOld) backup.renameTo(target)
+                    if (hadOld && !backup.renameTo(target)) {
+                        throw IOException("Could not save ${target.name} (previous version kept as ${backup.name}).")
+                    }
                     throw IOException("Could not save ${target.name}.")
                 }
                 if (hadOld) backup.delete()
@@ -319,8 +394,14 @@ class FileTransfer(
             out.put("path", relOf(base, final))
             if (briefcase) {
                 hashCache.remove(final.canonicalPath)
-                val (size, mtime, hash) = cachedHash(final)
-                out.put("size", size).put("mtime", mtime).put("hash", hash)
+                // If the file changed again under us, omit the hash fields: the PC
+                // treats a missing hash as unverified and retries, never as success.
+                try {
+                    val (size, mtime, hash) = cachedHash(final)
+                    out.put("size", size).put("mtime", mtime).put("hash", hash)
+                } catch (e: IOException) {
+                    // committed, but unverifiable right now
+                }
             }
             onChanged()
         }

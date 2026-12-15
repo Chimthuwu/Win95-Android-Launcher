@@ -891,6 +891,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** (Re)starts the briefcase watcher — e.g. after file access is granted mid-session. */
+    fun restartBriefcaseWatcher() {
+        bridge?.briefcase?.start()
+    }
+
     private fun stopBridge() {
         bridgeGuard.stop()
         bridge?.stop()

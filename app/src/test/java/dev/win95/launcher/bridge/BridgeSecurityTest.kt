@@ -88,9 +88,50 @@ class BridgeSecurityTest {
     }
 
     @Test fun scanCreatesAMissingBriefcase() {
-        val scanned = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL)
+        val scanned = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true)
         assertEquals(0, scanned.getJSONArray("entries").length())
         assertTrue(File(tmp.root, "Documents/My Briefcase").isDirectory)
+    }
+
+    @Test(expected = IOException::class)
+    fun scanOutsideBriefcaseDoesNotCreateFolders() {
+        ft.scan(tmp.root, "Documents/Other")
+    }
+
+    @Test fun scanRefusesSymlinksAndReportsIncomplete() {
+        briefcaseFile("real.txt").writeText("hello")
+        java.nio.file.Files.createSymbolicLink(
+            File(tmp.root, "Documents/My Briefcase/link").toPath(),
+            File(tmp.root, "Documents").toPath(),
+        )
+        val scanned = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true)
+        assertFalse(scanned.getBoolean("complete"))
+        val paths = (0 until scanned.getJSONArray("entries").length())
+            .map { scanned.getJSONArray("entries").getJSONObject(it).getString("path") }
+        assertEquals(listOf("real.txt"), paths) // the link is neither followed nor listed
+    }
+
+    @Test fun scanRestoresAStrandedBackup() {
+        // A commit interrupted between its two renames leaves only the backup.
+        val backup = briefcaseFile("a.txt.briefcase-backup")
+        backup.writeText("previous version")
+        ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true)
+        assertEquals("previous version", File(tmp.root, "Documents/My Briefcase/a.txt").readText())
+        assertFalse(backup.exists())
+    }
+
+    @Test(expected = IOException::class)
+    fun replaceWithoutBriefcaseIsRefused() {
+        ft.write(tmp.root, "Documents/a.txt", 0, "", true, replace = true, briefcase = false)
+    }
+
+    @Test fun listHidesStagingFiles() {
+        briefcaseFile("keep.txt").writeText("x")
+        briefcaseFile("up.briefcase-part").writeText("half")
+        briefcaseFile("old.briefcase-backup").writeText("prev")
+        val entries = ft.list(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true).getJSONArray("entries")
+        val names = (0 until entries.length()).map { entries.getJSONObject(it).getString("name") }
+        assertEquals(listOf("keep.txt"), names)
     }
 
     @Test fun renameStaysInsideTheBriefcase() {

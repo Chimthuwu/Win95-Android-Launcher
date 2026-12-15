@@ -50,7 +50,7 @@ class BriefcaseWatcher(
             val t = HandlerThread("win95-briefcase").apply { start() }
             thread = t
             handler = Handler(t.looper)
-            watch(dir)
+            watch(dir, mutableSetOf())
         }
     }
 
@@ -77,31 +77,61 @@ class BriefcaseWatcher(
         return parts.joinToString("/")
     }
 
-    private fun watch(dir: File) {
+    private fun watch(dir: File, visited: MutableSet<String>) {
+        // Never follow links or revisit a directory: a link cycle would recurse
+        // forever, and an outside tree would exhaust inotify watches.
+        if (!visited.add(dir.canonicalPath)) return
         val mask = FileObserver.MODIFY or FileObserver.CREATE or FileObserver.DELETE or
             FileObserver.MOVED_FROM or FileObserver.MOVED_TO or FileObserver.CLOSE_WRITE or
-            FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+            FileObserver.DELETE_SELF or FileObserver.MOVE_SELF or FileObserver.Q_OVERFLOW
         val observer = object : FileObserver(dir.absolutePath, mask) {
             override fun onEvent(event: Int, path: String?) {
+                val h = handler ?: return
+                if (event and FileObserver.Q_OVERFLOW != 0) {
+                    // Events were dropped: invalidate everything rather than guessing.
+                    synchronized(pending) { pending.add("") }
+                    h.removeCallbacks(CRUNCH)
+                    h.postDelayed(CRUNCH, 300)
+                    return
+                }
+                if (path == null && event and (FileObserver.DELETE_SELF or FileObserver.MOVE_SELF) != 0 &&
+                    dir.canonicalPath == rootDir?.canonicalPath
+                ) {
+                    // The briefcase root itself moved/was deleted: re-install watches
+                    // (the folder may be recreated at the same path).
+                    h.post {
+                        synchronized(observers) {
+                            if (!running) return@post
+                            observers.forEach { it.stopWatching() }
+                            observers.clear()
+                            rootDir?.let { watch(it, mutableSetOf()) }
+                        }
+                    }
+                    synchronized(pending) { pending.add("") }
+                    h.removeCallbacks(CRUNCH)
+                    h.postDelayed(CRUNCH, 300)
+                    return
+                }
                 if (path != null && (path.startsWith(".") || path.endsWith(FileTransfer.PART_SUFFIX) ||
                         path.endsWith(FileTransfer.BACKUP_SUFFIX))
                 ) return
                 // A new (or moved-in) folder needs its own watcher for what happens inside it.
                 if (path != null && event and (FileObserver.CREATE or FileObserver.MOVED_TO) != 0) {
                     val child = File(dir, path)
-                    if (child.isDirectory) {
-                        synchronized(observers) { if (running) watch(child) }
+                    if (child.isDirectory && !java.nio.file.Files.isSymbolicLink(child.toPath())) {
+                        synchronized(observers) { if (running) watch(child, visited) }
                     }
                 }
                 synchronized(pending) { pending.add(relOf(dir, path)) }
                 // Coalesce a burst (a file copy fires many events) into one nudge.
-                val h = handler ?: return
                 h.removeCallbacks(CRUNCH)
                 h.postDelayed(CRUNCH, 300)
             }
         }
         observer.startWatching()
         observers.add(observer)
-        dir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { watch(it) }
+        dir.listFiles()?.filter {
+            it.isDirectory && !it.name.startsWith(".") && !java.nio.file.Files.isSymbolicLink(it.toPath())
+        }?.forEach { watch(it, visited) }
     }
 }

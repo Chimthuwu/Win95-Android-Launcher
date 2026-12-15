@@ -150,7 +150,13 @@ public final class MiniWebSocketServer {
     }
 
     private void pingAll() {
-        for (Connection c : connections) c.ping();
+        // A scheduled task that throws is silently suppressed forever; never let one bad connection do that.
+        for (Connection c : connections) {
+            try {
+                c.ping();
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     // -------------------------------------------------------------------------------------------
@@ -191,6 +197,7 @@ public final class MiniWebSocketServer {
 
             c = new Connection(socket, in, out);
             connections.add(c);
+            if (!running) return; // stop() raced the handshake: drop it instead of orphaning the read loop
             listener.onOpen(c);
             c.readLoop();
         } catch (IOException | RuntimeException ignored) {
@@ -341,6 +348,11 @@ public final class MiniWebSocketServer {
             return authenticated;
         }
 
+        /** For queued work: a request whose client has gone must not execute later. */
+        public boolean isClosed() {
+            return closed;
+        }
+
         /** Lifts the pre-login limits (frame size, idle timeout). Call after checking the token. */
         public void setAuthenticated() {
             authenticated = true;
@@ -378,7 +390,7 @@ public final class MiniWebSocketServer {
         void ping() {
             try {
                 writeFrame(0x9, new byte[0]);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 close();
             }
         }
