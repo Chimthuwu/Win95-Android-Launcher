@@ -236,6 +236,100 @@ class BridgeSecurityTest {
         assertFalse(before == scannedHash())
     }
 
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun fileExpect(f: File) = org.json.JSONObject()
+        .put("kind", "file").put("hash", sha256Hex(f.readBytes())).put("size", f.length()).put("mtime", f.lastModified())
+
+    @Test fun briefcaseDeleteWithMatchingExpectationRecycles() {
+        val f = briefcaseFile("a.txt"); f.writeText("hello")
+        ft.delete(tmp.root, "Documents/My Briefcase/a.txt", briefcase = true, expect = fileExpect(f))
+        assertFalse(f.exists()) // recycled, not in the briefcase any more
+    }
+
+    @Test fun briefcaseDeleteWithStaleExpectationPreservesNewerContent() {
+        val f = briefcaseFile("a.txt"); f.writeText("hello")
+        val expect = fileExpect(f)
+        f.writeText("edited after the scan!") // same path, newer content
+        try {
+            ft.delete(tmp.root, "Documents/My Briefcase/a.txt", briefcase = true, expect = expect)
+            throw AssertionError("stale delete was accepted")
+        } catch (expected: IOException) {
+            assertEquals("STALE: a.txt changed while syncing", expected.message)
+        }
+        assertEquals("edited after the scan!", f.readText())
+    }
+
+    @Test fun briefcaseDeleteWithoutExpectationIsRefused() {
+        val f = briefcaseFile("a.txt"); f.writeText("hello")
+        try {
+            ft.delete(tmp.root, "Documents/My Briefcase/a.txt", briefcase = true)
+            throw AssertionError("unconditional briefcase delete was accepted")
+        } catch (expected: IOException) {
+            assertTrue(expected.message!!.startsWith("STALE:"))
+        }
+        assertTrue(f.exists())
+    }
+
+    @Test fun briefcaseDeleteOfAbsentFileIsAlreadySatisfied() {
+        val f = briefcaseFile("a.txt"); f.writeText("hello")
+        val expect = fileExpect(f)
+        f.delete() // a parent replacement earlier in the pass already removed it
+        ft.delete(tmp.root, "Documents/My Briefcase/a.txt", briefcase = true, expect = expect) // no throw
+    }
+
+    @Test fun briefcaseRenameWithStaleSourceIsRefused() {
+        val f = briefcaseFile("a.txt"); f.writeText("hello")
+        val expect = fileExpect(f)
+        f.writeText("changed!")
+        try {
+            ft.rename(tmp.root, "Documents/My Briefcase/a.txt", "Documents/My Briefcase/b.txt", briefcase = true, expectSrc = expect)
+            throw AssertionError("stale rename was accepted")
+        } catch (expected: IOException) {
+            assertTrue(expected.message!!.startsWith("STALE:"))
+        }
+        assertEquals("changed!", f.readText())
+        assertFalse(File(tmp.root, "Documents/My Briefcase/b.txt").exists())
+    }
+
+    @Test fun briefcaseDirDeleteValidatesFingerprint() {
+        val dir = File(tmp.root, "Documents/My Briefcase/thing")
+        File(dir, "inner.txt").apply { parentFile.mkdirs(); writeText("inner") }
+        fun fingerprintOf(): String {
+            val lines = dir.walkTopDown().filter { it != dir }
+                .map { val rel = it.relativeTo(dir).path.replace(File.separatorChar, '/')
+                    "$rel:${if (it.isDirectory) "dir:0" else "${sha256Hex(it.readBytes())}:${it.length()}"}" }
+                .sorted()
+            return sha256Hex(lines.joinToString("\n").toByteArray())
+        }
+        val good = org.json.JSONObject().put("kind", "dir").put("fingerprint", fingerprintOf())
+        File(dir, "inner.txt").writeText("tampered after scan")
+        try {
+            ft.delete(tmp.root, "Documents/My Briefcase/thing", briefcase = true, expect = good)
+            throw AssertionError("stale dir delete was accepted")
+        } catch (expected: IOException) {
+            assertTrue(expected.message!!.startsWith("STALE:"))
+        }
+        assertEquals("tampered after scan", File(dir, "inner.txt").readText())
+        // And the fresh fingerprint deletes cleanly.
+        val fresh = org.json.JSONObject().put("kind", "dir").put("fingerprint", fingerprintOf())
+        ft.delete(tmp.root, "Documents/My Briefcase/thing", briefcase = true, expect = fresh)
+        assertFalse(dir.exists())
+    }
+
+    @Test fun validateExpectAbsentKind() {
+        val missing = File(tmp.root, "Documents/My Briefcase/nope.txt")
+        ft.validateExpect(missing, org.json.JSONObject().put("kind", "absent"))
+        missing.parentFile.mkdirs(); missing.writeText("arrived")
+        try {
+            ft.validateExpect(missing, org.json.JSONObject().put("kind", "absent"))
+            throw AssertionError("appeared file accepted as absent")
+        } catch (expected: IOException) {
+            assertTrue(expected.message!!.startsWith("STALE:"))
+        }
+    }
+
     @Test fun subnets() {
         assertEquals("192.168.0.0/24", BridgeGuard.subnetOf(byteArrayOf(192.toByte(), 168.toByte(), 0, 81), 24))
         assertEquals("10.1.0.0/16", BridgeGuard.subnetOf(byteArrayOf(10, 1, 2, 3), 16))

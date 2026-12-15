@@ -111,6 +111,67 @@ class FileTransfer(
      * briefcase). The folder watcher calls this for every change it sees: an edit
      * that preserves size+mtime must still be re-hashed on the next scan.
      */
+    /**
+     * Subtree fingerprint, byte-identical to the PC's (manifest.fingerprintEntries):
+     * sorted "rel:hash-or-dir:size" lines under [dir], SHA-256 hex. A symlink or an
+     * unreadable entry is a change (STALE), never silently skipped.
+     */
+    private fun fingerprint(dir: File): String {
+        val lines = mutableListOf<Pair<String, String>>()
+        fun walk(d: File, prefix: String, depth: Int) {
+            if (depth > MAX_SCAN_DEPTH) throw IOException("STALE: folder changed while syncing")
+            val children = d.listFiles() ?: throw IOException("STALE: folder changed while syncing")
+            for (f in children) {
+                if (f.name.startsWith(".") || f.name.endsWith(PART_SUFFIX) || f.name.endsWith(BACKUP_SUFFIX)) continue
+                val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
+                if (Files.isSymbolicLink(f.toPath())) throw IOException("STALE: $rel changed while syncing")
+                if (f.isDirectory) {
+                    lines.add(rel to "$rel:dir:0")
+                    walk(f, rel, depth + 1)
+                } else if (f.isFile) {
+                    // Fresh hash, never the cache: this fingerprint gates a mutation.
+                    lines.add(rel to "$rel:${cachedHash(f, verify = true).third}:${f.length()}")
+                } else {
+                    throw IOException("STALE: $rel changed while syncing")
+                }
+                if (lines.size > MAX_SCAN_ENTRIES) throw IOException("STALE: folder changed while syncing")
+            }
+        }
+        walk(dir, "", 0)
+        val text = lines.sortedBy { it.first }.joinToString("\n") { it.second }
+        return MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * Conditional-destruction check (v0.5.4): [expect] is the destination state the
+     * PC planned against — {kind:file,hash,size,mtime} | {kind:dir,fingerprint} |
+     * {kind:absent}. Hash is authoritative. Any mismatch refuses the mutation as
+     * STALE before anything is touched; a missing expectation is refused outright
+     * for briefcase mutations, never downgraded to unconditional.
+     */
+    internal fun validateExpect(target: File, expect: JSONObject?) {
+        if (expect == null) throw IOException("STALE: missing expected state")
+        when (expect.optString("kind")) {
+            "absent" -> if (target.exists()) throw IOException("STALE: ${target.name} appeared while syncing")
+            "file" -> {
+                if (!target.isFile) throw IOException("STALE: ${target.name} changed while syncing")
+                // Fresh hash, never the cache: a same-size+mtime edit since the
+                // scan is exactly what this precondition exists to catch.
+                if (cachedHash(target, verify = true).third != expect.optString("hash") || target.length() != expect.optLong("size")) {
+                    throw IOException("STALE: ${target.name} changed while syncing")
+                }
+            }
+            "dir" -> {
+                if (!target.isDirectory) throw IOException("STALE: ${target.name} changed while syncing")
+                if (fingerprint(target) != expect.optString("fingerprint")) {
+                    throw IOException("STALE: contents of ${target.name} changed while syncing")
+                }
+            }
+            else -> throw IOException("STALE: unknown expected state")
+        }
+    }
+
     internal fun invalidateHash(base: File, rel: String?) {
         val root = briefcaseRoot(base).canonicalPath
         val prefix = if (rel.isNullOrEmpty()) root else root + File.separator + rel.split('/').joinToString(File.separator)
@@ -156,11 +217,12 @@ class FileTransfer(
                 "fs.write" -> write(
                     base, rel, msg.optLong("offset"), msg.optString("data"), msg.optBoolean("last"),
                     replace = msg.optBoolean("replace"), briefcase = msg.optBoolean("briefcase"),
+                    expect = msg.optJSONObject("expect"),
                 )
                 "fs.mkdir" -> mkdir(base, rel, briefcase = msg.optBoolean("briefcase"))
-                "fs.delete" -> delete(base, rel, briefcase = msg.optBoolean("briefcase"))
+                "fs.delete" -> delete(base, rel, briefcase = msg.optBoolean("briefcase"), expect = msg.optJSONObject("expect"))
                 "fs.scan" -> scan(base, rel, briefcase = msg.optBoolean("briefcase"), verify = msg.optBoolean("verify"))
-                "fs.rename" -> rename(base, rel, msg.optString("to"), briefcase = msg.optBoolean("briefcase"))
+                "fs.rename" -> rename(base, rel, msg.optString("to"), briefcase = msg.optBoolean("briefcase"), expectSrc = msg.optJSONObject("expect"))
                 else -> throw IOException("Unknown request.")
             }
         } catch (e: Exception) {
@@ -326,12 +388,13 @@ class FileTransfer(
     }
 
     /** Move/rename a file or folder. With [briefcase], both ends must stay in My Briefcase. */
-    internal fun rename(base: File, rel: String, to: String, briefcase: Boolean = false): JSONObject {
+    internal fun rename(base: File, rel: String, to: String, briefcase: Boolean = false, expectSrc: JSONObject? = null): JSONObject {
         val src = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
         val dst = if (briefcase) requireBriefcase(base, to) else resolve(base, to)
         if (briefcase && src == briefcaseRoot(base)) throw IOException("You can't rename My Briefcase itself.")
         if (!src.exists()) throw IOException("${src.name} no longer exists.")
-        if (dst.exists()) throw IOException("${dst.name} already exists.")
+        if (briefcase) validateExpect(src, expectSrc)
+        if (dst.exists()) throw IOException(if (briefcase) "STALE: ${dst.name} appeared while syncing" else "${dst.name} already exists.")
         if (dst.name.isEmpty() || dst.name.any { it in "/\\:*?\"<>|" }) throw IOException("Bad file name.")
         val parent = dst.parentFile ?: throw IOException("Bad file name.")
         if (!parent.isDirectory) throw IOException("The folder no longer exists.")
@@ -347,7 +410,7 @@ class FileTransfer(
 
     internal fun write(
         base: File, rel: String, offset: Long, data: String, last: Boolean,
-        replace: Boolean = false, briefcase: Boolean = false,
+        replace: Boolean = false, briefcase: Boolean = false, expect: JSONObject? = null,
     ): JSONObject {
         // Overwrite-in-place semantics exist only for briefcase sync; the manual
         // Explorer upload keeps its never-clobber "(2)" behaviour.
@@ -368,15 +431,20 @@ class FileTransfer(
                 // file moves aside to "<name>.briefcase-backup", the staged file takes
                 // its place, and only then is the backup deleted. A crash in between
                 // leaves the old version (as the backup) or the new one — never nothing.
-                if (target.isDirectory) throw IOException("${target.name} is a folder.")
+                // The commit is conditional: the destination must still match the
+                // state the PC planned against, checked here inside the serialized op.
+                if (briefcase) validateExpect(target, expect)
+                if (target.isDirectory && expect?.optString("kind") != "dir") throw IOException("${target.name} is a folder.")
                 val backup = File(dir, target.name + BACKUP_SUFFIX)
                 // A stranded backup from an interrupted earlier commit is the only
                 // surviving copy when the target is missing: restore it first,
-                // never blindly delete it.
+                // never blindly delete it. (expect was validated against the target
+                // as found; a restored backup means the target was absent, which
+                // validateExpect already accounted for.)
                 if (backup.exists() && !target.exists()) backup.renameTo(target)
                 val hadOld = target.exists()
                 if (hadOld) {
-                    backup.delete()
+                    backup.deleteRecursively()
                     if (!target.renameTo(backup)) throw IOException("Could not save ${target.name}.")
                 }
                 if (!part.renameTo(target)) {
@@ -385,7 +453,7 @@ class FileTransfer(
                     }
                     throw IOException("Could not save ${target.name}.")
                 }
-                if (hadOld) backup.delete()
+                if (hadOld) backup.deleteRecursively()
                 final = target
             } else {
                 final = freeName(target)
@@ -434,12 +502,17 @@ class FileTransfer(
         return JSONObject().put("type", "fs.ok").put("path", relOf(base, f))
     }
 
-    internal fun delete(base: File, rel: String, briefcase: Boolean = false): JSONObject {
+    internal fun delete(base: File, rel: String, briefcase: Boolean = false, expect: JSONObject? = null): JSONObject {
         val f = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
         if (f == base.canonicalFile) throw IOException("You can't delete the whole drive.")
         if (briefcase && f == briefcaseRoot(base)) throw IOException("You can't delete My Briefcase itself.")
         val bin = dev.win95.launcher.RecycleBin(base)
         if (bin.contains(f)) throw IOException("That is in the phone's Recycle Bin; empty it on the phone.")
+        // Conditional: a briefcase delete only recycles the exact state it planned
+        // against. Already-absent is the goal state (e.g. a parent replacement
+        // earlier in the pass removed it) — satisfied, not stale.
+        if (briefcase && (f.exists() || expect?.optString("kind") == "absent")) validateExpect(f, expect)
+        else if (briefcase && expect == null) throw IOException("STALE: missing expected state")
         // Into the phone's Recycle Bin, so a delete from the PC can be undone on the phone.
         bin.recycle(f)
         if (briefcase) invalidateHash(base, relOf(briefcaseRoot(base), f))
