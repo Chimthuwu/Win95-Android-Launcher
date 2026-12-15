@@ -909,8 +909,13 @@ test('engine: folder→file and file→folder replacements converge on a strict 
     fs.rmSync(path.join(localRoot, 'thing'));
     write(localRoot, 'thing/child.txt', 'child');
     await engine.reconcile();
-    assert.equal(read(remoteRoot, 'thing/child.txt'), 'child',
-      `status=${engine.status().state}: ${engine.status().text} remote=${fs.readdirSync(remoteRoot).join(',')}`);
+    let got;
+    try {
+      got = read(remoteRoot, 'thing/child.txt');
+    } catch (e) {
+      assert.fail(`${e.message} | status=${engine.status().state}: ${engine.status().text} lastError=${engine.lastError} remote=${fs.readdirSync(remoteRoot).join(',')}`);
+    }
+    assert.equal(got, 'child');
     assert.ok(fs.statSync(path.join(remoteRoot, 'thing')).isDirectory());
   } finally {
     engine.stop();
