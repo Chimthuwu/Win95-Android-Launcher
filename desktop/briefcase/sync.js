@@ -479,7 +479,9 @@ class BriefcaseSync {
   async _delete(op) {
     if (op.side === 'remote') {
       try { await this.remote.delete(op.path); } catch (e) {
-        if (!/no longer exists/i.test(e.message)) throw e;
+        // Already gone counts as deleted — including when a parent file replaced
+        // the folder earlier in this pass (ENOTDIR from the unlink itself).
+        if (!/no longer exists/i.test(e.message) && e.code !== 'ENOTDIR' && e.code !== 'ENOENT') throw e;
       }
       return;
     }
