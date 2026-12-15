@@ -102,6 +102,7 @@ function setLive(on) {
 }
 
 function connectFromForm() {
+  clearTimeout(reconnectTimer); // a manual attempt supersedes any pending auto-reconnect
   const addr = normalizeAddr($('#addr').value);
   const code = $('#code').value.trim();
   if ($('#addr').value.trim() && !addr) {
@@ -130,7 +131,26 @@ function connectFromForm() {
   openSocket(addr, code);
 }
 
+/** Fresh session state for a new socket: nothing from a previous phone may leak into this one. */
+function resetSessionState() {
+  clearTimeout(sendTimer);
+  clearTimeout(refetchTimer);
+  S.welcome = null;
+  S.layout = null;
+  S.items = new Map();
+  S.config = null;
+  S.selected = null;
+  S.lastEdit = 0;
+  S.dragging = false;
+  FS.path = '';
+  FS.entries = [];
+  FS.sel = null;
+  FS.loaded = false;
+  FS.dirtyRefresh = false;
+}
+
 function openSocket(addr, code) {
+  resetSessionState();
   currentAddr = addr;
   currentCode = code;
   setConnectStatus('Connecting…', true);
@@ -145,6 +165,7 @@ function openSocket(addr, code) {
   ws = sock;
   sock.onopen = () => sock.send(JSON.stringify({ type: 'hello', token: code, client: 'win95-desktop/0.1' }));
   sock.onmessage = (ev) => {
+    if (ws !== sock) return; // a stale socket must not drive this session
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
     onMessage(msg);
@@ -159,11 +180,13 @@ function onClosed(sock, addr, code) {
   clearInterval(pingTimer);
   setLive(false);
   fsFailAll('The connection to the phone was lost.');
-  if (!wantConnected) { briefcaseTargetOff(); show('connect'); return; }
+  if (!wantConnected) { show('connect'); return; }
   if (everConnected) {
     show('connect');
     setConnectStatus('Connection lost. Reconnecting…', true);
-    reconnectTimer = setTimeout(() => openSocket(addr, code), 2000);
+    const cancel = $('#cancelReconnect');
+    if (cancel) cancel.classList.remove('hidden');
+    reconnectTimer = setTimeout(() => { if (cancel) cancel.classList.add('hidden'); openSocket(addr, code); }, 2000);
   } else {
     wantConnected = false;
     show('connect');
@@ -171,15 +194,13 @@ function onClosed(sock, addr, code) {
   }
 }
 
-function briefcaseTargetOff() {
-  const bc = window.win95Desktop && window.win95Desktop.briefcase;
-  if (bc && bc.clearTarget) bc.clearTarget().catch(() => {});
-}
-
 function disconnect() {
+  // Disconnecting the editor is not forgetting the phone: briefcase sync in the
+  // main process keeps its saved pairing (only the explicit Forget button clears it).
   wantConnected = false;
-  briefcaseTargetOff();
   clearTimeout(reconnectTimer);
+  const cancel = $('#cancelReconnect');
+  if (cancel) cancel.classList.add('hidden');
   if (ws) ws.close();
   show('connect');
   setConnectStatus('');
@@ -194,6 +215,11 @@ function onMessage(msg) {
     case 'welcome': {
       S.welcome = msg;
       everConnected = true;
+      $('#deviceName').textContent = (msg.device && msg.device.name) || 'Phone';
+      setLive(true);
+      clearInterval(pingTimer);
+      pingTimer = setInterval(() => send({ type: 'ping' }), 15000);
+      show('editor');
       // Desktop app: the briefcase sync in the main process follows this connection,
       // so it keeps syncing with the window closed to the tray.
       const bc = window.win95Desktop && window.win95Desktop.briefcase;
@@ -201,19 +227,27 @@ function onMessage(msg) {
       break;
     }
     case 'briefcase.changed':
-      // The phone's My Briefcase changed underneath us: refresh if we're looking at it.
-      if (FS.loaded && !FS.busy && (FS.path === 'Documents/My Briefcase' || FS.path.startsWith('Documents/My Briefcase/'))) fsOpen(FS.path);
+      // The phone's My Briefcase changed underneath us: refresh if we're looking at
+      // it — or remember to once the running transfer finishes.
+      if (FS.path === 'Documents/My Briefcase' || FS.path.startsWith('Documents/My Briefcase/')) {
+        if (FS.loaded && !FS.busy) fsOpen(FS.path);
+        else FS.dirtyRefresh = true;
+      }
       break;
-      $('#deviceName').textContent = (msg.device && msg.device.name) || 'Phone';
-      setLive(true);
-      clearInterval(pingTimer);
-      pingTimer = setInterval(() => send({ type: 'ping' }), 15000);
-      show('editor');
-      break;
-    case 'layout':
-      S.layout = msg;
+    case 'layout': {
+      const num = (v, d) => (Number.isFinite(+v) ? +v : d);
+      const d = DEFAULT_LAYOUT;
+      S.layout = {
+        type: 'layout',
+        desktopW: num(msg.desktopW, d.desktopW), desktopH: num(msg.desktopH, d.desktopH),
+        top: num(msg.top, d.top), nav: num(msg.nav, d.nav), padX: num(msg.padX, d.padX),
+        cellW: num(msg.cellW, d.cellW), cellH: num(msg.cellH, d.cellH), taskbar: num(msg.taskbar, d.taskbar),
+        cols: Math.max(1, Math.round(num(msg.cols, d.cols))), rows: Math.max(1, Math.round(num(msg.rows, d.rows))),
+        barW: num(msg.barW, 0), barSide: msg.barSide === 'left' ? 'left' : 'right',
+      };
       renderAll();
       break;
+    }
     case 'items':
       S.items = new Map(msg.items.map((i) => [i.id, i]));
       renderAll();
@@ -242,7 +276,20 @@ function layout() {
   return S.layout || DEFAULT_LAYOUT;
 }
 
-function applyIncoming(cfg) {
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** Phone-supplied theme/layout values are only ever used as data, but keep them that way: colours must be hex, layout numbers finite. */
+function sanitizeIncoming(cfg) {
+  if (!cfg || typeof cfg !== 'object') return cfg;
+  const theme = { ...(S.config ? S.config.theme : {}), ...(cfg.theme || {}) };
+  for (const f of COLOR_FIELDS) {
+    if (!HEX_COLOR.test(theme[f[0]] || '')) theme[f[0]] = (S.config && HEX_COLOR.test(S.config.theme[f[0]] || '')) ? S.config.theme[f[0]] : '#000000';
+  }
+  return { ...cfg, theme };
+}
+
+function applyIncoming(rawCfg) {
+  const cfg = sanitizeIncoming(rawCfg);
   if (S.config && JSON.stringify(cfg) === JSON.stringify(S.config)) return;
   // While the user is mid-edit, a stale echo from the phone would make the UI jump back.
   // Hold it off, then ask for the settled state.
@@ -313,7 +360,10 @@ function removeFromDesktop(id) {
 
 function addToDesktop(id) {
   const taken = new Set(S.config.desktop.filter((s) => s.col >= 0).map((s) => s.col + ',' + s.row));
+  const L = layout();
+  if (taken.size >= L.cols * L.rows) { alert('The desktop is full. Remove something first.'); return; }
   const [c, r] = nearestFree(0, 0, taken);
+  if (taken.has(c + ',' + r)) { alert('The desktop is full. Remove something first.'); return; }
   dropOnCell(id, c, r);
 }
 
@@ -381,7 +431,7 @@ function renderAll() {
 }
 
 function renderPhone() {
-  if (!S.config) return;
+  if (!S.config || S.dragging) return; // never rebuild the DOM under an active drag
   const L = layout();
   const phone = $('#phone');
   const t = S.config.theme;
@@ -483,9 +533,10 @@ let lastIconClick = { id: null, time: 0 };
 
 function startIconDrag(e, id, node, hint) {
   e.preventDefault();
-  // Double-click opens it on the phone (the dblclick event is lost when selecting redraws the icon).
+  // Double-click opens it on the phone — but only once this press proves to be a
+  // click, not the start of a drag (the dblclick event is lost when selecting redraws).
   const now = Date.now();
-  if (lastIconClick.id === id && now - lastIconClick.time < 400) send({ type: 'launch', id });
+  const pendingLaunch = lastIconClick.id === id && now - lastIconClick.time < 400;
   lastIconClick = { id, time: now };
   node.setPointerCapture(e.pointerId);
   const L = layout();
@@ -506,6 +557,7 @@ function startIconDrag(e, id, node, hint) {
     const dx = (ev.clientX - startX) / S.scale;
     const dy = (ev.clientY - startY) / S.scale;
     if (!moved && Math.hypot(dx, dy) > 5) {
+      // (a drag cancels any pending double-click launch)
       moved = true;
       S.dragging = true;
       node.classList.add('dragging');
@@ -525,6 +577,7 @@ function startIconDrag(e, id, node, hint) {
     node.removeEventListener('pointercancel', onUp);
     hint.style.display = 'none';
     S.dragging = false;
+    if (!moved && pendingLaunch) send({ type: 'launch', id });
     if (moved) {
       const dx = (ev.clientX - startX) / S.scale;
       const dy = (ev.clientY - startY) / S.scale;
@@ -548,12 +601,13 @@ function fit() {
   const phone = $('#phone');
   if (!stage || !box) return;
   const totalH = L.desktopH + L.taskbar + L.nav;
+  const totalW = L.desktopW + (L.barW || 0); // a docked Programs bar widens the phone
   const availW = stage.clientWidth - 48;
   const availH = stage.clientHeight - 48;
   if (availW <= 0 || availH <= 0) return;
-  S.scale = Math.min(availW / L.desktopW, availH / totalH, 1.6);
+  S.scale = Math.min(availW / totalW, availH / totalH, 1.6);
   phone.style.transform = `scale(${S.scale})`;
-  box.style.width = L.desktopW * S.scale + 'px';
+  box.style.width = totalW * S.scale + 'px';
   box.style.height = totalH * S.scale + 'px';
 }
 
@@ -881,6 +935,7 @@ async function fsDownload(e) {
   fsProgress(null);
   FS.busy = false;
   fsRender();
+  if (FS.dirtyRefresh) { FS.dirtyRefresh = false; fsOpen(FS.path); }
 }
 
 /** PC -> phone: sends each file in chunks into the folder being shown. */
@@ -895,19 +950,23 @@ async function fsUpload(files) {
   const total = files.reduce((n, f) => n + f.size, 0) || 1;
   let done = 0;
   try {
+    const renamed = [];
     for (const file of files) {
       let offset = 0;
       do {
         const slice = new Uint8Array(await file.slice(offset, offset + FS_CHUNK).arrayBuffer());
         const last = offset + slice.length >= file.size;
-        await fsRequest({ type: 'fs.write', path: fsJoin(dir, file.name), offset, data: bytesToB64(slice), last });
+        const rep = await fsRequest({ type: 'fs.write', path: fsJoin(dir, file.name), offset, data: bytesToB64(slice), last });
+        if (last && rep.path && rep.path !== fsJoin(dir, file.name)) {
+          renamed.push(`${file.name} → ${rep.path.split('/').pop()}`);
+        }
         offset += slice.length;
         sent += slice.length;
         fsProgress('Sending ' + file.name + ' to the phone…  ' + fsSize(offset) + ' of ' + fsSize(file.size), sent / total);
       } while (offset < file.size);
       done++;
     }
-    fsStatus('Sent ' + done + ' file(s) to ' + fsDos(dir) + '.');
+    fsStatus('Sent ' + done + ' file(s) to ' + fsDos(dir) + '.' + (renamed.length ? ' Saved under a new name: ' + renamed.join(', ') : ''));
   } catch (err) {
     fsStatus('Sent ' + done + ' of ' + files.length + ' file(s). ' + err.message, true);
   }
@@ -1217,6 +1276,8 @@ function init() {
   $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') connectFromForm(); });
   $('#addr').addEventListener('keydown', (e) => { if (e.key === 'Enter') connectFromForm(); });
   $('#disconnectBtn').addEventListener('click', disconnect);
+  const cancelReconnect = $('#cancelReconnect');
+  if (cancelReconnect) cancelReconnect.addEventListener('click', disconnect);
 
   $('#tabs').addEventListener('click', (e) => {
     const tab = e.target.closest('[data-tab]');
@@ -1237,8 +1298,8 @@ function init() {
   window.addEventListener('resize', fit);
   window.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
-    if (!typing && (e.key === 'Delete' || e.key === 'Backspace') && S.selected && S.config && onDesktop(S.selected)) {
-      removeFromDesktop(S.selected);
+    if (!typing && e.key === 'Delete' && S.selected && S.config && onDesktop(S.selected)) {
+      if (confirm(`Remove “${labelOf(S.selected)}” from the desktop?`)) removeFromDesktop(S.selected);
     }
   });
 
