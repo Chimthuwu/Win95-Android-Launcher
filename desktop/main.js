@@ -66,7 +66,7 @@ function trayMenu() {
     { type: 'separator' },
     { label: briefcaseStatus ? `My Briefcase: ${briefcaseStatus.text}` : 'My Briefcase: starting…', enabled: false },
     { label: 'Open My Briefcase folder', click: () => { if (briefcase) shell.openPath(briefcase.root); } },
-    { label: 'My Briefcase settings…', click: openEditor },
+    { label: 'My Suitcase settings…', click: openEditor },
     { type: 'separator' },
     { label: 'Exit', click: () => { quitting = true; app.quit(); } },
   ]));
@@ -191,7 +191,7 @@ app.whenReady().then(async () => {
   const savedTarget = targetStore.load();
   if (savedTarget) briefcase.setTarget(savedTarget.address, savedTarget.token);
 
-  // ---- My Briefcase desktop shortcut ("My Suitcase" in 0.5.1) and sign-in startup.
+  // ---- My Suitcase desktop shortcut (briefcase/suitcase.js) and sign-in startup.
   // The .ico is an external resource (resources/), never inside app.asar, so the
   // shortcut's icon path stays valid across updates. Login items only register
   // for the packaged app; in dev the setting is stored but not enforced.

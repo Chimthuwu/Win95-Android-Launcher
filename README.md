@@ -112,9 +112,9 @@ phone (the My Briefcase desktop icon) are one folder. Files added, edited, renam
 appear on the other — with the PC app in the tray and no window open on the phone. If both sides change the same
 file while apart, neither is lost: the phone's version is kept beside it as a `(conflict phone …)` copy. Sync runs
 inside the desktop app (closing its window hides it to the tray; **Exit** stops sync), over the same home-Wi-Fi
-bridge connection. On the Windows desktop the folder gets a **My Briefcase** shortcut (named as classic Windows 95
-named it; Explorer's title bar reads "My Briefcase" too, as that is the folder's name); the Bridge can also start
-hidden in the tray at Windows sign-in (both can be turned off in its settings).
+bridge connection. On the Windows desktop the folder gets a **My Suitcase** shortcut (Explorer's title bar reads
+"My Briefcase" when open, as that is the folder's real name); the Bridge can also start hidden in the tray at
+Windows sign-in (both can be turned off in its settings).
 See [desktop/README.md](desktop/README.md#my-briefcase-automatic-two-way-sync).
 
 **From another network:** pair once on Wi-Fi, tick **Also allow from anywhere** on the PC, and Network

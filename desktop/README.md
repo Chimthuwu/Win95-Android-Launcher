@@ -65,7 +65,11 @@ watch on the phone (`briefcase.changed`), and a 20-second poll as a safety net, 
 any time apart. Transfers are chunked (256 KB) and staged through temp files whose size and SHA-256 must match
 the manifest entry before they are committed over the old file (old version kept as a backup until the new one is
 in place), so a half file never appears under its real name and a bad transfer changes nothing; a file locked or
-busy on one side is retried next pass, not fatal. If either side's scan is incomplete (a folder could not be
+busy on one side is retried next pass, not fatal. Destructive operations are conditional: each carries the
+destination state it was planned against (SHA-256 for files, a subtree fingerprint for folders) and both sides
+re-check it at execution time — if the destination changed since the scan, the operation is refused as stale,
+the newer content is preserved untouched, the baseline does not advance, and the next pass replans from fresh
+state. If either side's scan is incomplete (a folder could not be
 read, a file could not be hashed, a symlink is in the way), the pass applies nothing at all — an unreadable
 folder is never read as "deleted everything" — and retries with the last good state intact. Every sync operation
 (read, write, scan, mkdir, rename, delete) is confined to the briefcase folder on both sides, and the PC validates
@@ -74,18 +78,19 @@ every path in the phone's manifest before using it locally. The saved phone pair
 shutdowns, and is cleared only by removing the device, changing the pairing code, or **Forget this phone** in
 settings.
 
-### The desktop shortcut, and starting at sign-in
+### My Suitcase, and starting at sign-in
 
-On the Windows desktop the folder appears as **My Briefcase** — named as classic Windows 95 named it: a shortcut
-(created on first launch, and migrated from the “My Suitcase” name 0.5.1 briefly used) with a Windows 95 briefcase
-icon, opening `%USERPROFILE%\Documents\My Briefcase` in Explorer. Explorer's title bar will still read “My
-Briefcase” when open, because that is the folder's real name. It is a plain shortcut to the real folder — not an
-app window, not a second copy — and it works whether or not the Bridge is running.
-Settings (in the editor's connect window, under **My Briefcase & sign-in**) control both behaviours below:
+On the Windows desktop the folder appears as **My Suitcase**: a shortcut (created on first launch) with a
+Windows 95 briefcase icon, opening `%USERPROFILE%\Documents\My Briefcase` in Explorer. Explorer's title bar will
+read “My Briefcase” when open, because that is the folder's real name — the shortcut is the Suitcase, the folder
+is the Briefcase. It is a plain shortcut to the real folder — not an app window, not a second copy — and it works
+whether or not the Bridge is running.
+Settings (in the editor's connect window, under **My Suitcase & sign-in**) control both behaviours below:
 
-* **Create My Briefcase on my desktop** (on by default): create it, remove it (files are never touched), or
-  recreate it if it goes missing. If a shortcut with that name already exists that isn't ours, it is left alone
-  and you can create **My Briefcase (Win95)** instead. Uninstalling the Bridge removes only our own shortcut.
+* **Create My Suitcase on my desktop** (on by default): create it, remove it (files are never touched; removing
+  also turns automatic creation off, so it stays gone across restarts until you re-enable it), or recreate it if
+  it goes missing. If a shortcut with that name already exists that isn't ours, it is left alone and you can
+  create **My Suitcase (Win95)** instead. Uninstalling the Bridge removes only our own shortcut.
 * **Start Win95 Launcher Bridge when I sign in to Windows** (on by default in the installed app): at sign-in the
   Bridge starts in the tray only — sync engine running, saved phone restored and reconnecting — with no editor
   window. Launching it yourself still opens the editor. (In a dev checkout the checkbox is stored but only the

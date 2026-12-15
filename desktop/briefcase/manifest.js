@@ -175,6 +175,40 @@ function subtreeSignature(map, root) {
 }
 
 /**
+ * Conditional-operation expectations (v0.5.4): every destructive op carries the
+ * destination state it was planned against, so execution can refuse to overwrite
+ * or delete a newer version that appeared after scanning.
+ *   file:    { kind:'file', hash, size, mtime }   (hash is authoritative)
+ *   dir:     { kind:'dir', fingerprint }          (sha256 over sorted "rel:hash:size" lines)
+ *   absent:  { kind:'absent' }
+ * The same fingerprint algorithm runs on the phone (FileTransfer.fingerprint).
+ */
+function fingerprintEntries(entries) {
+  const sorted = [...entries].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const lines = sorted.map((e) => `${e.path}:${e.dir ? 'dir' : e.hash || ''}:${e.size}`);
+  return crypto.createHash('sha256').update(lines.join('\n')).digest('hex');
+}
+
+function subtreeEntriesOf(map, root) {
+  const out = [];
+  for (const [p, e] of map) {
+    if (p.startsWith(root + '/')) out.push({ path: p.slice(root.length + 1), dir: e.dir, size: e.size, hash: e.hash || null });
+  }
+  return out;
+}
+
+function expectForEntry(map, p) {
+  const e = map.get(p);
+  if (!e) return { kind: 'absent' };
+  if (e.dir) return { kind: 'dir', fingerprint: fingerprintEntries(subtreeEntriesOf(map, p)) };
+  return { kind: 'file', hash: e.hash || null, size: e.size, mtime: e.mtime };
+}
+
+function fingerprintFromScan(map, p) {
+  return fingerprintEntries(subtreeEntriesOf(map, p));
+}
+
+/**
  * Plan one reconciliation. [base]/[local]/[remote] are scan Maps.
  * Returns { ops, nextBase, conflicts } where ops run in a safe order:
  * renames, conflict-preservation copies, mkdirs, other writes, deletes.
@@ -255,7 +289,10 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
         }
       }
       if (!paired) return;
-      ops.push({ kind: 'rename', side: otherSide, from: paired.from, to: paired.to });
+      ops.push({
+        kind: 'rename', side: otherSide, from: paired.from, to: paired.to,
+        expectSrc: expectForEntry(other, paired.from),
+      });
       remapInPlace(other, paired.from, paired.to);
       remapInPlace(B, paired.from, paired.to);
       invalidateSigs(paired.from, paired.to);
@@ -397,13 +434,17 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
       const cur = current.get(p);
       if (cur && sameContent(cur, f.entry)) continue;
       if (f.entry.dir) {
-        mkdirs.push({ kind: 'mkdir', side, path: p });
+        mkdirs.push({ kind: 'mkdir', side, path: p, expectDest: expectForEntry(current, p) });
       } else {
-        writes.push({ kind: 'write', side, path: p, srcSide: f.srcSide, srcPath: f.srcPath, entry: f.entry, conflict: conflictCopies.has(p) && !(f.srcSide === side && f.srcPath === p) });
+        writes.push({
+          kind: 'write', side, path: p, srcSide: f.srcSide, srcPath: f.srcPath, entry: f.entry,
+          expectDest: expectForEntry(current, p),
+          conflict: conflictCopies.has(p) && !(f.srcSide === side && f.srcPath === p),
+        });
       }
     }
     for (const p of current.keys()) {
-      if (!F.has(p)) deletes.push({ kind: 'delete', side, path: p, entry: current.get(p) });
+      if (!F.has(p)) deletes.push({ kind: 'delete', side, path: p, entry: current.get(p), expect: expectForEntry(current, p) });
     }
   }
   const isConflictWrite = (o) => o.kind === 'write' && o.conflict;
@@ -422,4 +463,4 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
   return { ops, nextBase, conflicts };
 }
 
-module.exports = { scanLocal, hashFile, conflictNameFor, sameContent, planSync, isExcludedName, validateRelPath };
+module.exports = { scanLocal, hashFile, conflictNameFor, sameContent, planSync, isExcludedName, validateRelPath, fingerprintEntries, fingerprintFromScan, expectForEntry };

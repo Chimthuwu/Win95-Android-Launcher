@@ -1,8 +1,8 @@
 'use strict';
 /*
- * My Briefcase — the Windows desktop shortcut to the My Briefcase folder,
- * named as classic Windows 95 named it. (0.5.1 briefly called it "My
- * Suitcase"; LEGACY_NAMES below migrates those shortcuts in place.)
+ * My Suitcase — the Windows desktop shortcut to the My Briefcase folder.
+ * (0.5.2–0.5.3 briefly called it "My Briefcase" too; LEGACY_NAMES below
+ * migrates those shortcuts in place. The folder itself never changes name.)
  *
  * A plain .lnk on the user's desktop, pointing at explorer.exe with the
  * briefcase folder as its argument: double-clicking opens the real folder in
@@ -27,11 +27,11 @@ const path = require('path');
 
 const OWNER_MARKER = 'win95-bridge-suitcase-owner-v1';
 const OWNER_ID = 'dev.win95.launcher.bridge.suitcase';
-const DEFAULT_NAME = 'My Briefcase';
-const ALT_NAME = 'My Briefcase (Win95)';
+const DEFAULT_NAME = 'My Suitcase';
+const ALT_NAME = 'My Suitcase (Win95)';
 const BACKGROUND_ARG = '--background';
-/** 0.5.1 called the shortcut "My Suitcase"; map those names (and their files) forward. */
-const LEGACY_NAMES = { 'My Suitcase': 'My Briefcase', 'My Suitcase (Win95)': 'My Briefcase (Win95)' };
+/** 0.5.2–0.5.3 called the shortcut "My Briefcase"; map those names (and their files) forward. */
+const LEGACY_NAMES = { 'My Briefcase': 'My Suitcase', 'My Briefcase (Win95)': 'My Suitcase (Win95)' };
 
 class SuitcaseManager {
   constructor({
@@ -122,7 +122,7 @@ class SuitcaseManager {
       target: this.explorerPath,
       args: `"${this.folderDir}"`,
       workingDirectory: this.folderDir,
-      description: `My Briefcase — opens ${this.folderDir} (${OWNER_MARKER})`,
+      description: `My Suitcase — opens ${this.folderDir} (${OWNER_MARKER})`,
       icon: this.iconPath,
       iconIndex: 0,
       appUserModelId: OWNER_ID,
@@ -156,7 +156,7 @@ class SuitcaseManager {
       // Electron's 'replace' refuses to create a file that is not already there.
       this._write(targetName, existing.state === 'missing' ? 'create' : 'update');
     } catch (e) {
-      console.error('My Briefcase shortcut:', e.message);
+      console.error('My Suitcase shortcut:', e.message);
       return { ok: false, state: 'error', name: targetName, message: e.message };
     }
     if (targetName !== this.settings.shortcutName) {
@@ -178,10 +178,16 @@ class SuitcaseManager {
   remove() {
     const name = this.settings.shortcutName;
     const existing = this._readExisting(name);
-    if (existing.state === 'missing') return { ok: true, state: 'missing', name };
-    if (existing.state !== 'owned') return { ok: false, state: 'conflict', name };
-    this.removeFile(this.shortcutPath(name)); // the shortcut only — never the folder
-    return { ok: true, state: 'removed', name };
+    if (existing.state === 'foreign') return { ok: false, state: 'conflict', name };
+    if (existing.state === 'owned') {
+      this.removeFile(this.shortcutPath(name)); // the shortcut only — never the folder
+    }
+    // Removal is a decision, not a moment: persist automatic creation as off so
+    // the next launch (or restart) does not quietly recreate what was removed.
+    // Re-enabling in Settings (setShortcutEnabled(true)) turns it back on.
+    this.settings.shortcutEnabled = false;
+    this._save();
+    return { ok: true, state: existing.state === 'owned' ? 'removed' : 'missing', name };
   }
 
   /** Launch-time: keep an enabled shortcut present and current. */

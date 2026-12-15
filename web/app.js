@@ -1007,7 +1007,7 @@ async function fsDelete() {
   }
 }
 
-/** My Briefcase settings (desktop app only): desktop shortcut + sign-in start + pairing. */
+/** My Suitcase settings (desktop app only): desktop shortcut + sign-in start + pairing. */
 function setupSuitcase() {
   const suitcase = window.win95Desktop && window.win95Desktop.suitcase;
   const bc = window.win95Desktop && window.win95Desktop.briefcase;
@@ -1021,9 +1021,9 @@ function setupSuitcase() {
     startup.disabled = !s.startupSupported;
     const stateText = {
       owned: `“${s.shortcutName}” is on your desktop, opening ${s.folderDir}.`,
-      missing: 'No My Briefcase shortcut right now — Create shortcut puts it back.',
+      missing: 'No My Suitcase shortcut right now — Create shortcut puts it back.',
       conflict: `There is already a “${s.shortcutName}” on your desktop that isn’t ours, so we left it alone. Create it under another name instead:`,
-      disabled: 'My Briefcase shortcut creation is off.',
+      disabled: 'My Suitcase shortcut creation is off.',
     }[s.shortcutState] || '';
     $('#suitcaseStatus').textContent = stateText + (!s.startupSupported ? ' Sign-in start is available in the installed app.' : '');
     $('#suitcaseAlt').classList.toggle('hidden', s.shortcutState !== 'conflict');
@@ -1037,7 +1037,7 @@ function setupSuitcase() {
   $('#suitcaseCreate').addEventListener('click', () => suitcase.create().then(render).catch(() => {}));
   $('#suitcaseAlt').addEventListener('click', () => suitcase.createAlternate().then(render).catch(() => {}));
   $('#suitcaseRemove').addEventListener('click', () => {
-    if (confirm('Remove the My Briefcase shortcut from your desktop? Your files stay right where they are.')) {
+    if (confirm('Remove the My Suitcase shortcut from your desktop? Your files stay right where they are. Automatic creation will be turned off.')) {
       suitcase.remove().then(render).catch(() => {});
     }
   });

@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('win95Desktop', {
     openFolder: () => ipcRenderer.invoke('briefcase-open'),
     onStatus: (fn) => ipcRenderer.on('briefcase-status', (_e, s) => fn(s)),
   },
-  /** My Briefcase desktop shortcut + sign-in startup (briefcase/suitcase.js). */
+  /** My Suitcase desktop shortcut + sign-in startup (briefcase/suitcase.js). */
   suitcase: {
     status: () => ipcRenderer.invoke('suitcase-status'),
     setShortcutEnabled: (on) => ipcRenderer.invoke('suitcase-set-shortcut', !!on),

@@ -224,14 +224,14 @@ class WsBriefcaseTransport {
    * The phone answers with the stored file's hash; when [expectedHash] is given, a
    * mismatch is an error — an upload is not "done" until its contents check out.
    */
-  async uploadFrom(rel, srcAbs, onProgress = () => {}, expectedHash = null) {
+  async uploadFrom(rel, srcAbs, onProgress = () => {}, expectedHash = null, expectDest = null) {
     const size = fs.statSync(srcAbs).size;
     const fd = fs.openSync(srcAbs, 'r');
     let offset = 0;
     let reply = null;
     try {
       if (size === 0) {
-        reply = await this.request({ type: 'fs.write', path: this._phonePath(rel), offset: 0, data: '', last: true, replace: true, briefcase: true });
+        reply = await this.request({ type: 'fs.write', path: this._phonePath(rel), offset: 0, data: '', last: true, replace: true, briefcase: true, expect: expectDest });
       }
       while (offset < size) {
         const buf = Buffer.alloc(Math.min(CHUNK, size - offset));
@@ -239,6 +239,7 @@ class WsBriefcaseTransport {
         const last = offset + buf.length >= size;
         reply = await this.request({
           type: 'fs.write', path: this._phonePath(rel), offset, data: buf.toString('base64'), last, replace: true, briefcase: true,
+          expect: last ? expectDest : undefined,
         });
         offset += buf.length;
         onProgress(offset, size);
@@ -264,26 +265,27 @@ class WsBriefcaseTransport {
   }
 
   /** Deleting on the phone sends the file to the phone's Recycle Bin (FileTransfer). */
-  async delete(rel) {
+  async delete(rel, expect = null) {
     try {
-      await this.request({ type: 'fs.delete', path: this._phonePath(rel), briefcase: true });
+      await this.request({ type: 'fs.delete', path: this._phonePath(rel), briefcase: true, expect });
     } catch (e) {
+      if (/^STALE:/.test(e.message)) throw e;
       if (!/no longer exists/i.test(e.message)) throw e;
     }
   }
 
-  async rename(from, to) {
-    await this.request({ type: 'fs.rename', path: this._phonePath(from), to: this._phonePath(to), briefcase: true });
+  async rename(from, to, expectSrc = null) {
+    await this.request({ type: 'fs.rename', path: this._phonePath(from), to: this._phonePath(to), briefcase: true, expect: expectSrc });
   }
 
   /** Copy within the phone's briefcase (conflict copies): down to a temp file and back up, hash-checked both ways. */
-  async copyWithin(from, to, expectedHash = null) {
+  async copyWithin(from, to, expectedHash = null, expectDest = null) {
     const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'win95-briefcase-')), 'copy');
     try {
       await this.downloadTo(from, tmp);
       const got = expectedHash ? await hashFile(tmp) : null;
       if (expectedHash && got !== expectedHash) throw new Error(`Copy of ${from} did not verify (hash mismatch).`);
-      await this.uploadFrom(to, tmp, () => {}, expectedHash);
+      await this.uploadFrom(to, tmp, () => {}, expectedHash, expectDest);
     } finally {
       try { fs.rmSync(path.dirname(tmp), { recursive: true, force: true }); } catch { /* best effort */ }
     }

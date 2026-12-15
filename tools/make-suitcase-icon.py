@@ -1,4 +1,4 @@
-"""Build desktop/suitcase.ico (the My Briefcase desktop-shortcut icon) from the
+"""Build desktop/suitcase.ico (the My Suitcase desktop-shortcut icon) from the
 Android briefcase artwork. Needs Pillow: pip install pillow
 
     python tools/make-suitcase-icon.py

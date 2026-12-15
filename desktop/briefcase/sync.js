@@ -20,7 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { scanLocal, planSync, hashFile, validateRelPath } = require('./manifest');
+const { scanLocal, planSync, hashFile, validateRelPath, fingerprintEntries, fingerprintFromScan, isExcludedName } = require('./manifest');
 
 class BriefcaseSync {
   constructor({
@@ -320,8 +320,14 @@ class BriefcaseSync {
                 deletes.splice(deletes.indexOf(d), 1);
               }
             }
-            await this.remote.delete(op.path);
-            await this._exec(op);
+            // Fingerprint the folder as it is *now* (children just deleted), from a
+            // fresh scan — the pass snapshot still lists those children.
+            const freshRaw = await this.remote.scan({});
+            const fresh = freshRaw instanceof Map ? freshRaw : freshRaw.entries;
+            const fp = fingerprintFromScan(fresh, op.path);
+            await this.remote.delete(op.path, { kind: 'dir', fingerprint: fp });
+            // The folder is gone now: the retry's precondition is absence.
+            await this._exec({ ...op, expectDest: { kind: 'absent' } });
             continue;
           } catch (e2) {
             errors.push(`${op.path}: ${e2.message}`);
@@ -421,22 +427,72 @@ class BriefcaseSync {
     fs.rmSync(backup, { recursive: true, force: true });
   }
 
-  /** Refuse to replace/delete a local file that changed since the scan snapshot. */
-  _checkDestUnchanged(rel, destAbs) {
-    const prev = this._localScan && this._localScan.get(rel);
-    if (!prev || prev.dir || !fs.existsSync(destAbs)) return;
-    const st = fs.statSync(destAbs);
-    if (!st.isFile()) return;
-    if (st.size !== prev.size || Math.round(st.mtimeMs) !== prev.mtime) {
-      throw new Error(`${rel} changed while syncing; will retry`);
+  /**
+   * Fingerprint a local directory subtree exactly as the planner does from a scan:
+   * sorted "rel:hash-or-dir:size" lines, SHA-256. A symlink encountered now is a
+   * change since scan (STALE), never something to follow.
+   */
+  async _fingerprintLocalDir(absDir) {
+    const entries = [];
+    const walk = async (dirAbs, prefix) => {
+      for (const name of fs.readdirSync(dirAbs).sort()) {
+        if (isExcludedName(name)) continue;
+        const abs = path.join(dirAbs, name);
+        const rel = prefix ? `${prefix}/${name}` : name;
+        const st = fs.lstatSync(abs);
+        if (st.isSymbolicLink()) throw new Error(`STALE: ${rel} changed while syncing`);
+        if (st.isDirectory()) {
+          entries.push({ path: rel, dir: true, size: 0, hash: null });
+          await walk(abs, rel);
+        } else if (st.isFile()) {
+          entries.push({ path: rel, dir: false, size: st.size, hash: await hashFile(abs) });
+        } else {
+          throw new Error(`STALE: ${rel} changed while syncing`);
+        }
+      }
+    };
+    await walk(absDir, '');
+    return fingerprintEntries(entries);
+  }
+
+  /**
+   * Conditional-destruction check (v0.5.4): hash/fingerprint the destination *now*
+   * and compare with the state the plan was made against. Any mismatch — different
+   * content, different type, appeared/vanished — refuses the operation as STALE,
+   * preserving the newer content for the next rescan to reconcile.
+   */
+  async _validateLocalDest(rel, expect, destAbs) {
+    if (!expect || !expect.kind) throw new Error(`STALE: missing expected state for ${rel}`);
+    const exists = fs.existsSync(destAbs);
+    if (expect.kind === 'absent') {
+      if (exists) throw new Error(`STALE: ${rel} appeared while syncing`);
+      return;
     }
+    if (expect.kind === 'file') {
+      if (!exists || !fs.lstatSync(destAbs).isFile()) throw new Error(`STALE: ${rel} changed while syncing`);
+      const st = fs.statSync(destAbs);
+      if (!expect.hash || st.size !== expect.size || await hashFile(destAbs) !== expect.hash) {
+        throw new Error(`STALE: ${rel} changed while syncing`);
+      }
+      return;
+    }
+    if (expect.kind === 'dir') {
+      if (!exists || !fs.lstatSync(destAbs).isDirectory()) throw new Error(`STALE: ${rel} changed while syncing`);
+      const fp = await this._fingerprintLocalDir(destAbs);
+      if (fp !== expect.fingerprint) throw new Error(`STALE: contents of ${rel} changed while syncing`);
+      return;
+    }
+    throw new Error(`STALE: unknown expected state for ${rel}`);
   }
 
   /** mkdir on the phone, replacing a file that stands in the way (per the scan snapshot). */
   async _remoteMkdir(rel) {
     const cur = this._remoteScan && this._remoteScan.get(rel);
     if (cur && cur.dir) return;
-    if (cur && !cur.dir) await this.remote.delete(rel);
+    if (cur && !cur.dir) {
+      if (!cur.hash) throw new Error(`STALE: missing expected state for ${rel}`);
+      await this.remote.delete(rel, { kind: 'file', hash: cur.hash, size: cur.size, mtime: cur.mtime });
+    }
     try {
       await this.remote.mkdir(rel);
     } catch (e) {
@@ -458,6 +514,13 @@ class BriefcaseSync {
     for (const p of [op.path, op.from, op.to].filter(Boolean)) {
       if (!validateRelPath(p)) throw new Error(`Unsafe path in sync operation: ${JSON.stringify(p)}`);
     }
+    // Never downgrade a conditional operation into an unconditional one.
+    const expected = op.kind === 'write' || op.kind === 'mkdir' ? op.expectDest
+      : op.kind === 'delete' ? op.expect
+      : op.kind === 'rename' ? op.expectSrc : undefined;
+    if (expected !== undefined && (!expected || !expected.kind)) {
+      throw new Error(`STALE: missing expected state for ${op.path || op.from}`);
+    }
     if (op.kind === 'mkdir') return this._mkdir(op);
     if (op.kind === 'delete') return this._delete(op);
     if (op.kind === 'rename') return this._rename(op);
@@ -470,7 +533,7 @@ class BriefcaseSync {
     const existing = fs.existsSync(abs) ? fs.lstatSync(abs) : null;
     if (existing && existing.isDirectory()) return;
     if (existing) {
-      this._checkDestUnchanged(op.path, abs);
+      await this._validateLocalDest(op.path, op.expectDest, abs);
       fs.rmSync(abs, { recursive: true, force: true }); // a file stood here; the plan preserved it elsewhere
     }
     fs.mkdirSync(abs, { recursive: true });
@@ -478,20 +541,20 @@ class BriefcaseSync {
 
   async _delete(op) {
     if (op.side === 'remote') {
-      try { await this.remote.delete(op.path); } catch (e) {
+      try { await this.remote.delete(op.path, op.expect || null); } catch (e) {
         // Already gone counts as deleted — including when a parent file replaced
         // the folder earlier in this pass (ENOTDIR from the unlink itself).
+        // A STALE refusal is never swallowed: the newer content wins this pass.
+        if (/^STALE:/.test(e.message)) throw e;
         if (!/no longer exists/i.test(e.message) && e.code !== 'ENOTDIR' && e.code !== 'ENOENT') throw e;
       }
       return;
     }
     const abs = this._abs(op.path);
-    if (op.entry && !op.entry.dir && fs.existsSync(abs) && fs.lstatSync(abs).isFile()) {
-      const st = fs.statSync(abs);
-      if (st.size !== op.entry.size || Math.round(st.mtimeMs) !== op.entry.mtime) {
-        throw new Error(`${op.path} changed while syncing; will retry`);
-      }
-    }
+    // Already gone (e.g. a parent replacement earlier in this pass took it with
+    // the folder) is the deletion's goal state, not a stale precondition.
+    if (!fs.existsSync(abs) && op.expect && op.expect.kind !== 'absent') return;
+    await this._validateLocalDest(op.path, op.expect, abs);
     try {
       fs.rmSync(abs, { recursive: true, force: true });
     } catch (e) {
@@ -502,15 +565,16 @@ class BriefcaseSync {
   }
 
   async _rename(op) {
-    if (op.side === 'remote') return this.remote.rename(op.from, op.to);
+    if (op.side === 'remote') return this.remote.rename(op.from, op.to, op.expectSrc || null);
     const from = this._abs(op.from);
     const to = this._abs(op.to);
     if (!fs.existsSync(from)) {
       if (fs.existsSync(to)) return; // a previous pass already did it
       throw new Error(`“${op.from}” no longer exists.`);
     }
+    await this._validateLocalDest(op.from, op.expectSrc, from);
+    if (fs.existsSync(to)) throw new Error(`STALE: ${op.to} appeared while syncing`);
     fs.mkdirSync(path.dirname(to), { recursive: true });
-    if (fs.existsSync(to)) fs.rmSync(to, { recursive: true, force: true });
     fs.renameSync(from, to);
   }
 
@@ -526,7 +590,7 @@ class BriefcaseSync {
       try {
         fs.copyFileSync(from, tmp);
         await this._verifyStaged(tmp, entry, rel);
-        this._checkDestUnchanged(rel, to);
+        await this._validateLocalDest(rel, op.expectDest, to);
         this._commit(tmp, to);
       } catch (e) {
         try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
@@ -550,7 +614,7 @@ class BriefcaseSync {
         // Verified before the old file is touched: a short/corrupt transfer
         // leaves the previous version exactly where it was.
         await this._verifyStaged(tmp, entry, rel);
-        this._checkDestUnchanged(rel, to);
+        await this._validateLocalDest(rel, op.expectDest, to);
         this._commit(tmp, to);
       } catch (e) {
         try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
@@ -564,12 +628,12 @@ class BriefcaseSync {
     // side === 'remote'
     await this._ensureRemoteParents(rel);
     if (srcSide === 'remote') {
-      if (this.remote.copyWithin) return this.remote.copyWithin(srcPath, rel, entry ? entry.hash : null);
+      if (this.remote.copyWithin) return this.remote.copyWithin(srcPath, rel, entry ? entry.hash : null, op.expectDest || null);
       const tmp = path.join(this.root, `.win95-bc-${crypto.randomBytes(6).toString('hex')}.part`);
       try {
         await this.remote.downloadTo(srcPath, tmp);
         await this._verifyStaged(tmp, entry, rel);
-        await this.remote.uploadFrom(rel, tmp, () => {}, entry ? entry.hash : null);
+        await this.remote.uploadFrom(rel, tmp, () => {}, entry ? entry.hash : null, op.expectDest || null);
       } finally {
         try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
       }
@@ -578,11 +642,11 @@ class BriefcaseSync {
     const src = this._abs(srcPath);
     if (entry && entry.hash) {
       const now = await hashFile(src);
-      if (now !== entry.hash) throw new Error(`${rel} changed while syncing; will retry`);
+      if (now !== entry.hash) throw new Error(`STALE: ${rel} changed while syncing`);
     }
     await this.remote.uploadFrom(rel, src, (done, total) => {
       this._progress(total ? `Copying ${rel}… ${Math.round((done / total) * 100)}%` : `Copying ${rel}…`);
-    }, entry ? entry.hash : null);
+    }, entry ? entry.hash : null, op.expectDest || null);
   }
 
   _loadState() {
