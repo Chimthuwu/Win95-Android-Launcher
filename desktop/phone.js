@@ -11,6 +11,11 @@ const VERSION = 'v5.1';
 const NAME = `scrcpy-win64-${VERSION}`;
 const URL_ZIP = `https://github.com/Genymobile/scrcpy/releases/download/${VERSION}/${NAME}.zip`;
 const SHA256 = 'c605b06a5875f54dcceecc499dcee0eca0e3102ecfacf738660c12dbcbdc78d4';
+/** SHA-256 of the two executables inside that verified zip, re-checked on every use. */
+const EXE_SHA256 = {
+  'scrcpy.exe': '2d5262cff7b7848f31e42d01538de358743339ab502657aeb96213aaa9b833ce',
+  'adb.exe': '850de62ff164027a78f23f4ff3e38b1c0b697d84b3271e72f27c345aac02bb5a',
+};
 
 /** "host:port" on a home network, or '' if it isn't one. Only these are ever handed to adb. */
 function homeAddress(raw) {
@@ -49,7 +54,16 @@ function createPhoneControl(dir, progress = () => {}) {
   let busy = null;
 
   async function install() {
-    if (fs.existsSync(exe('scrcpy.exe'))) return;
+    // Re-verify the executables we are about to run, every time: a tampered copy
+    // in the settings folder must never be executed just because it exists.
+    if (fs.existsSync(exe('scrcpy.exe'))) {
+      const intact = Object.entries(EXE_SHA256).every(([name, want]) => {
+        try { return crypto.createHash('sha256').update(fs.readFileSync(exe(name))).digest('hex') === want; }
+        catch { return false; }
+      });
+      if (intact) return;
+      progress('The downloaded scrcpy copy did not verify, so downloading it again...');
+    }
     progress('Downloading scrcpy (11 MB, first time only)...');
     const res = await fetch(URL_ZIP, { signal: AbortSignal.timeout(180000) });
     if (!res.ok) throw new Error(`Could not download scrcpy (HTTP ${res.status}).`);

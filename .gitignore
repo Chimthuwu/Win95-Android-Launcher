@@ -30,11 +30,19 @@ local.properties
 # Signing keys and secrets
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.key
+key.properties
 keystore.properties
 *.pem
 .env
 .env.*
+.envrc
 google-services.json
+.dev.vars
+.dev.vars.*
+anywhere.json
 
 # Node / Electron
 npm-debug.log*

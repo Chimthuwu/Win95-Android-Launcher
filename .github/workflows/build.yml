@@ -8,6 +8,11 @@ on:
   push:
   workflow_dispatch:
 
+# Least privilege: this workflow reads the repo and handles signing/Cloudflare secrets,
+# but never writes to GitHub.
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,6 +31,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      # Site assembly on every push, not just on main-with-secrets deploys.
+      - name: Assemble website (smoke)
+        run: |
+          touch /tmp/dummy.apk
+          node tools/make-site.mjs /tmp/dummy.apk 1 /tmp/site-test
 
       # The PC app's and the internet service's tests (no screen or Electron download needed).
       - name: PC and service tests
@@ -86,5 +97,28 @@ jobs:
             exit 0
           fi
           node tools/make-site.mjs app/build/outputs/apk/release/app-release.apk "${{ github.run_number }}" dist
-          npx --yes wrangler@3 pages deploy dist --project-name windows-95 --branch main \
+          npx --yes wrangler@4 pages deploy dist --project-name windows-95 --branch main \
             --commit-hash "${{ github.sha }}" --commit-dirty=true
+
+  # The packaged desktop app is built here too, so a broken electron-builder config,
+  # NSIS include or missing resource fails CI instead of failing at release time.
+  desktop-dist:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build desktop installer (smoke)
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run dist
+          if (!(Test-Path 'dist/Win95-Launcher-Bridge-Setup.exe')) { throw 'installer missing' }
+          if (!(Test-Path 'dist/win-unpacked/resources/suitcase.ico')) { throw 'suitcase.ico resource missing' }
+          if (!(Test-Path 'dist/win-unpacked/resources/uninstall-suitcase.ps1')) { throw 'uninstall script resource missing' }

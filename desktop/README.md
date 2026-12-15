@@ -17,7 +17,7 @@ npm start          # real use
 npm run mock       # a fake phone on 127.0.0.1:8095, code TEST-CODE; also serves the browser editor at http://127.0.0.1:8095/
 ```
 
-On the phone: Start -> Settings -> Network..., tick *Allow my PC to connect*, then type the shown
+On the phone: Start -> Settings -> Network..., tick **Allow**, then type the shown
 address (e.g. `192.168.1.23:8095`) and pairing code into the app.
 
 What you can do: drag icons around a live preview that uses the phone's real grid; add apps (button or
@@ -123,12 +123,15 @@ the version in `package.json` first. A checkout run with `npm start` doesn't upd
 Reaching the PC from other networks (`remote/cloud.js`, `remote/identity.js`) is described in
 [cloud/README.md](../cloud/README.md).
 
-Tests: `npm test` (protocol and server), `npm run test:remote` (shares your real screen with a stand-in
+Tests: `npm test` (remote protocol/server, scrcpy parsing, and the briefcase sync engine/planner/
+pairing/shortcut suites), `npm run test:remote` (shares your real screen with a stand-in
 phone window on this PC; input is recorded, not performed), `npm run test:anywhere` (the internet service,
-run locally; needs `wrangler`).
+run locally; needs `wrangler`). CI also builds the packaged installer as a smoke check.
 
 The installed app runs only the editor built into it, so editor changes reach it with a new installer:
-bump `version` in `package.json`, `npm run dist`, and publish it (`tools/release-desktop.mjs`).
+bump `version` in `package.json`, `npm run dist`, and publish it (`tools/release-desktop.mjs`), which
+regenerates `web/latest.yml`/`web/download.json` — commit those two files afterwards, or the next CI
+site deploy would revert them to the stale committed copies.
 
 ## Installing the launcher on a phone (QR code)
 
@@ -159,7 +162,7 @@ and drops silent clients after 60 s.
 | PC -> phone | `getConfig`, `getItems`, `ping` | request state / keep alive |
 | PC -> phone | `launch {id}` | open an app or system item on the phone |
 | PC -> phone | `fs.list {req,path}` | list a folder of the phone's shared storage (`""` = root, shown as `C:\`) |
-| PC -> phone | `fs.read {req,path,offset}` | read up to 256 KB of a file -> `fs.data {req,offset,size,data(base64),eof}` |
+| PC -> phone | `fs.read {req,path,offset}` | read up to 256 KB of a file -> `fs.data {req,offset,size,mtime,data(base64),eof}` |
 | PC -> phone | `fs.write {req,path,offset,data,last}` | append to `<name>.part`; on `last` it is renamed (to `name (2).ext` if taken) -> `fs.ok` |
 | PC -> phone | `fs.write {req,path,offset,data,last,replace:true,briefcase:true}` | My Briefcase sync: stages to `<name>.briefcase-part` and replaces the target on `last` -> `fs.ok {path,size,mtime,hash}` |
 | PC -> phone | `fs.scan {req,path,briefcase:true,verify}` | recursive listing for sync -> `fs.scan {req,path,entries:[{path,dir,size,mtime,hash}],complete,errors}` (`verify:true` re-hashes ignoring caches; `complete:false` means "do not trust this listing") |
@@ -168,12 +171,12 @@ and drops silent clients after 60 s.
 | phone -> PC | `briefcase.changed` | My Briefcase changed on the phone; reconcile now |
 | phone -> PC | `fs.error {req,message}` | a file request failed; paths outside shared storage are always refused |
 | phone -> PC | `welcome {protocol, app, version, device}` | login OK |
-| phone -> PC | `layout {desktopW, desktopH, top, nav, padX, cellW, cellH, taskbar, cols, rows}` | grid geometry in dp |
+| phone -> PC | `layout {desktopW, desktopH, top, nav, padX, cellW, cellH, taskbar, cols, rows, barW, barSide}` | grid geometry in dp (`barW`/`barSide` describe a docked Programs bar) |
 | phone -> PC | `items {items:[{id,label,kind,icon}]}` | launchable things; `icon` is base64 PNG |
 | phone -> PC | `config {config}` | current config; sent after login and on every change |
 | phone -> PC | `error {message}`, `pong` | |
 
-Config: `{"v":1,"theme":{wallpaper,titleStart,titleEnd,label,highlight as "#RRGGBB"},"desktop":[{id,col,row}],"labels":{id:text},"icons":{id:base64 PNG}}`.
+Config: `{"v":1,"theme":{wallpaper,titleStart,titleEnd,label,highlight as "#RRGGBB"},"desktop":[{id,col,row}],"labels":{id:text},"icons":{id:base64 PNG},"folders":[{id,name,items:[ids],icon}]}`.
 Ids look like `sys:computer`, `sys:docs`, `sys:bin`, `app:<package>/<activity>`.
 
 The connection is **not encrypted** - home network only.

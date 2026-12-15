@@ -14,7 +14,9 @@ const { WebSocketServer } = require('ws');
 const zlib = require('zlib');
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 
 const PORT = Number(process.argv[2] || 8095);
 const TOKEN = 'TEST-CODE';
@@ -120,18 +122,167 @@ function normalise(c) {
 }
 
 // Serve the editor from ../../web like the real phone does, so http://127.0.0.1:PORT/ works in a browser.
+// The allowlist mirrors Bridge.kt's STATIC_FILES exactly (exact names only).
 const WEB = path.join(__dirname, '..', '..', 'web');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const STATIC_FILES = {
+  'index.html': 'text/html; charset=utf-8',
+  'app.js': 'text/javascript; charset=utf-8',
+  'style.css': 'text/css; charset=utf-8',
+  'vendor/qrcode.js': 'text/javascript; charset=utf-8',
+  'favicon.png': 'image/png',
+  'icons/folder.png': 'image/png',
+  'icons/drive.png': 'image/png',
+  'icons/file_image.png': 'image/png',
+  'icons/file_video.png': 'image/png',
+  'icons/file_audio.png': 'image/png',
+  'icons/file_text.png': 'image/png',
+  'icons/file_zip.png': 'image/png',
+  'icons/file_apk.png': 'image/png',
+  'icons/file_blank.png': 'image/png',
+};
 const httpServer = http.createServer((req, res) => {
   const name = req.url.split('?')[0] === '/' ? 'index.html' : req.url.split('?')[0].slice(1);
-  const ext = path.extname(name);
-  if (!TYPES[ext] || name.includes('..') || name.includes('/')) { res.writeHead(404); return res.end('Not found'); }
+  const type = STATIC_FILES[name];
+  if (!type) { res.writeHead(404); return res.end('Not found'); }
   fs.readFile(path.join(WEB, name), (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': TYPES[ext], 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
     res.end(data);
   });
 });
+
+// ---------- fake phone storage (fs.* over a temp folder, phone semantics where it matters) ----------
+const STORAGE = path.join(os.tmpdir(), 'win95-mock-storage');
+fs.mkdirSync(path.join(STORAGE, 'Documents', 'My Briefcase'), { recursive: true });
+const seedFile = path.join(STORAGE, 'Documents', 'My Briefcase', 'readme.txt');
+if (!fs.existsSync(seedFile)) fs.writeFileSync(seedFile, 'This is the mock phone\'s briefcase.\n');
+const BRIEFCASE_PREFIX = 'Documents/My Briefcase';
+function fsResolve(rel, briefcase) {
+  const rootAbs = path.resolve(STORAGE);
+  const clean = String(rel || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const abs = clean ? path.resolve(rootAbs, clean) : rootAbs;
+  if (abs !== rootAbs && !abs.startsWith(rootAbs + path.sep)) throw new Error("That path is outside the phone's storage.");
+  if (briefcase) {
+    const bc = path.resolve(rootAbs, BRIEFCASE_PREFIX);
+    if (abs !== bc && !abs.startsWith(bc + path.sep)) throw new Error('My Briefcase sync may only touch the My Briefcase folder.');
+  }
+  return abs;
+}
+const relOf = (abs) => path.relative(STORAGE, abs).split(path.sep).join('/');
+const isStaging = (name) => name.endsWith('.briefcase-part') || name.endsWith('.briefcase-backup');
+function freeName(target) {
+  if (!fs.existsSync(target)) return target;
+  const dot = target.lastIndexOf('.');
+  const stem = dot > target.lastIndexOf(path.sep) + 1 ? target.slice(0, dot) : target;
+  const ext = dot > target.lastIndexOf(path.sep) + 1 ? target.slice(dot) : '';
+  for (let n = 2; ; n++) { const c = `${stem} (${n})${ext}`; if (!fs.existsSync(c)) return c; }
+}
+function handleFs(m, reply) {
+  const briefcase = !!m.briefcase;
+  const rel = String(m.path || '');
+  switch (m.type) {
+    case 'fs.list': {
+      const dir = fsResolve(rel, briefcase);
+      if (!fs.statSync(dir).isDirectory()) throw new Error('That folder no longer exists.');
+      const entries = fs.readdirSync(dir)
+        .filter((n) => !n.startsWith('.') && !isStaging(n))
+        .sort()
+        .map((n) => { const st = fs.statSync(path.join(dir, n)); return { name: n, dir: st.isDirectory(), size: st.isDirectory() ? 0 : st.size, mtime: Math.round(st.mtimeMs) }; });
+      reply({ type: 'fs.list', path: relOf(dir), entries });
+      break;
+    }
+    case 'fs.read': {
+      const abs = fsResolve(rel, briefcase);
+      const buf = fs.readFileSync(abs);
+      const offset = Math.min(Math.max(0, m.offset || 0), buf.length);
+      const chunk = buf.subarray(offset, offset + 256 * 1024);
+      reply({ type: 'fs.data', offset, size: buf.length, mtime: Math.round(fs.statSync(abs).mtimeMs), data: chunk.toString('base64'), eof: offset + chunk.length >= buf.length });
+      break;
+    }
+    case 'fs.write': {
+      if (m.replace && !briefcase) throw new Error('replace is only for briefcase sync.');
+      const target = fsResolve(rel, briefcase);
+      const dir = path.dirname(target);
+      if (!fs.statSync(dir).isDirectory()) throw new Error('The folder no longer exists.');
+      const part = target + (briefcase ? '.briefcase-part' : '.part');
+      const bytes = Buffer.from(m.data || '', 'base64');
+      if ((m.offset || 0) === 0) fs.rmSync(part, { force: true });
+      else if (fs.existsSync(part) && fs.statSync(part).size !== m.offset) throw new Error('The upload got out of step. Try again.');
+      fs.appendFileSync(part, bytes);
+      const out = { type: 'fs.ok', offset: (m.offset || 0) + bytes.length };
+      if (m.last) {
+        let final = target;
+        if (m.replace) {
+          if (fs.existsSync(target) && fs.statSync(target).isDirectory()) throw new Error(`${path.basename(target)} is a folder.`);
+          fs.rmSync(target, { force: true });
+        } else {
+          final = freeName(target);
+        }
+        fs.renameSync(part, final);
+        out.path = relOf(final);
+        if (briefcase) {
+          const data = fs.readFileSync(final);
+          out.size = data.length;
+          out.mtime = Math.round(fs.statSync(final).mtimeMs);
+          out.hash = crypto.createHash('sha256').update(data).digest('hex');
+        }
+      }
+      reply(out);
+      break;
+    }
+    case 'fs.mkdir': {
+      const abs = fsResolve(rel, briefcase);
+      if (fs.existsSync(abs)) {
+        if (briefcase && fs.statSync(abs).isDirectory()) { reply({ type: 'fs.ok', path: relOf(abs) }); break; }
+        throw new Error(`${path.basename(abs)} already exists.`);
+      }
+      fs.mkdirSync(abs, { recursive: true });
+      reply({ type: 'fs.ok', path: relOf(abs) });
+      break;
+    }
+    case 'fs.delete': {
+      const abs = fsResolve(rel, briefcase);
+      if (abs === path.resolve(STORAGE)) throw new Error("You can't delete the whole drive.");
+      if (briefcase && abs === path.resolve(STORAGE, BRIEFCASE_PREFIX)) throw new Error("You can't delete My Briefcase itself.");
+      if (!fs.existsSync(abs)) throw new Error('That file no longer exists.');
+      fs.rmSync(abs, { recursive: true, force: true });
+      reply({ type: 'fs.ok' });
+      break;
+    }
+    case 'fs.scan': {
+      const dir = fsResolve(rel, briefcase);
+      if (!fs.existsSync(dir)) {
+        if (!briefcase) throw new Error('That folder no longer exists.');
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const entries = [];
+      (function walk(d, prefix) {
+        for (const n of fs.readdirSync(d).sort()) {
+          if (n.startsWith('.') || isStaging(n)) continue;
+          const abs = path.join(d, n);
+          const r = prefix ? `${prefix}/${n}` : n;
+          const st = fs.statSync(abs);
+          if (st.isDirectory()) { entries.push({ path: r, dir: true, size: 0, mtime: Math.round(st.mtimeMs), hash: '' }); walk(abs, r); }
+          else entries.push({ path: r, dir: false, size: st.size, mtime: Math.round(st.mtimeMs), hash: crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex') });
+        }
+      })(dir, '');
+      reply({ type: 'fs.scan', path: relOf(dir), entries, complete: true, errors: [] });
+      break;
+    }
+    case 'fs.rename': {
+      const from = fsResolve(rel, briefcase);
+      const to = fsResolve(String(m.to || ''), briefcase);
+      if (briefcase && from === path.resolve(STORAGE, BRIEFCASE_PREFIX)) throw new Error("You can't rename My Briefcase itself.");
+      if (!fs.existsSync(from)) throw new Error('That file no longer exists.');
+      if (fs.existsSync(to)) throw new Error(`${path.basename(to)} already exists.`);
+      fs.renameSync(from, to);
+      reply({ type: 'fs.ok', path: relOf(to) });
+      break;
+    }
+    default:
+      reply({ type: 'fs.error', message: 'Unknown request.' });
+  }
+}
 httpServer.listen(PORT);
 const wss = new WebSocketServer({ server: httpServer });
 const authed = new Set();
@@ -142,7 +293,10 @@ wss.on('connection', (sock, req) => {
   const timer = setTimeout(() => sock.close(), 8000);
   sock.on('message', (data) => {
     let m;
-    try { m = JSON.parse(data.toString()); } catch { return sock.close(); }
+    try { m = JSON.parse(data.toString()); } catch {
+      if (authed.has(sock)) return; // the real bridge keeps authenticated clients on bad JSON
+      return sock.close();
+    }
     if (!authed.has(sock)) {
       if (m.type !== 'hello') return sock.close();
       if (String(m.token).replace(/\W/g, '').toUpperCase() !== TOKEN.replace(/\W/g, '')) {
@@ -155,6 +309,11 @@ wss.on('connection', (sock, req) => {
       sock.send(JSON.stringify(layout));
       sock.send(JSON.stringify({ type: 'items', items }));
       sendCfg(sock);
+      return;
+    }
+    if (String(m.type).startsWith('fs.')) {
+      const reply = (o) => sock.send(JSON.stringify({ ...o, req: m.req }));
+      try { handleFs(m, reply); } catch (e) { reply({ type: 'fs.error', message: e.message }); }
       return;
     }
     switch (m.type) {

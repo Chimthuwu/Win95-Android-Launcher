@@ -54,10 +54,21 @@ app/src/main/java/dev/win95/launcher/
   Config.kt                the single JSON config (theme, desktop slots, labels, custom icons)
   bridge/Bridge.kt         pairing, protocol and snapshots for the PC editor
   bridge/MiniWebSocketServer.java   small dependency-free HTTP + WebSocket server (hardened, JVM-tested)
+  bridge/FileTransfer.kt   PC <-> phone files over the bridge (incl. My Briefcase sync ops)
+  bridge/BriefcaseWatcher.kt  watches My Briefcase, invalidates hashes, nudges the PC
+  Files.kt / RecycleBin.kt Explorer (My Documents/My Briefcase) and the phone's Recycle Bin
+  Folders.kt / DesktopGrid.kt  desktop folders and grid placement rules
+  GamesController.kt       Minesweeper/Solitaire state
+  remote/                  phone side of remote-controlling a PC (pairing key, PcLink)
   Model.kt / Data.kt       data classes, app-icon rasterising, disk info
   ui/Win95.kt              bevels, buttons, window frame, menu rows  <- the theme lives here
   ui/PixelArt.kt           16x16 icons drawn as text grids + nearest-neighbour renderer
   ui/Desktop.kt            icon grid, tap / long-press / drag gesture, context menu layer
+  ui/Explorer.kt           the Explorer windows (My Documents, My Briefcase, rename/delete)
+  ui/FolderWindows.kt      desktop folder windows
+  ui/NetworkWindow.kt      Network Neighborhood (bridge toggle, pairing, wake-PC)
+  ui/SettingsWindows.kt    Display Properties, Icons, Lock Screen settings windows
+  ui/RecycleBinWindow.kt / MinesweeperWindow.kt / SolitaireWindow.kt
   ui/Taskbar.kt            Start button, task buttons, tray
   ui/StartMenu.kt          Start menu + cascading submenus
   ui/Windows.kt            window host and each window's contents
@@ -107,7 +118,8 @@ hidden in the tray at Windows sign-in (both can be turned off in its settings).
 See [desktop/README.md](desktop/README.md#my-briefcase-automatic-two-way-sync).
 
 **From another network:** pair once on Wi-Fi, tick **Also allow from anywhere** on the PC, and Network
-Neighborhood shows the PC online wherever you are. It needs the small Cloudflare service in
+Neighborhood shows the PC online wherever you are. That checkbox only appears once you have deployed the
+small Cloudflare service yourself and handed its setup file to the PC app — see
 [cloud/README.md](cloud/README.md).
 
 ## Games

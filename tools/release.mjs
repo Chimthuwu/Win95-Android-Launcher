@@ -30,14 +30,17 @@ const { databaseId, headSha, number } = runs[0];
 console.log(`Using build ${databaseId}, version 0.1.${number} (commit ${headSha.slice(0, 7)})`);
 
 const tmp = mkdtempSync(join(tmpdir(), 'win95-apk-'));
-// Release builds from 0.1.51 on; older runs only have the debug artifact.
+// Only the release-signed artifact is ever published. (There used to be a silent
+// fallback to the debug APK; a debug-signed build cannot update installed
+// phones, so publishing one would strand every user who sideloaded it.)
 try {
   run('gh', ['run', 'download', String(databaseId), '-n', 'win95-launcher', '-D', tmp]);
 } catch {
-  run('gh', ['run', 'download', String(databaseId), '-n', 'win95-launcher-debug', '-D', tmp]);
+  throw new Error('The release APK artifact is missing from that run; refusing to publish anything else.');
 }
-const apk = readdirSync(tmp).find((f) => f.endsWith('.apk'));
-if (!apk) throw new Error('The build artifact holds no APK.');
+const apks = readdirSync(tmp).filter((f) => f.endsWith('.apk'));
+if (apks.length !== 1) throw new Error(`Expected exactly one APK in the artifact, found ${apks.length}.`);
+const [apk] = apks;
 
 // 2. For the Electron app, which serves it on the local Wi-Fi.
 mkdirSync(join(ROOT, 'desktop', 'apk'), { recursive: true });
