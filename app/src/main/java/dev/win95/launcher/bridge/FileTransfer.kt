@@ -511,8 +511,11 @@ class FileTransfer(
         // Conditional: a briefcase delete only recycles the exact state it planned
         // against. Already-absent is the goal state (e.g. a parent replacement
         // earlier in the pass removed it) — satisfied, not stale.
-        if (briefcase && (f.exists() || expect?.optString("kind") == "absent")) validateExpect(f, expect)
-        else if (briefcase && expect == null) throw IOException("STALE: missing expected state")
+        if (briefcase && expect == null) throw IOException("STALE: missing expected state")
+        if (briefcase && !f.exists() && expect?.optString("kind") != "absent") {
+            return JSONObject().put("type", "fs.ok")
+        }
+        if (briefcase) validateExpect(f, expect)
         // Into the phone's Recycle Bin, so a delete from the PC can be undone on the phone.
         bin.recycle(f)
         if (briefcase) invalidateHash(base, relOf(briefcaseRoot(base), f))

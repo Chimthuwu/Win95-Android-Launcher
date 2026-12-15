@@ -135,8 +135,8 @@ class BridgeSecurityTest {
     }
 
     @Test fun renameStaysInsideTheBriefcase() {
-        briefcaseFile("a.txt").writeText("x")
-        ft.rename(tmp.root, "Documents/My Briefcase/a.txt", "Documents/My Briefcase/b.txt", briefcase = true)
+        val f = briefcaseFile("a.txt"); f.writeText("x")
+        ft.rename(tmp.root, "Documents/My Briefcase/a.txt", "Documents/My Briefcase/b.txt", briefcase = true, expectSrc = fileExpect(f))
         assertTrue(File(tmp.root, "Documents/My Briefcase/b.txt").exists())
         assertFalse(File(tmp.root, "Documents/My Briefcase/a.txt").exists())
     }
