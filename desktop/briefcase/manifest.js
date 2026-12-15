@@ -18,7 +18,7 @@ const crypto = require('crypto');
 
 /** Names sync never touches: dotfiles (Recycle Bin, our temp downloads) and in-flight uploads/backups. */
 const isExcludedName = (name) =>
-  name.startsWith('.') || name.endsWith('.briefcase-part') || name.endsWith('.briefcase-backup');
+  name.startsWith('.') || name.endsWith('.briefcase-part') || name.endsWith('.briefcase-backup') || name.endsWith('.win95-bc-backup');
 
 /**
  * Is [rel] a safe briefcase-relative path? Sync paths are always relative, '/'-separated,
@@ -27,11 +27,17 @@ const isExcludedName = (name) =>
  * path the phone's manifest offers before it touches the local disk, and the phone
  * enforces the same boundary canonical-side (FileTransfer.requireBriefcase).
  */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
 function validateRelPath(rel) {
   if (typeof rel !== 'string' || rel.length === 0) return false;
   if (rel.includes('\0') || rel.includes('\\')) return false;
   if (rel.startsWith('/') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rel)) return false; // absolute or drive/scheme
-  return rel.split('/').every((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+  // Per-segment Windows hazards Android permits but NTFS/Win32 aliases or refuses:
+  // illegal chars, trailing dot/space, reserved device names, control chars.
+  return rel.split('/').every((seg) =>
+    seg.length > 0 && seg.length <= 255 && seg !== '.' && seg !== '..' &&
+    !/[<>:"|?*\x00-\x1f]/.test(seg) && !/[. ]$/.test(seg) && !WINDOWS_RESERVED.test(seg));
 }
 
 function hashFile(abs) {
@@ -96,9 +102,18 @@ async function scanLocal(rootAbs, cache = new Map(), { rehashAll = false } = {})
         } else {
           try {
             hash = await hashFile(abs);
-            cache.set(rel, { size: st.size, mtime, hash });
+            // Re-stat after hashing: if the file changed while we read it, the hash
+            // may be torn — report it unusable (incomplete scan) instead of caching it.
+            const after = fs.lstatSync(abs);
+            if (after.size !== st.size || Math.round(after.mtimeMs) !== mtime) {
+              errors.push(`${rel}: changed while hashing`);
+              hash = null;
+            } else {
+              cache.set(rel, { size: st.size, mtime, hash });
+            }
           } catch (e) {
             errors.push(`${rel}: ${e.message}`);
+            hash = null;
           }
         }
         entries.set(rel, { dir: false, size: st.size, mtime, hash });
@@ -179,6 +194,22 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
   // virtually rename the other side + base, so the rest of the plan sees no change.
   function detectRenames(changed, other, changedSide) {
     const otherSide = changedSide === 'local' ? 'remote' : 'local';
+    // Subtree signatures are cached per path and only invalidated for paths a
+    // remap touches (at/under/above the moved pair) — recomputing them all on
+    // every pairing made large moved trees quadratic.
+    const sigCacheB = new Map();
+    const sigCacheChanged = new Map();
+    const sigOf = (cache, map, p) => {
+      if (!cache.has(p)) cache.set(p, subtreeSignature(map, p));
+      return cache.get(p);
+    };
+    const invalidateSigs = (from, to) => {
+      for (const cache of [sigCacheB, sigCacheChanged]) {
+        for (const k of [...cache.keys()]) {
+          if (isUnder(k, from) || isUnder(from, k) || isUnder(k, to) || isUnder(to, k)) cache.delete(k);
+        }
+      }
+    };
     for (let guard = 0; guard < 10000; guard++) {
       // Folders first (shallowest), one pair at a time, then files.
       const goneDirs = [...B.keys()].filter((p) => B.get(p).dir && !changed.has(p) && other.has(p) && sameContent(other.get(p), B.get(p)));
@@ -186,19 +217,19 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
       let paired = null;
       const bySig = new Map();
       for (const p of goneDirs) {
-        const sig = subtreeSignature(B, p);
+        const sig = sigOf(sigCacheB, B, p);
         if (!bySig.has(sig)) bySig.set(sig, []);
         bySig.get(sig).push(p);
       }
       const addedBySig = new Map();
       for (const q of newDirs) {
-        const sig = subtreeSignature(changed, q);
+        const sig = sigOf(sigCacheChanged, changed, q);
         if (!addedBySig.has(sig)) addedBySig.set(sig, []);
         addedBySig.get(sig).push(q);
       }
       goneDirs.sort(byDepthAsc);
       for (const p of goneDirs) {
-        const sig = subtreeSignature(B, p);
+        const sig = sigOf(sigCacheB, B, p);
         const froms = bySig.get(sig);
         const tos = addedBySig.get(sig) || [];
         // An empty folder matches every empty folder; only trust a unique pairing.
@@ -227,6 +258,7 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
       ops.push({ kind: 'rename', side: otherSide, from: paired.from, to: paired.to });
       remapInPlace(other, paired.from, paired.to);
       remapInPlace(B, paired.from, paired.to);
+      invalidateSigs(paired.from, paired.to);
       // The changed side already has the new path; nothing to remap there.
     }
   }
@@ -310,6 +342,7 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
 
   // Every ancestor of a surviving entry survives as a folder, and nothing can
   // live underneath a surviving file.
+  const preservedRoot = new Map(); // replaced-folder ancestor -> its conflict sibling root
   for (const p of [...F.keys()].sort(byDepthAsc)) {
     const parts = p.split('/');
     let ok = true;
@@ -324,7 +357,31 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
           srcSide === 'remote' ? remoteOrigPath.get(anc) || anc : anc);
       }
     }
-    if (!ok) F.delete(p);
+    if (!ok) {
+      // p lives under a path that survives as a file: dropping it silently would
+      // destroy a diverged edit. Preserve files under a conflict sibling of that
+      // ancestor ("docs (conflict …)/a.txt" beside the file "docs").
+      const dropped = F.get(p);
+      F.delete(p);
+      if (dropped && !dropped.entry.dir) {
+        const parts2 = p.split('/');
+        let anc = p;
+        for (let i = 1; i < parts2.length; i++) {
+          const a = parts2.slice(0, i).join('/');
+          if (F.get(a) && !F.get(a).entry.dir) { anc = a; break; }
+        }
+        if (!preservedRoot.has(anc)) {
+          const root = conflictNameFor(anc, taken, now, remoteLabel);
+          taken.add(root);
+          preservedRoot.set(anc, root);
+        }
+        const cp = preservedRoot.get(anc) + p.slice(anc.length);
+        taken.add(cp);
+        conflictCopies.add(cp);
+        conflicts.push({ path: p, conflictPath: cp, kind: 'replaced-folder' });
+        put(cp, dropped.entry, dropped.srcSide, dropped.srcPath);
+      }
+    }
   }
 
   // ---- diff each side against the final state ----------------------------
@@ -346,7 +403,7 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
       }
     }
     for (const p of current.keys()) {
-      if (!F.has(p)) deletes.push({ kind: 'delete', side, path: p });
+      if (!F.has(p)) deletes.push({ kind: 'delete', side, path: p, entry: current.get(p) });
     }
   }
   const isConflictWrite = (o) => o.kind === 'write' && o.conflict;

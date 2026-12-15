@@ -42,6 +42,11 @@ class BriefcaseSync {
     this.verifyIntervalMs = verifyIntervalMs;
     this.now = now;
     this.lastVerifyAt = 0;
+    this.identity = null; // sha256 of the current phone's token: the base belongs to one phone
+    this._started = false;
+    this._lastSavedJson = null;
+    this._localScan = null;
+    this._remoteScan = null;
     this.base = new Map();
     this.cache = new Map();
     this.running = false; // reconciling right now
@@ -77,10 +82,19 @@ class BriefcaseSync {
   }
 
   async start() {
-    if (this.stopped === false && this.watcher) return;
+    if (this._started) return;
+    this._started = true;
     this.stopped = false;
-    fs.mkdirSync(this.root, { recursive: true });
+    try {
+      fs.mkdirSync(this.root, { recursive: true });
+    } catch (e) {
+      // Sync cannot run without its folder, but the app must: report and carry on.
+      this.lastError = e.message;
+      this._setStatus('error', `My Briefcase folder could not be opened (${this.root}): ${e.message}`);
+      return;
+    }
     this._loadState();
+    this._recoverBackups();
     if (this.remote.bind) {
       this.remote.bind({
         onConnect: () => this.schedule('phone connected'),
@@ -112,6 +126,7 @@ class BriefcaseSync {
 
   stop() {
     this.stopped = true;
+    this._started = false;
     clearTimeout(this.debounceTimer);
     clearInterval(this.pollTimer);
     this.pollTimer = null;
@@ -124,12 +139,60 @@ class BriefcaseSync {
     }
   }
 
+  /**
+   * Point sync at a phone. The agreed base state belongs to one phone (identified
+   * by its token): switching to a *different* phone resets the base, so the new
+   * phone's folder is reconciled as "both created" (conflicts preserved) instead
+   * of the old phone's files being read as deleted on this one — which would
+   * otherwise delete the whole local folder. Same phone, new address: no reset.
+   */
   setTarget(address, token) {
+    if (token) {
+      const id = crypto.createHash('sha256').update(String(token)).digest('hex');
+      if (this.identity && id !== this.identity) {
+        this.base = new Map();
+        this.cache = new Map();
+        this.conflicts = [];
+        this._lastSavedJson = null;
+      }
+      this.identity = id;
+    }
     if (this.remote.setTarget) this.remote.setTarget(address, token);
+    this.schedule('target changed');
   }
 
   clearTarget() {
     if (this.remote.clearTarget) this.remote.clearTarget();
+    if (!this.stopped) this._setStatus('waiting', 'Waiting for your phone…');
+  }
+
+  /**
+   * Startup recovery for interrupted commits: a "<name>.win95-bc-backup" file is
+   * the previous version whose replacement never landed. If the destination is
+   * missing, put it back; if the destination exists, the commit succeeded and
+   * the backup is debris. Stale staged ".part" downloads are swept too.
+   */
+  _recoverBackups() {
+    const walk = (absDir) => {
+      let names;
+      try { names = fs.readdirSync(absDir); } catch { return; }
+      for (const name of names) {
+        const abs = path.join(absDir, name);
+        let st;
+        try { st = fs.lstatSync(abs); } catch { continue; }
+        if (st.isDirectory() && !st.isSymbolicLink()) { walk(abs); continue; }
+        try {
+          if (name.endsWith('.win95-bc-backup')) {
+            const dest = abs.slice(0, -'.win95-bc-backup'.length);
+            if (fs.existsSync(dest)) fs.rmSync(abs, { force: true });
+            else fs.renameSync(abs, dest);
+          } else if (name.startsWith('.win95-bc-') && name.endsWith('.part')) {
+            fs.rmSync(abs, { force: true });
+          }
+        } catch { /* best effort; the next scans reconcile what's left */ }
+      }
+    };
+    walk(this.root);
   }
 
   schedule(_reason) {
@@ -194,11 +257,15 @@ class BriefcaseSync {
       // Older fakes/hand-rolled remotes return a bare Map; treat that as a complete scan.
       remoteScan = raw instanceof Map
         ? { entries: raw, complete: true, errors: [] }
-        : { entries: raw.entries, complete: raw.complete !== false, errors: raw.errors || [] };
-      if (verify) this.lastVerifyAt = Date.now();
+        : { entries: raw.entries, complete: raw.complete === true, errors: raw.errors || [] };
     } catch (e) {
       this.lastError = e.message;
-      this._setStatus('waiting', 'Waiting for your phone…');
+      // A refused unsafe path is a security event, not "phone is away": say so.
+      if (/unsafe path/i.test(e.message)) {
+        this._setStatus('error', 'Your phone sent a file path outside My Briefcase, so nothing was changed. This will be retried.');
+      } else {
+        this._setStatus('waiting', 'Waiting for your phone…');
+      }
       return;
     }
     // The phone's paths will become local paths: validate every one before planning.
@@ -220,8 +287,19 @@ class BriefcaseSync {
       this._setStatus('error', `Couldn’t read the whole folder (${bad.slice(0, 2).join('; ')}), so nothing was changed. Retrying…`);
       return;
     }
+    if (verify) this.lastVerifyAt = Date.now();
     const remoteMap = remoteScan.entries;
-    const plan = planSync(this.base, local.entries, remoteMap, { now: this.now() });
+    // Snapshots the executor revalidates against before destructive steps.
+    this._localScan = local.entries;
+    this._remoteScan = remoteMap;
+    let plan;
+    try {
+      plan = planSync(this.base, local.entries, remoteMap, { now: this.now() });
+    } catch (e) {
+      this.lastError = e.message;
+      this._setStatus('error', `Sync hit a problem (${e.message}). Nothing was changed; retrying…`);
+      return;
+    }
     const errors = [];
     let aborted = false;
     const deletes = [];
@@ -231,6 +309,26 @@ class BriefcaseSync {
       try {
         await this._exec(op);
       } catch (e) {
+        // Folder→file on the phone: the destination is still a folder. Run its
+        // pending deletions now, recycle the folder itself, and retry once —
+        // otherwise write and delete wait on each other forever.
+        if (op.kind === 'write' && op.side === 'remote' && /is a folder/i.test(e.message)) {
+          try {
+            for (const d of [...deletes]) {
+              if (d.path === op.path || d.path.startsWith(op.path + '/')) {
+                await this._exec(d);
+                deletes.splice(deletes.indexOf(d), 1);
+              }
+            }
+            await this.remote.delete(op.path);
+            await this._exec(op);
+            continue;
+          } catch (e2) {
+            errors.push(`${op.path}: ${e2.message}`);
+            if (op.conflict) { aborted = true; break; }
+            continue;
+          }
+        }
         errors.push(`${op.path || op.from}: ${e.message}`);
         // A failed conflict-preservation copy is critical: never go on to
         // overwrite the original it was meant to preserve.
@@ -302,11 +400,17 @@ class BriefcaseSync {
    * one in place — never a gap. (The backup names are excluded from scans.)
    */
   _commit(tmpAbs, destAbs) {
+    // Deterministic backup name beside the destination, so a startup recovery
+    // sweep (_recoverBackups) can find and restore it after a crash.
+    const backup = destAbs + '.win95-bc-backup';
+    if (fs.existsSync(backup) && !fs.existsSync(destAbs)) {
+      try { fs.renameSync(backup, destAbs); } catch { /* handled by the sweep */ }
+    }
     if (!fs.existsSync(destAbs)) {
       fs.renameSync(tmpAbs, destAbs);
       return;
     }
-    const backup = path.join(path.dirname(destAbs), `.win95-bc-backup-${crypto.randomBytes(6).toString('hex')}`);
+    try { fs.rmSync(backup, { recursive: true, force: true }); } catch { /* stale debris */ }
     fs.renameSync(destAbs, backup);
     try {
       fs.renameSync(tmpAbs, destAbs);
@@ -315,6 +419,39 @@ class BriefcaseSync {
       throw e;
     }
     fs.rmSync(backup, { recursive: true, force: true });
+  }
+
+  /** Refuse to replace/delete a local file that changed since the scan snapshot. */
+  _checkDestUnchanged(rel, destAbs) {
+    const prev = this._localScan && this._localScan.get(rel);
+    if (!prev || prev.dir || !fs.existsSync(destAbs)) return;
+    const st = fs.statSync(destAbs);
+    if (!st.isFile()) return;
+    if (st.size !== prev.size || Math.round(st.mtimeMs) !== prev.mtime) {
+      throw new Error(`${rel} changed while syncing; will retry`);
+    }
+  }
+
+  /** mkdir on the phone, replacing a file that stands in the way (per the scan snapshot). */
+  async _remoteMkdir(rel) {
+    const cur = this._remoteScan && this._remoteScan.get(rel);
+    if (cur && cur.dir) return;
+    if (cur && !cur.dir) await this.remote.delete(rel);
+    try {
+      await this.remote.mkdir(rel);
+    } catch (e) {
+      // Created earlier in this same pass (snapshot is stale) counts as success;
+      // a file standing there will surface as a write error, which fails the pass safely.
+      if (!/already exists/i.test(e.message)) throw e;
+    }
+    if (this._remoteScan) this._remoteScan.set(rel, { dir: true, size: 0, mtime: 0, hash: null });
+  }
+
+  async _ensureRemoteParents(rel) {
+    const parts = rel.split('/').slice(0, -1);
+    for (let i = 1; i <= parts.length; i++) {
+      await this._remoteMkdir(parts.slice(0, i).join('/'));
+    }
   }
 
   async _exec(op) {
@@ -328,11 +465,14 @@ class BriefcaseSync {
   }
 
   async _mkdir(op) {
-    if (op.side === 'remote') return this.remote.mkdir(op.path);
+    if (op.side === 'remote') return this._remoteMkdir(op.path);
     const abs = this._abs(op.path);
     const existing = fs.existsSync(abs) ? fs.lstatSync(abs) : null;
     if (existing && existing.isDirectory()) return;
-    if (existing) fs.rmSync(abs, { recursive: true, force: true }); // a file stood here; the plan preserved it elsewhere
+    if (existing) {
+      this._checkDestUnchanged(op.path, abs);
+      fs.rmSync(abs, { recursive: true, force: true }); // a file stood here; the plan preserved it elsewhere
+    }
     fs.mkdirSync(abs, { recursive: true });
   }
 
@@ -343,7 +483,14 @@ class BriefcaseSync {
       }
       return;
     }
-    fs.rmSync(this._abs(op.path), { recursive: true, force: true });
+    const abs = this._abs(op.path);
+    if (op.entry && !op.entry.dir && fs.existsSync(abs) && fs.lstatSync(abs).isFile()) {
+      const st = fs.statSync(abs);
+      if (st.size !== op.entry.size || Math.round(st.mtimeMs) !== op.entry.mtime) {
+        throw new Error(`${op.path} changed while syncing; will retry`);
+      }
+    }
+    fs.rmSync(abs, { recursive: true, force: true });
   }
 
   async _rename(op) {
@@ -371,6 +518,7 @@ class BriefcaseSync {
       try {
         fs.copyFileSync(from, tmp);
         await this._verifyStaged(tmp, entry, rel);
+        this._checkDestUnchanged(rel, to);
         this._commit(tmp, to);
       } catch (e) {
         try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
@@ -394,6 +542,7 @@ class BriefcaseSync {
         // Verified before the old file is touched: a short/corrupt transfer
         // leaves the previous version exactly where it was.
         await this._verifyStaged(tmp, entry, rel);
+        this._checkDestUnchanged(rel, to);
         this._commit(tmp, to);
       } catch (e) {
         try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
@@ -405,6 +554,7 @@ class BriefcaseSync {
       return;
     }
     // side === 'remote'
+    await this._ensureRemoteParents(rel);
     if (srcSide === 'remote') {
       if (this.remote.copyWithin) return this.remote.copyWithin(srcPath, rel, entry ? entry.hash : null);
       const tmp = path.join(this.root, `.win95-bc-${crypto.randomBytes(6).toString('hex')}.part`);
@@ -418,6 +568,10 @@ class BriefcaseSync {
       return;
     }
     const src = this._abs(srcPath);
+    if (entry && entry.hash) {
+      const now = await hashFile(src);
+      if (now !== entry.hash) throw new Error(`${rel} changed while syncing; will retry`);
+    }
     await this.remote.uploadFrom(rel, src, (done, total) => {
       this._progress(total ? `Copying ${rel}… ${Math.round((done / total) * 100)}%` : `Copying ${rel}…`);
     }, entry ? entry.hash : null);
@@ -426,26 +580,39 @@ class BriefcaseSync {
   _loadState() {
     this.base = new Map();
     this.cache = new Map();
+    this.identity = null;
     if (!this.stateFile) return;
     try {
       const saved = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
-      for (const [k, v] of Object.entries(saved.base || {})) this.base.set(k, v);
-      for (const [k, v] of Object.entries(saved.cache || {})) this.cache.set(k, v);
+      // Drop anything malformed rather than letting it poison every future plan.
+      const cleanEntry = (v) => v && typeof v === 'object' && typeof v.dir === 'boolean' &&
+        Number.isFinite(v.size) && Number.isFinite(v.mtime) &&
+        (v.hash === null || v.hash === undefined || typeof v.hash === 'string');
+      for (const [k, v] of Object.entries(saved.base || {})) {
+        if (validateRelPath(k) && cleanEntry(v)) this.base.set(k, { dir: v.dir, size: v.size, mtime: v.mtime, hash: v.hash || null });
+      }
+      for (const [k, v] of Object.entries(saved.cache || {})) {
+        if (validateRelPath(k) && cleanEntry(v) && typeof v.hash === 'string') this.cache.set(k, v);
+      }
+      if (typeof saved.identity === 'string' && saved.identity) this.identity = saved.identity;
     } catch { /* first run */ }
   }
 
   _saveState() {
     if (!this.stateFile) return;
     const data = JSON.stringify({
-      version: 1,
+      version: 2,
+      identity: this.identity,
       base: Object.fromEntries(this.base),
       cache: Object.fromEntries(this.cache),
     });
+    if (data === this._lastSavedJson) return; // the 20 s poll must not rewrite an unchanged state
     try {
       fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
       const tmp = this.stateFile + '.tmp';
       fs.writeFileSync(tmp, data);
       fs.renameSync(tmp, this.stateFile);
+      this._lastSavedJson = data;
     } catch { /* the next successful pass saves again */ }
   }
 }

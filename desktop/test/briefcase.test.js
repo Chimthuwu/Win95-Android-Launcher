@@ -809,3 +809,124 @@ test('suitcase: startup setting drives the login item (background arg for tray-o
   assert.deepEqual(loginCalls, [true, false, true]);
   assert.equal(BACKGROUND_ARG, '--background');
 });
+
+// ---------------------------------------------------------------------------------------------
+// Audit regressions: editor welcome, identity-scoped base, type replacements, recovery
+// ---------------------------------------------------------------------------------------------
+
+test('web editor: welcome reaches the editor screen (regression: orphaned code after break)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'web', 'app.js'), 'utf8');
+  const welcomeAt = src.indexOf("case 'welcome'");
+  const editorAt = src.indexOf("show('editor')", welcomeAt);
+  const changedAt = src.indexOf("case 'briefcase.changed'", welcomeAt);
+  assert.ok(welcomeAt >= 0 && editorAt > welcomeAt && changedAt > editorAt,
+    'show(editor) must live inside the welcome case, before briefcase.changed');
+  assert.ok(!src.includes('briefcaseTargetOff'), 'editor disconnect must not erase the saved briefcase pairing');
+});
+
+test('validateRelPath rejects Windows-reserved and trailing-dot/space segment names', () => {
+  for (const bad of ['CON', 'con.txt', 'NUL', 'COM1.txt', 'a.txt ', 'dir./a.txt', 'a<b.txt', 'a|b.txt', 'x'.repeat(256)]) {
+    assert.equal(validateRelPath(bad), false, bad);
+  }
+  assert.equal(validateRelPath('a..b.txt'), true);
+  assert.equal(validateRelPath('my file.txt'), true);
+});
+
+test('engine: switching phone identity resets the base; same phone new address keeps it', async (t) => {
+  const localRoot = tmpdir(t);
+  const remoteRoot = tmpdir(t);
+  const engine = new BriefcaseSync({ root: localRoot, remote: new FolderRemote(remoteRoot), stateFile: path.join(tmpdir(t), 's.json'), pollMs: 60000, debounceMs: 10 });
+  engine.setTarget('192.168.1.2:8095', 'TOKEN-A');
+  write(localRoot, 'a.txt', 'from A');
+  await engine.start();
+  await engine.reconcile();
+  assert.equal(read(remoteRoot, 'a.txt'), 'from A');
+  // Same token, new IP (DHCP): base kept.
+  engine.setTarget('192.168.1.99:8095', 'TOKEN-A');
+  assert.ok(engine.base.has('a.txt'));
+  // Different phone: base must reset so A's files are not read as deleted on B.
+  engine.setTarget('192.168.1.3:8095', 'TOKEN-B');
+  assert.equal(engine.base.size, 0);
+  engine.stop();
+});
+
+test('plan: an edit under a folder replaced by a file is preserved as a conflict copy', () => {
+  const base = mapOf({ 'docs': dir(), 'docs/a.txt': file('old') });
+  const local = mapOf({ 'docs': dir(), 'docs/a.txt': file('edited') });
+  const remote = mapOf({ 'docs': file('phonefile') }); // phone replaced the folder with a file
+  const plan = planSync(base, local, remote, { now: NOW });
+  const cp = 'docs (conflict phone 20260102-030405)/a.txt';
+  assert.equal(plan.nextBase.get('docs').hash, 'phonefile');
+  assert.equal(plan.nextBase.get(cp).hash, 'edited');
+  assert.ok(plan.conflicts.some((c) => c.conflictPath === cp));
+});
+
+/** A remote with the real phone's strict semantics (the folder fake is too forgiving). */
+class StrictPhoneRemote extends FolderRemote {
+  _mustDir(rel) {
+    const abs = this._abs(rel);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) throw new Error('The folder no longer exists.');
+  }
+  async mkdir(rel) {
+    const abs = this._abs(rel);
+    if (fs.existsSync(abs)) throw new Error(`${path.basename(abs)} already exists.`);
+    fs.mkdirSync(abs, { recursive: true });
+  }
+  async uploadFrom(rel, src) {
+    const abs = this._abs(rel);
+    this._mustDir(path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel));
+    if (fs.existsSync(abs) && fs.statSync(abs).isDirectory()) throw new Error(`${path.basename(abs)} is a folder.`);
+    fs.copyFileSync(src, abs);
+  }
+  async downloadTo(rel, tmp) {
+    const abs = this._abs(rel);
+    if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) throw new Error('That file no longer exists.');
+    return super.downloadTo(rel, tmp);
+  }
+}
+
+async function makeStrictEngine(t) {
+  const localRoot = tmpdir(t);
+  const remoteRoot = tmpdir(t);
+  const engine = new BriefcaseSync({ root: localRoot, remote: new StrictPhoneRemote(remoteRoot), stateFile: path.join(tmpdir(t), 's.json'), pollMs: 60000, debounceMs: 10 });
+  await engine.start();
+  await engine.reconcile();
+  return { engine, localRoot, remoteRoot };
+}
+
+test('engine: folder→file and file→folder replacements converge on a strict phone', async (t) => {
+  const { engine, localRoot, remoteRoot } = await makeStrictEngine(t);
+  try {
+    write(localRoot, 'thing/inner.txt', 'inner');
+    await engine.reconcile();
+    assert.equal(read(remoteRoot, 'thing/inner.txt'), 'inner');
+    // PC replaces the folder with a file of the same name.
+    fs.rmSync(path.join(localRoot, 'thing'), { recursive: true });
+    write(localRoot, 'thing', 'now a file');
+    await engine.reconcile();
+    assert.equal(read(remoteRoot, 'thing'), 'now a file');
+    // And back: file becomes a folder with a child.
+    fs.rmSync(path.join(localRoot, 'thing'));
+    write(localRoot, 'thing/child.txt', 'child');
+    await engine.reconcile();
+    assert.equal(read(remoteRoot, 'thing/child.txt'), 'child');
+    assert.ok(fs.statSync(path.join(remoteRoot, 'thing')).isDirectory());
+  } finally {
+    engine.stop();
+  }
+});
+
+test('engine: startup recovery restores a stranded commit backup and sweeps stale temps', async (t) => {
+  const localRoot = tmpdir(t);
+  const remoteRoot = tmpdir(t);
+  write(localRoot, 'a.txt.win95-bc-backup', 'previous version');
+  write(localRoot, '.win95-bc-deadbeef.part', 'half a download');
+  const engine = new BriefcaseSync({ root: localRoot, remote: new FolderRemote(remoteRoot), stateFile: path.join(tmpdir(t), 's.json'), pollMs: 60000, debounceMs: 10 });
+  await engine.start();
+  try {
+    assert.equal(read(localRoot, 'a.txt'), 'previous version');
+    assert.ok(!fs.existsSync(path.join(localRoot, '.win95-bc-deadbeef.part')));
+  } finally {
+    engine.stop();
+  }
+});

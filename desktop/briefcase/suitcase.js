@@ -68,23 +68,35 @@ class SuitcaseManager {
 
   _load() {
     const defaults = { shortcutEnabled: true, shortcutName: DEFAULT_NAME, startupEnabled: true };
+    let raw;
     try {
-      const saved = JSON.parse(this.readFile(this.settingsFile));
+      raw = this.readFile(this.settingsFile);
+    } catch {
+      return { ...defaults }; // first run: both features on
+    }
+    try {
+      const saved = JSON.parse(raw);
       const savedName = typeof saved.shortcutName === 'string' && saved.shortcutName ? saved.shortcutName : DEFAULT_NAME;
       this._nameMigrated = Boolean(LEGACY_NAMES[savedName]);
+      const mapped = LEGACY_NAMES[savedName] || savedName;
       return {
         shortcutEnabled: saved.shortcutEnabled !== false,
-        shortcutName: LEGACY_NAMES[savedName] || savedName,
+        // Only the names this app itself offers are trusted as path components.
+        shortcutName: mapped === ALT_NAME || mapped === DEFAULT_NAME ? mapped : DEFAULT_NAME,
         startupEnabled: saved.startupEnabled !== false,
       };
     } catch {
-      return { ...defaults }; // first run: both features on
+      // Corrupt settings: fall back to OFF rather than silently re-enabling
+      // shortcut creation / sign-in startup the user had turned off.
+      return { shortcutEnabled: false, shortcutName: DEFAULT_NAME, startupEnabled: false };
     }
   }
 
   _save() {
     try {
-      this.writeFile(this.settingsFile, JSON.stringify(this.settings, null, 2) + '\n');
+      const tmp = this.settingsFile + '.tmp';
+      this.writeFile(tmp, JSON.stringify(this.settings, null, 2) + '\n');
+      fs.renameSync(tmp, this.settingsFile);
     } catch { /* settings apply this session regardless */ }
   }
 
@@ -135,7 +147,7 @@ class SuitcaseManager {
   }
 
   create(name) {
-    this._migrateLegacyShortcut();
+    try { this._migrateLegacyShortcut(); } catch (e) { console.error('My Briefcase shortcut migration:', e.message); }
     const targetName = name || this.settings.shortcutName;
     const existing = this._readExisting(targetName);
     if (existing.state === 'foreign') return { ok: false, state: 'conflict', name: targetName };
@@ -148,8 +160,13 @@ class SuitcaseManager {
       return { ok: false, state: 'error', name: targetName, message: e.message };
     }
     if (targetName !== this.settings.shortcutName) {
+      const previous = this.settings.shortcutName;
       this.settings.shortcutName = targetName;
       this._save();
+      // Renaming moves our shortcut: don't orphan the owned one at the old name.
+      if (this._readExisting(previous).state === 'owned') {
+        try { this.removeFile(this.shortcutPath(previous)); } catch { /* debris only */ }
+      }
     }
     return { ok: true, state: 'owned', name: targetName, created: existing.state === 'missing' };
   }

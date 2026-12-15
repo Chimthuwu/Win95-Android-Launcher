@@ -4,6 +4,7 @@
 // Off until the user ticks the box there. "From anywhere" is a second box: it keeps a connection to
 // the rendezvous service (cloud.js) for phones that have paired here on Wi-Fi.
 const { app, BrowserWindow, desktopCapturer, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, screen } = require('electron');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
@@ -20,17 +21,37 @@ const MAX_DEVICES = 10;
 
 function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}, onPhoneLink = () => {} } = {}) {
   const file = path.join(app.getPath('userData'), 'remote.json');
+
+  // Secrets are stored encrypted for this Windows user (DPAPI). The fallback is
+  // plaintext only where DPAPI is unavailable (dev/test); on Windows it encrypts.
+  const hide = (s) => {
+    try { return safeStorage.encryptString(String(s)).toString('base64'); } catch { return String(s); }
+  };
+  const reveal = (s) => { try { return s ? safeStorage.decryptString(Buffer.from(s, 'base64')) : ''; } catch { return ''; } };
+
+  const validEcKey = (key) => {
+    try {
+      const k = crypto.createPublicKey({ key, format: 'pem' });
+      return k.asymmetricKeyType === 'ec' && k.asymmetricKeyDetails && k.asymmetricKeyDetails.namedCurve === 'prime256v1';
+    } catch { return false; }
+  };
+
   let settings = { enabled: false, code: p.newCode() };
   try {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (p.normalizeCode(saved.code).length === 16) settings = { ...saved, enabled: !!saved.enabled, code: p.normalizeCode(saved.code) };
+    // The pairing code is encrypted at rest now; older files hold it in plaintext.
+    const decrypted = reveal(saved.code);
+    const storedCode = p.normalizeCode(decrypted).length === 16 ? decrypted : saved.code;
+    if (p.normalizeCode(storedCode).length === 16) settings = { ...saved, enabled: !!saved.enabled, code: p.normalizeCode(storedCode) };
   } catch { /* first run */ }
-  settings.devices = Array.isArray(settings.devices) ? settings.devices : [];
-  const save = () => fs.writeFileSync(file, JSON.stringify(settings));
-
-  // Secrets are stored encrypted for this Windows user (DPAPI).
-  const hide = (s) => safeStorage.encryptString(s).toString('base64');
-  const reveal = (s) => { try { return s ? safeStorage.decryptString(Buffer.from(s, 'base64')) : ''; } catch { return ''; } };
+  settings.devices = (Array.isArray(settings.devices) ? settings.devices : [])
+    .filter((d) => d && typeof d.key === 'string' && d.key.length <= 200 && validEcKey(d.key));
+  // Atomic write, with the pairing code encrypted at rest like every other secret.
+  const save = () => {
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ ...settings, code: hide(settings.code) }));
+    fs.renameSync(tmp, file);
+  };
 
   /** This PC's permanent key pair, made the first time it's needed. */
   function keys() {
@@ -50,11 +71,15 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   const setup = path.join(app.getPath('userData'), 'anywhere.json');
   try {
     const given = JSON.parse(fs.readFileSync(setup, 'utf8').replace(/^\uFEFF/, ''));
-    if (/^https?:\/\//.test(given.url) && given.secret) {
-      settings.cloudUrl = given.url;
-      settings.enroll = hide(given.secret);
-      save();
-      fs.unlinkSync(setup);
+    if (/^https:\/\//.test(given.url || '') && typeof given.secret === 'string' && given.secret) {
+      try {
+        settings.cloudUrl = given.url;
+        settings.enroll = hide(given.secret);
+        save();
+      } finally {
+        // Once read, the plaintext secret must not linger on disk for later launches.
+        try { fs.unlinkSync(setup); } catch { /* already gone */ }
+      }
     }
   } catch { /* nothing to import */ }
   const cloudReady = () => !!(settings.cloudUrl && reveal(settings.enroll));
@@ -63,6 +88,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   let host = null;
   let page = null; // the app window's webContents
   let phone = null; // {address, token} of the phone that linked, kept only while running
+  let phoneDeviceKey = null; // that phone's device key, to tell whose unpairing it is
   let banner = null;
   let connected = false;
   let awake = null; // keeps the display on while a phone is using it
@@ -206,7 +232,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
 
   /** A phone that knows the pairing code and is on this network: remember its key, give it ours. */
   async function pair(device) {
-    if (!device || typeof device.key !== 'string' || device.key.length > 200 || !safeStorage.isEncryptionAvailable()) return null;
+    if (!device || typeof device.key !== 'string' || device.key.length > 200 || !validEcKey(device.key) || !safeStorage.isEncryptionAvailable()) return null;
     const name = String(device.name || 'Phone').slice(0, 60);
     settings.devices = [...settings.devices.filter((d) => d.key !== device.key), { key: device.key, name }].slice(-MAX_DEVICES);
     const { publicKey } = keys();
@@ -249,13 +275,22 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   /** The removed phone also knows the pairing code, so the code changes too, or it could still get
    *  in over Wi-Fi and pair itself again. Other phones stay allowed from away. */
   function removeDevice(deviceId) {
-    settings.devices = settings.devices.filter((d) => identity.idOf(d.key) !== deviceId);
+    const idOf = (key) => { try { return identity.idOf(key); } catch { return null; } };
+    settings.devices = settings.devices.filter((d) => idOf(d.key) !== deviceId);
     settings.code = p.newCode();
-    phone = null;
-    notifyPhoneLink('unpaired');
+    // Only the *currently linked* phone's removal unpairs briefcase sync;
+    // removing some other old phone must not drop sync to the current one.
+    const removedIsCurrent = phoneDeviceKey && idOf(phoneDeviceKey) === deviceId;
+    if (removedIsCurrent) {
+      phone = null;
+      phoneDeviceKey = null;
+      notifyPhoneLink('unpaired');
+    } else {
+      notifyPhoneLink('session-ended');
+    }
     save();
     if (cloud) cloud.devicesChanged();
-    disconnect();
+    if (removedIsCurrent) disconnect();
     changed();
   }
 
@@ -267,6 +302,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     host = { window, ready: window.loadFile(path.join(__dirname, 'host.html')) };
     const link = (address, token, device) => {
       phone = { address, token };
+      phoneDeviceKey = device && typeof device.key === 'string' ? device.key : null;
       send('remote-phone', phone);
       notifyPhoneLink('linked');
       return pair(device);
@@ -292,6 +328,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     host = null;
     connected = false;
     phone = null;
+    phoneDeviceKey = null;
     notifyPhoneLink('session-ended');
     input.releaseAll();
     showBanner(false);
@@ -346,6 +383,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     settings.code = p.newCode();
     settings.devices = []; // every phone has to pair again
     phone = null;
+    phoneDeviceKey = null;
     notifyPhoneLink('unpaired');
     save();
     if (cloud) cloud.devicesChanged();

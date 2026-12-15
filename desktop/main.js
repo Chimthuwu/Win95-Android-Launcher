@@ -82,8 +82,8 @@ function briefcaseChanged(status) {
 function updateReady(version) {
   update = version;
   trayMenu();
-  if (editor) editor.webContents.send('update-ready', version);
-  else tray.displayBalloon({ title: 'Windows Update', content: `Version ${version} is ready. Open the app to restart and update.` });
+  if (editor && !editor.isDestroyed()) editor.webContents.send('update-ready', version);
+  else if (tray) tray.displayBalloon({ title: 'Windows Update', content: `Version ${version} is ready. Open the app to restart and update.` });
 }
 
 function createWindow() {
@@ -185,7 +185,9 @@ app.whenReady().then(async () => {
     briefcase.clearTarget();
   });
   ipcMain.handle('briefcase-open', () => shell.openPath(briefcaseRootDir));
-  await briefcase.start();
+  // Background subsystems must never abort startup: a briefcase/suitcase failure
+  // leaves the editor, tray and remote control fully usable.
+  try { await briefcase.start(); } catch (e) { console.error('My Briefcase sync:', e.message); }
   const savedTarget = targetStore.load();
   if (savedTarget) briefcase.setTarget(savedTarget.address, savedTarget.token);
 
@@ -214,8 +216,8 @@ app.whenReady().then(async () => {
       }
     },
   });
-  suitcase.applyLoginItem();
-  suitcase.ensureOnLaunch();
+  try { suitcase.applyLoginItem(); } catch (e) { console.error('Sign-in start:', e.message); }
+  try { suitcase.ensureOnLaunch(); } catch (e) { console.error('My Briefcase shortcut:', e.message); }
   ipcMain.handle('suitcase-status', () => suitcase.status());
   ipcMain.handle('suitcase-set-shortcut', (_e, on) => { suitcase.setShortcutEnabled(!!on); return suitcase.status(); });
   ipcMain.handle('suitcase-create', () => { suitcase.create(); return suitcase.status(); });
@@ -243,7 +245,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('phone-pair', (_e, address, code) => phone.pair(address, code));
   createTray();
   if (app.isPackaged) restart = startUpdates(updateReady);
-  await agent.resume();
+  try { await agent.resume(); } catch (e) { console.error('Phone remote control:', e.message); }
   // A sign-in launch goes straight to the tray (sync already running above);
   // a manual launch opens the editor as always.
   if (!backgroundLaunch) openEditor();

@@ -25,13 +25,23 @@ class BriefcaseTargetStore {
     decrypt = (s) => s,
     readFile = (p) => fs.readFileSync(p, 'utf8'),
     writeFile = (p, data) => fs.writeFileSync(p, data),
+    renameFile = (from, to) => fs.renameSync(from, to),
   } = {}) {
     this.file = file;
     this.encrypt = encrypt;
     this.decrypt = decrypt;
     this.readFile = readFile;
     this.writeFile = writeFile;
+    this.renameFile = renameFile;
     this.current = null;
+    this.unSaved = false; // encrypt() unavailable: pairing works this session but cannot persist
+  }
+
+  /** Atomic write (tmp + rename): a crash mid-write never truncates the saved pairing. */
+  _writeAtomic(data) {
+    const tmp = this.file + '.tmp';
+    this.writeFile(tmp, data);
+    this.renameFile(tmp, this.file);
   }
 
   /** What to sync with on startup: {address, token} from disk, or null. */
@@ -47,17 +57,30 @@ class BriefcaseTargetStore {
   }
 
   save({ address, token } = {}) {
-    if (!address || !token) return;
+    if (!address || !token) return false;
     this.current = { address: String(address), token: String(token) };
+    const encrypted = this.encrypt(this.current.token);
+    if (!encrypted) {
+      // No secure storage: keep the pairing for this session only, and say so
+      // via unSaved rather than writing a file that loads back as nothing.
+      this.unSaved = true;
+      return false;
+    }
     try {
-      this.writeFile(this.file, JSON.stringify({ address: this.current.address, token: this.encrypt(this.current.token) }));
-    } catch { /* this session still syncs; the next link saves again */ }
+      this._writeAtomic(JSON.stringify({ address: this.current.address, token: encrypted }));
+      this.unSaved = false;
+      return true;
+    } catch {
+      this.unSaved = true;
+      return false;
+    }
   }
 
   clear() {
     this.current = null;
+    this.unSaved = false;
     try {
-      this.writeFile(this.file, JSON.stringify({ address: '' }));
+      this._writeAtomic(JSON.stringify({ address: '' }));
     } catch { /* unreadable next time reads as no target anyway */ }
   }
 

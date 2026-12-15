@@ -76,6 +76,7 @@ class WsBriefcaseTransport {
   }
 
   _closeSocket() {
+    this.connected = false;
     if (this.ws) {
       const ws = this.ws;
       this.ws = null;
@@ -144,7 +145,8 @@ class WsBriefcaseTransport {
       }
     });
     ws.on('close', () => {
-      if (this.ws === ws) this.ws = null;
+      if (this.ws !== ws) return; // a stale socket's close must not fail the live one's requests
+      this.ws = null;
       const was = this.connected;
       this.connected = false;
       this._failAll(new Error('The connection to the phone was lost.'));
@@ -154,14 +156,17 @@ class WsBriefcaseTransport {
     ws.on('error', () => {});
   }
 
-  request(obj) {
+  request(obj, timeoutMs = this.requestTimeoutMs) {
     return new Promise((resolve, reject) => {
       if (!this.isConnected()) { reject(new Error('Not connected to the phone.')); return; }
       const req = this.nextReq++;
       const timer = setTimeout(() => {
         this.pending.delete(req);
+        // A half-open socket would otherwise burn this timeout on every later op:
+        // kill it so the reconnect path starts from a clean socket.
+        try { if (this.ws) this.ws.terminate(); } catch { /* already gone */ }
         reject(new Error('The phone did not answer.'));
-      }, this.requestTimeoutMs);
+      }, timeoutMs);
       if (timer.unref) timer.unref();
       this.pending.set(req, { resolve, reject, timer });
       this.ws.send(JSON.stringify({ ...obj, req }));
@@ -180,7 +185,7 @@ class WsBriefcaseTransport {
    * { verify: true } asks the phone to re-hash everything, ignoring its cache.
    */
   async scan({ verify = false } = {}) {
-    const m = await this.request({ type: 'fs.scan', path: PHONE_PREFIX, briefcase: true, verify });
+    const m = await this.request({ type: 'fs.scan', path: PHONE_PREFIX, briefcase: true, verify }, 300000);
     const out = new Map();
     for (const e of m.entries || []) {
       if (!validateRelPath(e.path)) throw new Error(`The phone sent an unsafe path: ${JSON.stringify(e.path)}`);
@@ -201,10 +206,12 @@ class WsBriefcaseTransport {
         size = m.size || 0;
         mtime = m.mtime || 0;
         const bytes = Buffer.from(m.data || '', 'base64');
+        if (offset + bytes.length > size) throw new Error(`Download of ${rel} overran its stated size.`);
         if (bytes.length) fs.writeSync(fd, bytes);
         offset += bytes.length;
         onProgress(offset, size);
-        if (m.eof || bytes.length === 0) break;
+        if (m.eof) break;
+        if (bytes.length === 0) throw new Error(`Download of ${rel} stalled short.`);
       }
     } finally {
       fs.closeSync(fd);
