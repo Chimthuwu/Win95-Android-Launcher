@@ -85,12 +85,14 @@ private fun DesktopScreen(vm: LauncherViewModel) {
         // "screen": everything above the taskbar. Menus and windows are layered inside it.
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val docked = vm.programsBarDocked
+            val swipes = swipePlan(vm)
             Row(Modifier.fillMaxSize()) {
                 if (docked && vm.programsBar == ProgramsBar.Left) ProgramsBarStrip(vm, statusTop)
-                Desktop(vm, Modifier.weight(1f).fillMaxHeight().then(programsBarSwipe(vm)))
+                Desktop(vm, Modifier.weight(1f).fillMaxHeight().then(desktopSwipes(vm, swipes)))
                 if (docked && vm.programsBar == ProgramsBar.Right) ProgramsBarStrip(vm, statusTop)
             }
             ProgramsBarPopout(vm, statusTop)
+            ActiveDesktopPopout(vm, statusTop, swipes)
             WindowsLayer(vm, statusTop)
             if (vm.startOpen) StartMenuLayer(vm, statusTop)
             ContextMenuLayer(vm)
@@ -100,24 +102,79 @@ private fun DesktopScreen(vm: LauncherViewModel) {
 }
 
 /**
- * Swipe mode: a sideways swipe on the desktop, away from the bar's edge (leftwards for a bar on the
- * right), slides the Programs bar out. Not an edge swipe, so it doesn't fight Android's Back gesture.
+ * The desktop's one horizontal-gesture plan. The Programs bar keeps its original gesture (a swipe
+ * away from its edge); Active Desktop takes the other horizontal direction, except that with no
+ * drawer at all it takes the leftwards swipe. So: drawer on the left or no drawer, swipe right
+ * opens the drawer and swipe left opens Active Desktop; drawer on the right keeps its leftwards
+ * gesture and Active Desktop moves to the rightwards one. One pointer listener handles both, so
+ * the two panels never fight each other.
+ */
+data class SwipePlan(
+    val drawerLeftward: Boolean,
+    val drawerRightward: Boolean,
+    /** Which direction opens Active Desktop: leftwards (panel on the right edge) or rightwards. */
+    val activeDesktopLeftward: Boolean,
+)
+
+@Composable
+private fun swipePlan(vm: LauncherViewModel): SwipePlan {
+    val drawerOn = vm.programsBar != ProgramsBar.Off && vm.programsBarSwipe
+    val fromRight = vm.programsBar == ProgramsBar.Right
+    val drawerLeftward = drawerOn && fromRight
+    val drawerRightward = drawerOn && !fromRight
+    return SwipePlan(
+        drawerLeftward = drawerLeftward,
+        drawerRightward = drawerRightward,
+        activeDesktopLeftward = if (drawerOn) !drawerLeftward else true,
+    )
+}
+
+/**
+ * The one horizontal-swipe listener for the desktop, covering both the Programs bar drawer and
+ * Active Desktop (see [SwipePlan]). Not an edge swipe, so it doesn't fight Android's Back gesture.
  */
 @Composable
-private fun programsBarSwipe(vm: LauncherViewModel): Modifier {
-    if (vm.programsBar == ProgramsBar.Off || !vm.programsBarSwipe) return Modifier
+private fun desktopSwipes(vm: LauncherViewModel, plan: SwipePlan): Modifier {
     val threshold = with(LocalDensity.current) { 48.dp.toPx() }
-    val fromRight = vm.programsBar == ProgramsBar.Right
-    return Modifier.pointerInput(fromRight) {
+    return Modifier.pointerInput(plan) {
         var total = 0f
+        var fired = false
         detectHorizontalDragGestures(
-            onDragStart = { total = 0f },
+            onDragStart = {
+                total = 0f
+                fired = false
+            },
             onHorizontalDrag = { change, amount ->
                 total += amount
-                if ((fromRight && total < -threshold) || (!fromRight && total > threshold)) {
-                    change.consume()
-                    vm.closeMenus()
-                    vm.programsBarShown = true
+                if (fired) return@detectHorizontalDragGestures
+                when {
+                    total < -threshold && plan.drawerLeftward -> {
+                        change.consume()
+                        vm.closeMenus()
+                        vm.programsBarShown = true
+                        fired = true
+                    }
+                    // Swipe left: Active Desktop (when it isn't open already - the panel's own
+                    // swipe/tap/Back handling puts it away).
+                    total < -threshold && plan.activeDesktopLeftward && !vm.activeDesktopShown -> {
+                        change.consume()
+                        vm.toggleActiveDesktop()
+                        fired = true
+                    }
+                    total > threshold && plan.drawerRightward -> {
+                        change.consume()
+                        vm.closeMenus()
+                        vm.programsBarShown = true
+                        fired = true
+                    }
+                    // Mirrored setup: the drawer on the right keeps the leftwards swipe, so the
+                    // rightwards one opens Active Desktop (its panel then sits on the left edge).
+                    total > threshold && !plan.activeDesktopLeftward && !vm.activeDesktopShown -> {
+                        change.consume()
+                        vm.toggleActiveDesktop()
+                        fired = true
+                    }
+                    else -> Unit
                 }
             },
         )
@@ -161,6 +218,49 @@ private fun ProgramsBarPopout(vm: LauncherViewModel, statusTop: androidx.compose
             } else {
                 ProgramsBarStrip(vm, statusTop, modifier = hideSwipe, onPicked = { vm.programsBarShown = false })
             }
+        }
+    }
+}
+
+/**
+ * Active Desktop slides over the desktop from its edge without touching the grid or the icons.
+ * Tapping the desktop outside it puts it away, and so does swiping it back towards that edge.
+ */
+@Composable
+private fun ActiveDesktopPopout(
+    vm: LauncherViewModel,
+    statusTop: androidx.compose.ui.unit.Dp,
+    plan: SwipePlan,
+) {
+    val fromRight = plan.activeDesktopLeftward // swipe left => panel reveals from the right edge
+    val hideThreshold = with(LocalDensity.current) { 32.dp.toPx() }
+    if (vm.activeDesktopShown) {
+        Box(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                detectTapGestures { vm.activeDesktopShown = false }
+            }
+        )
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = if (fromRight) Alignment.CenterEnd else Alignment.CenterStart) {
+        AnimatedVisibility(
+            visible = vm.activeDesktopShown,
+            enter = slideInHorizontally(tween(160)) { if (fromRight) it else -it },
+            exit = slideOutHorizontally(tween(140)) { if (fromRight) it else -it },
+        ) {
+            // Swiping the panel towards its edge also puts it away.
+            val hideSwipe = Modifier.pointerInput(fromRight) {
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onHorizontalDrag = { _, amount ->
+                        total += amount
+                        if ((fromRight && total > hideThreshold) || (!fromRight && total < -hideThreshold)) {
+                            vm.activeDesktopShown = false
+                        }
+                    },
+                )
+            }
+            ActiveDesktopPanel(vm, statusTop, modifier = hideSwipe, onPicked = { vm.activeDesktopShown = false })
         }
     }
 }

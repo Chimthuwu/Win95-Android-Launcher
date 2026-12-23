@@ -92,6 +92,11 @@ private const val KEY_LAST_GRID = "last_grid"
 private const val KEY_GRID_LAYOUTS = "grid_layouts"
 /** App names and components saved between runs, so the desktop never opens without its apps. */
 private const val KEY_APP_CACHE = "app_catalog_cache"
+// Active Desktop panel (see ui/ActiveDesktop.kt)
+private const val KEY_ACTIVE_MODULES = "active_modules"
+private const val KEY_ACTIVE_QUICK = "active_quick"
+private const val KEY_ACTIVE_RECENT = "active_recent"
+private const val KEY_ACTIVE_NOTES = "active_notes"
 
 /** Desktop icon sizes offered in Display Properties: label to scale factor. */
 val ICON_SCALES = listOf("Small" to 0.8f, "Normal" to 1f, "Large" to 1.25f)
@@ -241,6 +246,95 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** The bar takes desktop space only when it's docked and always shown. */
     val programsBarDocked: Boolean get() = programsBar != ProgramsBar.Off && !programsBarSwipe
 
+    // ------------------------------------------------------------------ Active Desktop
+
+    /** Active Desktop: the swipeable panel of pinned apps, recents, media, notes and status. */
+    var activeDesktopShown by mutableStateOf(false)
+
+    fun toggleActiveDesktop() {
+        if (activeDesktopShown) {
+            activeDesktopShown = false
+        } else {
+            closeMenus()
+            activeDesktopShown = true
+        }
+    }
+
+    /** Which modules exist, their order, and each one's enabled/collapsed state. */
+    var activeModules by mutableStateOf(ActiveDesktopConfig.modulesFromJson(null))
+        private set
+
+    private fun persistActiveModules() {
+        prefs.edit().putString(KEY_ACTIVE_MODULES, ActiveDesktopConfig.modulesToJson(activeModules)).apply()
+    }
+
+    fun setActiveModuleEnabled(module: ActiveModule, on: Boolean) {
+        activeModules = activeModules.map { if (it.module == module) it.copy(enabled = on) else it }
+        persistActiveModules()
+    }
+
+    fun setActiveModuleCollapsed(module: ActiveModule, collapsed: Boolean) {
+        activeModules = activeModules.map { if (it.module == module) it.copy(collapsed = collapsed) else it }
+        persistActiveModules()
+    }
+
+    /** Properties-style reordering: swap one module with its upper or lower neighbour. */
+    fun moveActiveModule(module: ActiveModule, up: Boolean) {
+        val list = activeModules.toMutableList()
+        val i = list.indexOfFirst { it.module == module }
+        val j = if (up) i - 1 else i + 1
+        if (i < 0 || j !in list.indices) return
+        list[i] = list[j].also { list[j] = list[i] }
+        activeModules = list
+        persistActiveModules()
+    }
+
+    /** Quick Launch: the apps the user pinned to the panel, in pin order. */
+    var quickLaunch by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    fun toggleQuickPin(id: String) {
+        quickLaunch = if (id in quickLaunch) {
+            quickLaunch - id
+        } else {
+            (quickLaunch + id).takeLast(ActiveDesktopConfig.MAX_QUICK)
+        }
+        prefs.edit().putString(KEY_ACTIVE_QUICK, ActiveDesktopConfig.idsToJson(quickLaunch)).apply()
+    }
+
+    /** The last programs opened, newest first, for the Recent Programs module. */
+    var recentPrograms by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    private fun noteRecent(id: String) {
+        val next = (listOf(id) + recentPrograms.filter { it != id }).take(ActiveDesktopConfig.MAX_RECENT)
+        if (next == recentPrograms) return
+        recentPrograms = next
+        prefs.edit().putString(KEY_ACTIVE_RECENT, ActiveDesktopConfig.idsToJson(next)).apply()
+    }
+
+    /** Notepad: one persistent note, saved shortly after each keystroke. */
+    var notepadText by mutableStateOf("")
+        private set
+    private var notesJob: Job? = null
+
+    fun setNotepad(text: String) {
+        notepadText = text
+        notesJob?.cancel()
+        notesJob = viewModelScope.launch {
+            delay(500)
+            prefs.edit().putString(KEY_ACTIVE_NOTES, text.take(ActiveDesktopConfig.MAX_NOTES)).apply()
+        }
+    }
+
+    /** Loads the Active Desktop bits the user had, after the panel state itself exists. */
+    private fun restoreActiveDesktop() {
+        activeModules = ActiveDesktopConfig.modulesFromJson(prefs.getString(KEY_ACTIVE_MODULES, null))
+        quickLaunch = ActiveDesktopConfig.idsFromJson(prefs.getString(KEY_ACTIVE_QUICK, null))
+        recentPrograms = ActiveDesktopConfig.idsFromJson(prefs.getString(KEY_ACTIVE_RECENT, null))
+        notepadText = prefs.getString(KEY_ACTIVE_NOTES, "") ?: ""
+    }
+
     fun changeIconScale(scale: Float) {
         iconScale = scale
         prefs.edit().putFloat(KEY_ICON_SCALE, scale).apply()
@@ -384,6 +478,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         } catch (_: Exception) {
         }
         Diag.d("ViewModel created (process up ${Diag.uptime()}, ${desktop.size} slots, ${folders.size} folders)")
+        restoreActiveDesktop()
         // The catalogue from the last run, so app shortcuts draw with their names at once instead
         // of only the system icons being visible while PackageManager is being read.
         restoreCachedCatalogue()
@@ -1277,6 +1372,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         MenuSeparator,
         MenuItem("Line Up Icons") { lineUp() },
         MenuItem("Refresh") { refreshApps("desktop menu") },
+        MenuItem("Active Desktop") { toggleActiveDesktop() },
         MenuSeparator,
         MenuItem("Properties", bold = true) { openWindow(WinKind.Display) },
     )
@@ -1315,6 +1411,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun programMenu(app: AppEntry): List<MenuEntry> = listOf(
         MenuItem("Open", bold = true) { launch(app) },
         MenuSeparator,
+        MenuItem(if (app.id in quickLaunch) "Unpin from Quick Launch" else "Pin to Quick Launch") {
+            toggleQuickPin(app.id)
+            closeMenus()
+        },
         MenuItem("Create Shortcut") {
             addShortcut(app.id)
             closeMenus()
@@ -1353,6 +1453,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun launch(app: AppEntry) {
         closeMenus()
+        noteRecent(app.id)
         app.user?.let { user ->
             // Work apps open through the system, which asks to turn work apps on if they're paused.
             try {
@@ -1631,6 +1732,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         when {
             contextMenu != null -> contextMenu = null
             programsBarShown -> programsBarShown = false
+            activeDesktopShown -> activeDesktopShown = false
             startOpen -> closeMenus()
             screen == ScreenMode.Booting -> Unit
             screen != ScreenMode.Desktop -> wake()
@@ -1641,6 +1743,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun onHomePressed() {
         closeMenus()
         programsBarShown = false
+        activeDesktopShown = false
         selectedId = null
     }
 }

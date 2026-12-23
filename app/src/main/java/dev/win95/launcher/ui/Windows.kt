@@ -86,6 +86,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.LockScreen -> Art.logonKey
     WinKind.Minesweeper -> Art.mine
     WinKind.Solitaire -> Art.cards
+    WinKind.ActiveDesktopProps -> Art.programs
     is WinKind.Message -> icon.art()
     is WinKind.Rename -> fileArt(File(path))
     is WinKind.Delete -> Art.warning
@@ -149,6 +150,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.LockScreen -> LockScreenContent(vm, close)
                             WinKind.Minesweeper -> MinesweeperContent(vm)
                             WinKind.Solitaire -> SolitaireContent(vm)
+                            WinKind.ActiveDesktopProps -> ActiveDesktopPropsContent(vm, close)
                             is WinKind.Message -> MessageContent(k, close)
                             is WinKind.Rename -> RenameContent(vm, File(k.path), close)
                             is WinKind.Delete -> DeleteContent(vm, File(k.path), close)
@@ -353,9 +355,60 @@ private fun ComputerItem(label: String, art: PixelArt, onClick: () -> Unit) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
+// -----------------------------------------------------------------------------------------
+// Active Desktop Properties
+// -----------------------------------------------------------------------------------------
+
+/** Tick a module to show it; Up/Down set the order. Changes apply at once and are saved. */
+@Composable
+private fun ActiveDesktopPropsContent(vm: LauncherViewModel, close: () -> Unit) {
+    W95Text(
+        "Choose which parts Active Desktop shows. Up and Down set their order.",
+        size = 13.sp,
+        maxLines = 2,
+    )
+    Spacer(Modifier.height(8.dp))
+    Column(Modifier.fillMaxWidth().bevel(raised = false, fill = W95.White).padding(4.dp)) {
+        for (state in vm.activeModules) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                W95Checkbox(
+                    checked = state.enabled,
+                    label = state.module.label,
+                    onChange = { on -> vm.setActiveModuleEnabled(state.module, on) },
+                    modifier = Modifier.weight(1f),
+                )
+                W95Button(onClick = { vm.moveActiveModule(state.module, true) }, minWidth = 48.dp) {
+                    W95Text("Up", size = 12.sp)
+                }
+                Spacer(Modifier.width(4.dp))
+                W95Button(onClick = { vm.moveActiveModule(state.module, false) }, minWidth = 48.dp) {
+                    W95Text("Down", size = 12.sp)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    W95Text(
+        "New modules appear here after an update; tick them to switch them on.",
+        size = 12.sp,
+        color = W95.Shadow,
+        maxLines = 2,
+    )
+    Spacer(Modifier.height(8.dp))
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        W95Button(onClick = close, isDefault = true) { W95Text("OK") }
+    }
+}
+
+// -----------------------------------------------------------------------------------------
 // Run
-// ---------------------------------------------------------------------------------------------
+// -----------------------------------------------------------------------------------------
 
 @Composable
 private fun RunContent(vm: LauncherViewModel, close: () -> Unit) {
