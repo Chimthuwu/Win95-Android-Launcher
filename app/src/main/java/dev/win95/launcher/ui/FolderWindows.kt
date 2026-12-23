@@ -94,6 +94,7 @@ private fun FolderItem(vm: LauncherViewModel, folderId: String, app: AppEntry) {
                             origin[0] + at,
                             listOf(
                                 MenuItem("Open", bold = true) { vm.launch(app) },
+                                vm.quickPinEntry(app.id),
                                 MenuSeparator,
                                 MenuItem("Move to Desktop") {
                                     vm.closeMenus()

@@ -34,6 +34,34 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
   (`active_modules`, `active_quick`, `active_recent`, `active_notes`), survives process death.
 - Tests: `ActiveDesktopConfigTest` (6 cases).
 
+## Done (2026-12-24): Active Desktop refinement (miniature-utilities pass)
+- `ui/ActiveDesktop.kt`: panel title bar now runs up behind the status-bar icons (white status
+  icons on navy, fixed contrast); module caption bars are thin navy gradients (20 dp, 11 sp) with
+  smaller fold buttons (24x18 dp, pressed state); paddings/margins tightened throughout; one-line
+  hints replace the long empty states. Panel still scrolls; taskbar/desktop untouched.
+- Quick Launch: desktop-style icon grid (FlowRow, 58 dp cells), long-press menu = Open / Pin-Unpin
+  / Move Up / Move Down (`vm.quickMenu`, `vm.moveQuick`), small "Add Program..." button (opens
+  My Computer).
+- Recent Programs: compact 26 dp rows with 18 dp icons, newest first, 8 shown, "N program(s)" +
+  Clear button (`vm.clearRecent`, persisted).
+- Media Player: CD Player look — black recessed display with green LCD text (track, artist/app,
+  elapsed `m:ss` + "of m:ss"), 34 dp artwork when the session provides it, green progress well
+  (only when duration known; tap to seek), transport |< / >-II / >| plus [] Stop only when the
+  session supports it, Vol fader writes STREAM_MUSIC via AudioManager. Permission prompt is one
+  line + "Allow access...". `MediaSessions` gained `canStop`, `stop()`, `albumArt` (scaled to 256).
+- Notepad: default 84 dp (was 150), File menu strip (Larger window... / Clear) via Popup; new
+  `WinKind.Notepad` full window (Untitled - Notepad, File > New/Exit, char count, same autosave).
+  Desktop icons stay put while typing (settled-grid behaviour, unchanged).
+- System Monitor: segmented 14-block meters in sunken wells for Battery / Memory / Drive C: plus
+  a Network status line; 2 s refresh. CPU intentionally omitted (no reliable public API).
+- PC Connection module renamed Network Neighborhood (same `PcLink` id, prefs compatible): paired
+  PC name + status (bridge clients / away online), Remote (Wi-Fi or away), Wake-on-LAN, Briefcase,
+  Network... settings; unpaired shows a one-line hint + "Set up...". Uses the existing bridge only.
+- Active Desktop Properties: rows compacted (34 dp), Restore Defaults button (`vm.resetActiveModules`).
+- Pin to Quick Launch now also offered on desktop icon menus and inside folder windows
+  (`vm.quickPinEntry` shared by drawer/desktop/folder/panel); pinning never moves the icon.
+- Tests: 92 pass except the 4 pre-existing Windows-only symlink failures; compileReleaseKotlin green.
+
 ## Ideas / not done
 - On-device verification of both phases on a real phone (local build was emulator-less).
 - Media Player seek requires sessions that report duration; session picking prefers playing.

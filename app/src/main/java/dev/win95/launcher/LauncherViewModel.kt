@@ -289,6 +289,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         persistActiveModules()
     }
 
+    /** Properties: put the modules back the way they came. */
+    fun resetActiveModules() {
+        activeModules = ActiveDesktopConfig.defaults()
+        persistActiveModules()
+    }
+
     /** Quick Launch: the apps the user pinned to the panel, in pin order. */
     var quickLaunch by mutableStateOf<List<String>>(emptyList())
         private set
@@ -302,6 +308,36 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString(KEY_ACTIVE_QUICK, ActiveDesktopConfig.idsToJson(quickLaunch)).apply()
     }
 
+    /** Quick Launch reordering: swap a pin with its upper or lower neighbour. */
+    fun moveQuick(id: String, up: Boolean) {
+        val list = quickLaunch.toMutableList()
+        val i = list.indexOf(id)
+        val j = if (up) i - 1 else i + 1
+        if (i < 0 || j !in list.indices) return
+        list[i] = list[j].also { list[j] = list[i] }
+        quickLaunch = list
+        prefs.edit().putString(KEY_ACTIVE_QUICK, ActiveDesktopConfig.idsToJson(quickLaunch)).apply()
+    }
+
+    /** The Pin/Unpin menu line, shared by the drawer, the desktop, folders and the panel itself. */
+    internal fun quickPinEntry(id: String): MenuItem =
+        MenuItem(if (id in quickLaunch) "Unpin from Quick Launch" else "Pin to Quick Launch") {
+            toggleQuickPin(id)
+            closeMenus()
+        }
+
+    /** Long-press menu for a program pinned to the panel's Quick Launch grid. */
+    fun quickMenu(app: AppEntry): List<MenuEntry> {
+        val i = quickLaunch.indexOf(app.id)
+        return listOf(
+            MenuItem("Open", bold = true) { launch(app) },
+            MenuSeparator,
+            quickPinEntry(app.id),
+            MenuItem("Move Up", enabled = i > 0) { moveQuick(app.id, true) },
+            MenuItem("Move Down", enabled = i in 0 until quickLaunch.lastIndex) { moveQuick(app.id, false) },
+        )
+    }
+
     /** The last programs opened, newest first, for the Recent Programs module. */
     var recentPrograms by mutableStateOf<List<String>>(emptyList())
         private set
@@ -311,6 +347,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (next == recentPrograms) return
         recentPrograms = next
         prefs.edit().putString(KEY_ACTIVE_RECENT, ActiveDesktopConfig.idsToJson(next)).apply()
+    }
+
+    /** Recent Programs: forget everything (the module's Clear button). */
+    fun clearRecent() {
+        recentPrograms = emptyList()
+        prefs.edit().putString(KEY_ACTIVE_RECENT, ActiveDesktopConfig.idsToJson(recentPrograms)).apply()
     }
 
     /** Notepad: one persistent note, saved shortly after each keystroke. */
@@ -1398,6 +1440,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 val app = apps.firstOrNull { it.id == id }
                 listOf(
                     open,
+                    quickPinEntry(id),
                     MenuSeparator,
                     MenuItem("Delete") { removeShortcut(id) },
                     MenuItem("Uninstall...") { app?.let { uninstall(it) } },
@@ -1411,10 +1454,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun programMenu(app: AppEntry): List<MenuEntry> = listOf(
         MenuItem("Open", bold = true) { launch(app) },
         MenuSeparator,
-        MenuItem(if (app.id in quickLaunch) "Unpin from Quick Launch" else "Pin to Quick Launch") {
-            toggleQuickPin(app.id)
-            closeMenus()
-        },
+        quickPinEntry(app.id),
         MenuItem("Create Shortcut") {
             addShortcut(app.id)
             closeMenus()

@@ -80,6 +80,8 @@ sealed class WinKind(val title: String) {
     data object RecycleBin : WinKind("Recycle Bin")
     data object Minesweeper : WinKind("Minesweeper")
     data object Solitaire : WinKind("Solitaire")
+    /** The panel's note in a real editing window (Notepad module's File > Larger window...). */
+    data object Notepad : WinKind("Untitled - Notepad")
     /** Which modules Active Desktop shows, and in what order. */
     data object ActiveDesktopProps : WinKind("Active Desktop Properties")
     /** A desktop folder's window; its title is the folder's name (LauncherViewModel.titleOf). */

@@ -2,6 +2,7 @@ package dev.win95.launcher.media
 
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -9,6 +10,7 @@ import android.service.notification.NotificationListenerService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationManagerCompat
 
 /**
@@ -35,6 +37,12 @@ object MediaSessions {
     var canPrev by mutableStateOf(false)
         private set
     var canNext by mutableStateOf(false)
+        private set
+    var canStop by mutableStateOf(false)
+        private set
+
+    /** The current track's artwork, when the session supplies one. */
+    var albumArt by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
         private set
 
     /** PlaybackState state: position at [stateAtMs], and the speed to project it forward with. */
@@ -134,6 +142,18 @@ object MediaSessions {
         artist = md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
             ?: md?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
         durationMs = md?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        albumArt = when {
+            md == null -> null
+            else -> md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART)
+        }?.let { art ->
+            // The panel draws it at ~34dp; a full-size bitmap would only waste memory.
+            val scaled = if (art.width > 256 || art.height > 256) {
+                val f = 256f / maxOf(art.width, art.height)
+                Bitmap.createScaledBitmap(art, (art.width * f).toInt().coerceAtLeast(1), (art.height * f).toInt().coerceAtLeast(1), true)
+            } else art
+            scaled.asImageBitmap()
+        }
         val s = c.playbackState
         playing = s?.state == PlaybackState.STATE_PLAYING
         positionMs = s?.position ?: 0L
@@ -142,6 +162,7 @@ object MediaSessions {
         val actions = s?.actions ?: 0L
         canPrev = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
         canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
+        canStop = actions and PlaybackState.ACTION_STOP != 0L
     }
 
     private fun clear() {
@@ -156,6 +177,8 @@ object MediaSessions {
         durationMs = 0
         canPrev = false
         canNext = false
+        canStop = false
+        albumArt = null
     }
 
     // ---- transport controls -------------------------------------------------------------------
@@ -163,6 +186,7 @@ object MediaSessions {
     fun playPause() = controller?.transportControls?.let { if (playing) it.pause() else it.play() }
     fun previous() = controller?.transportControls?.skipToPrevious()
     fun next() = controller?.transportControls?.skipToNext()
+    fun stop() = controller?.transportControls?.stop()
 
     fun seekTo(target: Long) {
         controller?.transportControls?.seekTo(target)

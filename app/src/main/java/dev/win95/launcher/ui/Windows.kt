@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -86,6 +87,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.LockScreen -> Art.logonKey
     WinKind.Minesweeper -> Art.mine
     WinKind.Solitaire -> Art.cards
+    WinKind.Notepad -> Art.fileText
     WinKind.ActiveDesktopProps -> Art.programs
     is WinKind.Message -> icon.art()
     is WinKind.Rename -> fileArt(File(path))
@@ -150,6 +152,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.LockScreen -> LockScreenContent(vm, close)
                             WinKind.Minesweeper -> MinesweeperContent(vm)
                             WinKind.Solitaire -> SolitaireContent(vm)
+                            WinKind.Notepad -> NotepadWindowContent(vm, close)
                             WinKind.ActiveDesktopProps -> ActiveDesktopPropsContent(vm, close)
                             is WinKind.Message -> MessageContent(k, close)
                             is WinKind.Rename -> RenameContent(vm, File(k.path), close)
@@ -373,7 +376,7 @@ private fun ActiveDesktopPropsContent(vm: LauncherViewModel, close: () -> Unit) 
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(40.dp)
+                    .height(34.dp)
                     .padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -383,26 +386,97 @@ private fun ActiveDesktopPropsContent(vm: LauncherViewModel, close: () -> Unit) 
                     onChange = { on -> vm.setActiveModuleEnabled(state.module, on) },
                     modifier = Modifier.weight(1f),
                 )
-                W95Button(onClick = { vm.moveActiveModule(state.module, true) }, minWidth = 48.dp) {
-                    W95Text("Up", size = 12.sp)
+                W95Button(onClick = { vm.moveActiveModule(state.module, true) }, minWidth = 40.dp) {
+                    W95Text("Up", size = 11.sp)
                 }
                 Spacer(Modifier.width(4.dp))
-                W95Button(onClick = { vm.moveActiveModule(state.module, false) }, minWidth = 48.dp) {
-                    W95Text("Down", size = 12.sp)
+                W95Button(onClick = { vm.moveActiveModule(state.module, false) }, minWidth = 40.dp) {
+                    W95Text("Down", size = 11.sp)
                 }
             }
         }
     }
     Spacer(Modifier.height(4.dp))
     W95Text(
-        "New modules appear here after an update; tick them to switch them on.",
+        "New modules appear here after an update; tick them to switch them on. " +
+            "The + and - on each module remembers whether it was folded.",
         size = 12.sp,
         color = W95.Shadow,
-        maxLines = 2,
+        maxLines = 3,
     )
     Spacer(Modifier.height(8.dp))
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        W95Button(onClick = close, isDefault = true) { W95Text("OK") }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        W95Button(onClick = { vm.resetActiveModules() }, minWidth = 100.dp) { W95Text("Restore Defaults", size = 12.sp) }
+        W95Button(onClick = close, isDefault = true, minWidth = 76.dp) { W95Text("OK") }
+    }
+}
+
+// -----------------------------------------------------------------------------------------
+// Notepad (full window, from the panel note's File menu)
+// -----------------------------------------------------------------------------------------
+
+/** A classic menu-strip word (File, Edit...) that highlights while its menu is open. */
+@Composable
+private fun MenuStripLabel(label: String, open: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .background(if (open) LocalW95Theme.current.highlight else Color.Transparent)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        W95Text(label, size = 12.sp, color = if (open) W95.White else W95.Black)
+    }
+}
+
+/** Untitled - Notepad: the panel's note in a real editing window, still saved as you type. */
+@Composable
+private fun NotepadWindowContent(vm: LauncherViewModel, close: () -> Unit) {
+    var fileMenu by remember { mutableStateOf(false) }
+    Box {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                MenuStripLabel("File", fileMenu) { fileMenu = !fileMenu }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(360.dp)
+                    .bevel(raised = false, fill = W95.White)
+                    .padding(4.dp),
+            ) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = vm.notepadText,
+                    onValueChange = { vm.setNotepad(it) },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = W95.Black,
+                        fontSize = 14.sp,
+                        fontFamily = W95.Font,
+                    ),
+                    cursorBrush = SolidColor(W95.Black),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true).padding(horizontal = 4.dp, vertical = 2.dp)) {
+                W95Text("${vm.notepadText.length} character(s) - saved as you type", size = 12.sp)
+            }
+        }
+        if (fileMenu) {
+            W95MenuList(
+                listOf(
+                    MenuItem("New") {
+                        vm.setNotepad("")
+                        fileMenu = false
+                    },
+                    MenuItem("Exit") {
+                        fileMenu = false
+                        close()
+                    },
+                ),
+                onDismiss = { fileMenu = false },
+                modifier = Modifier.offset(y = 26.dp).zIndex(5f),
+            )
+        }
     }
 }
 

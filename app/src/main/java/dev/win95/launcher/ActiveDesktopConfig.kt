@@ -15,7 +15,7 @@ enum class ActiveModule(val label: String, val defaultOn: Boolean = false) {
     Notepad("Notepad", defaultOn = true),
     SysMon("System Monitor", defaultOn = true),
     // Optional extras, off until ticked in Active Desktop Properties.
-    PcLink("PC Connection"),
+    PcLink("Network Neighborhood"),
     Calendar("Calendar"),
     ControlPanel("Control Panel"),
     Games("Games"),
