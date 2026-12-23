@@ -51,6 +51,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.fillMaxWidth
+import dev.win95.launcher.Diag
 import dev.win95.launcher.LauncherViewModel
 import dev.win95.launcher.SYS_BIN
 import dev.win95.launcher.Visual
@@ -61,6 +62,13 @@ import kotlin.math.roundToInt
 const val CELL_W_DP = 84
 const val CELL_H_DP = 100
 const val TASKBAR_DP = 50
+
+/**
+ * One solved grid layout: where cells start and how big they are. The desktop draws with the
+ * *settled* geometry while a size change is settling, so a transient change (the keyboard, a
+ * transition) moves and hides nothing — see Desktop.
+ */
+private data class GridGeo(val cols: Int, val rows: Int, val cellWpx: Float, val cellHpx: Float, val padX: Float, val topPx: Float)
 
 private val SELECTED_TINT = Color(0x990000A8)
 
@@ -143,43 +151,89 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         val cols = floor(fullWidth / cellW).toInt().coerceAtLeast(1)
         val rows = floor((gridHeight - topPad) / cellH).toInt().coerceAtLeast(1)
         val cellWpx = minOf(with(density) { cellW.toPx() }, with(density) { maxWidth.toPx() } / cols)
-        val iconCellW = with(density) { cellWpx.toDp() }
         // Stretch the rows to use the full height, so the bottom row sits right above the taskbar
         // instead of leaving a gap of up to one row there.
         val cellHpx = maxOf(with(density) { cellH.toPx() }, with(density) { (gridHeight - topPad).toPx() } / rows)
         val topPx = with(density) { topPad.toPx() }
         // spread leftover width evenly so the grid is centred
         val padX = ((with(density) { maxWidth.toPx() } - cols * cellWpx) / 2f).coerceAtLeast(0f)
-        geo[0] = padX; geo[1] = topPx; geo[2] = cellWpx; geo[3] = cellHpx; geo[4] = cols.toFloat(); geo[5] = rows.toFloat()
 
-        LaunchedEffect(cols, rows, vm.desktop.size) {
-            // A size that only lasts a moment (a window resizing, a transition) shouldn't rearrange
-            // the icons: wait until it has settled. The very first layout goes straight through.
-            if (vm.gridKnown) delay(400)
-            vm.fitToGrid(cols, rows, fromScreen = true)
+        // The geometry computed from the constraints right now...
+        val geoNow = GridGeo(cols, rows, cellWpx, cellHpx, padX, topPx)
+        // ...and the one that is actually drawn with. `settled` is the geometry the icon positions
+        // are reconciled to; `active` is what's on screen. When the computed geometry changes, the
+        // last settled one keeps being drawn for a moment, so a size that only lasts an instant (a
+        // window resizing, a transition, the keyboard) never moves an icon, never hides one —
+        // icons used to vanish for up to the whole settle delay when the new grid was drawn before
+        // their positions had been reconciled to it. If the change holds, reconcile once.
+        var settled by remember { mutableStateOf<GridGeo?>(null) }
+        var active by remember { mutableStateOf<GridGeo?>(null) }
+        val show = active ?: geoNow
+        geo[0] = show.padX; geo[1] = show.topPx; geo[2] = show.cellWpx; geo[3] = show.cellHpx; geo[4] = show.cols.toFloat(); geo[5] = show.rows.toFloat()
+
+        LaunchedEffect(geoNow) {
+            val s = settled
+            when {
+                // The very first layout: reconcile straight away (first-run bottom-row icons and
+                // saved arrangements need the real grid before anything is drawn).
+                s == null -> {
+                    settled = geoNow
+                    active = geoNow
+                    Diag.d("desktop grid: first layout ${geoNow.cols}x${geoNow.rows}")
+                    vm.fitToGrid(geoNow.cols, geoNow.rows, fromScreen = true)
+                }
+                // Back to the reconciled geometry (a transient change ended): draw with it again.
+                geoNow == s -> active = geoNow
+                else -> {
+                    delay(400)
+                    // Re-check: the change may have reverted while we waited.
+                    if (settled == s) {
+                        settled = geoNow
+                        active = geoNow
+                        Diag.d("desktop grid: size change settled at ${geoNow.cols}x${geoNow.rows}, reconciling icons")
+                        vm.fitToGrid(geoNow.cols, geoNow.rows, fromScreen = true)
+                    }
+                }
+            }
         }
-        LaunchedEffect(cols, rows, maxWidth, maxHeight, navBottom, scale) {
+        // Icons added while the grid is known (seeding, new shortcuts) get their cells without
+        // touching the arrangement.
+        LaunchedEffect(vm.desktop.size, show) {
+            vm.fitToGrid(show.cols, show.rows, fromScreen = false)
+        }
+        LaunchedEffect(show, maxWidth, maxHeight, navBottom, scale) {
             vm.reportLayout(
                 widthDp = maxWidth.value,
                 heightDp = maxHeight.value,
                 topDp = topPad.value,
                 navDp = navBottom.value,
-                padXDp = with(density) { padX.toDp().value },
+                padXDp = with(density) { show.padX.toDp().value },
                 cellWDp = cellW.value,
-                cellHDp = with(density) { cellHpx.toDp().value },
-                cols = cols,
-                rows = rows,
+                cellHDp = with(density) { show.cellHpx.toDp().value },
+                cols = show.cols,
+                rows = show.rows,
             )
         }
 
+        val iconCellW = with(density) { show.cellWpx.toDp() }
+        // One log line per icon that can't be drawn, to say exactly what was missing when the
+        // reported refresh happens.
+        val hiddenLogged = remember { HashSet<String>() }
         for (slot in vm.desktop.toList()) {
-            if (slot.col < 0 || slot.col >= cols || slot.row < 0 || slot.row >= rows) continue
-            val label = vm.labelOf(slot.id) ?: continue
-            val visual = vm.visualOf(slot.id) ?: continue
+            if (slot.col < 0 || slot.col >= show.cols || slot.row < 0 || slot.row >= show.rows) continue
+            val label = vm.labelOf(slot.id)
+            val visual = if (label == null) null else vm.visualOf(slot.id)
+            if (label == null || visual == null) {
+                if (hiddenLogged.add(slot.id)) {
+                    Diag.w("desktop: '${slot.id}' not drawn (${if (label == null) "no label yet" else "no visual yet"}); catalogue=${vm.apps.size}")
+                }
+                continue
+            }
+            hiddenLogged.remove(slot.id)
             key(slot.id) {
                 val dragging = dragId == slot.id
-                val baseX = padX + slot.col * cellWpx
-                val baseY = topPx + slot.row * cellHpx
+                val baseX = show.padX + slot.col * show.cellWpx
+                val baseY = show.topPx + slot.row * show.cellHpx
                 val x = baseX + if (dragging) dragDelta.x else 0f
                 val y = baseY + if (dragging) dragDelta.y else 0f
 
@@ -207,10 +261,10 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                             onDragEnd = { total ->
                                 val moved = total.getDistance() > with(density) { 12.dp.toPx() }
                                 if (moved) {
-                                    val cx = baseX + dragDelta.x + cellWpx / 2f - padX
-                                    val cy = baseY + dragDelta.y + cellHpx / 2f - topPx
-                                    val col = floor(cx / cellWpx).toInt().coerceIn(0, cols - 1)
-                                    val row = floor(cy / cellHpx).toInt().coerceIn(0, rows - 1)
+                                    val cx = baseX + dragDelta.x + show.cellWpx / 2f - show.padX
+                                    val cy = baseY + dragDelta.y + show.cellHpx / 2f - show.topPx
+                                    val col = floor(cx / show.cellWpx).toInt().coerceIn(0, show.cols - 1)
+                                    val row = floor(cy / show.cellHpx).toInt().coerceIn(0, show.rows - 1)
                                     vm.dropIcon(slot.id, col, row)
                                 } else {
                                     // long-press without dragging -> context menu

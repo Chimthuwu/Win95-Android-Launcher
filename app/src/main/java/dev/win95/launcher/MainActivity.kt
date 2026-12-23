@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
+        Diag.d("MainActivity onCreate (process up ${Diag.uptime()})")
         super.onCreate(savedInstanceState)
         dev.win95.launcher.ui.IconRes.resources = resources
 
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        Diag.d("MainActivity onDestroy (process up ${Diag.uptime()})")
         vm.requestHomeRole = null
         super.onDestroy()
     }

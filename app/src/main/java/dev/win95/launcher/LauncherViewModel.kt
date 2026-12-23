@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -19,7 +20,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import android.os.UserHandle
+import android.os.UserManager
 import android.provider.Settings
 import android.util.Base64
 import androidx.compose.runtime.getValue
@@ -46,7 +49,9 @@ import dev.win95.launcher.ui.IconRes
 import dev.win95.launcher.ui.PixelArt
 import dev.win95.launcher.ui.ResArt
 import dev.win95.launcher.ui.TASKBAR_DP
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,6 +90,8 @@ private const val KEY_PROGRAMS_BAR_FULL = "programs_bar_full"
 const val PROGRAMS_BAR_DP = 68f
 private const val KEY_LAST_GRID = "last_grid"
 private const val KEY_GRID_LAYOUTS = "grid_layouts"
+/** App names and components saved between runs, so the desktop never opens without its apps. */
+private const val KEY_APP_CACHE = "app_catalog_cache"
 
 /** Desktop icon sizes offered in Display Properties: label to scale factor. */
 val ICON_SCALES = listOf("Small" to 0.8f, "Normal" to 1f, "Large" to 1.25f)
@@ -290,14 +297,25 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     val focusedId: Int? get() = windows.lastOrNull { !it.minimized }?.id
 
+    // --- app catalogue refresh coordination -----------------------------------------------
+    // Loading the catalogue decodes every icon and can take a second or two, and the system can
+    // ask several times in a row (an app updating fires removed+added+changed+available). One
+    // decode at a time: a newer request cancels the load in flight, and only the newest result
+    // is ever committed (see [refreshApps]).
+    private var refreshJob: Job? = null
+    private var refreshGen = 0
+    private var refreshCount = 0
+    /** Consecutive refreshes each shortcut id has been missing, for AppPrune. */
+    private val missingStreaks = HashMap<String, Int>()
+
     private val packageCallback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = refreshApps()
-        override fun onPackageAdded(packageName: String, user: UserHandle) = refreshApps()
-        override fun onPackageChanged(packageName: String, user: UserHandle) = refreshApps()
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = refreshApps("package removed: $packageName")
+        override fun onPackageAdded(packageName: String, user: UserHandle) = refreshApps("package added: $packageName")
+        override fun onPackageChanged(packageName: String, user: UserHandle) = refreshApps("package changed: $packageName")
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
-            refreshApps()
+            refreshApps("packages available: ${packageNames.joinToString()}${if (replacing) " (update)" else ""}")
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
-            refreshApps()
+            refreshApps("packages unavailable: ${packageNames.joinToString()}${if (replacing) " (update)" else ""}")
     }
 
     private val bridgeHost = object : BridgeHost {
@@ -365,7 +383,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             j.keys().forEach { id -> IconStyle.entries.firstOrNull { it.name == j.optString(id) }?.let { appIconStyles[id] = it } }
         } catch (_: Exception) {
         }
-        refreshApps()
+        Diag.d("ViewModel created (process up ${Diag.uptime()}, ${desktop.size} slots, ${folders.size} folders)")
+        // The catalogue from the last run, so app shortcuts draw with their names at once instead
+        // of only the system icons being visible while PackageManager is being read.
+        restoreCachedCatalogue()
+        refreshApps("startup")
         launcherApps.registerCallback(packageCallback)
         // After a crash while starting, leave the extras off this once so the launcher always opens.
         if (prefs.getBoolean(KEY_BRIDGE_ON, false) && !CrashLog.safeMode) startBridge()
@@ -480,12 +502,168 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ apps
 
-    fun refreshApps() {
-        viewModelScope.launch {
-            val list = withContext(Dispatchers.Default) { loadApps() }
+    /**
+     * Rereads the installed apps. [reason] says who asked (startup, a package event, the desktop
+     * menu) and is what makes the log show the actual trigger of any refresh. Loads are
+     * coordinated: a newer request cancels the one in flight instead of stacking jobs, a failed
+     * or empty load never replaces the catalogue, and only the newest result commits — together
+     * these are what stop the "only the system icons are visible" refresh.
+     */
+    fun refreshApps(reason: String) {
+        val hadPending = refreshJob?.isActive == true
+        if (hadPending) Diag.d("refresh superseded while running: $reason")
+        refreshJob?.cancel()
+        val gen = ++refreshGen
+        refreshJob = viewModelScope.launch {
+            val t0 = SystemClock.elapsedRealtime()
+            val list = try {
+                withContext(Dispatchers.Default) { loadApps() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diag.w("app load failed after ${SystemClock.elapsedRealtime() - t0}ms ($reason); keeping ${apps.size} entries", e)
+                return@launch
+            }
+            val took = SystemClock.elapsedRealtime() - t0
+            if (gen != refreshGen) {
+                Diag.d("stale app load (gen $gen of $refreshGen) discarded after ${took}ms")
+                return@launch
+            }
+            if (list.isEmpty() && apps.isNotEmpty()) {
+                // A list that comes back empty is a PackageManager hiccup (locked user, profile
+                // switch), not an empty phone: keep what we had instead of hiding every app icon.
+                Diag.w("app load came back empty after ${took}ms ($reason); keeping ${apps.size} entries")
+                return@launch
+            }
             apps = list
-            onAppsLoaded()
+            refreshCount++
+            saveCatalogueCache(list)
+            onAppsLoaded(firstRefresh = refreshCount == 1, reason = reason)
+            Diag.d("catalogue updated: ${list.size} apps in ${took}ms (refresh #$refreshCount, $reason)")
             bridge?.broadcastItems(bridgeItems())
+        }
+    }
+
+    /**
+     * Brings back the catalogue saved by the previous process, so the desktop shows apps with
+     * their names immediately after a restart instead of showing only the system icons until the
+     * real load finishes. Cached apps carry the bundled stand-in icon (and, where there is one,
+     * their Windows 95 art) until [refreshApps] decodes the real ones.
+     */
+    private fun restoreCachedCatalogue() {
+        val t0 = SystemClock.elapsedRealtime()
+        val cached = AppCatalog.fromJson(prefs.getString(KEY_APP_CACHE, null))
+        if (cached.isEmpty()) return
+        val overrides = appIconOverrides(ctx)
+        val um = ctx.getSystemService(UserManager::class.java)
+        val placeholder = Art.programs.image
+        val entries = cached.mapNotNull { c ->
+            val comp = ComponentName.unflattenFromString(c.componentFlat) ?: return@mapNotNull null
+            AppEntry(
+                id = c.id,
+                label = c.label,
+                component = comp,
+                pixelIcon = placeholder,
+                originalIcon = placeholder,
+                win95Art = overrides[comp.packageName],
+                user = userForSerial(um, c.userSerial),
+            )
+        }
+        if (entries.isNotEmpty()) {
+            apps = entries.sortedBy { it.label.lowercase() }
+            Diag.d("catalogue restored from cache: ${entries.size} apps in ${SystemClock.elapsedRealtime() - t0}ms (icons pending)")
+        }
+    }
+
+    private fun userForSerial(um: UserManager?, serial: Long): UserHandle? {
+        if (um == null || serial <= 0L) return null
+        return try {
+            um.getUserForSerialNumber(serial)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Saves the names and components of the loaded catalogue for the next process (AppCatalog). */
+    private fun saveCatalogueCache(list: List<AppEntry>) {
+        val um = ctx.getSystemService(UserManager::class.java)
+        val cached = list.map { a ->
+            val serial = a.user?.let { u ->
+                try {
+                    um.getSerialNumberForUser(u)
+                } catch (_: Exception) {
+                    -1L
+                }
+            } ?: -1L
+            CachedApp(a.id, a.label, a.component.flattenToString(), serial)
+        }
+        prefs.edit().putString(KEY_APP_CACHE, AppCatalog.toJson(cached)).apply()
+    }
+
+    private fun onAppsLoaded(firstRefresh: Boolean, reason: String) {
+        if (apps.isEmpty()) return
+        if (!prefs.getBoolean(KEY_SEEDED, false)) {
+            // First run: Phone, Messages, browser, Camera along the bottom row, like a dock.
+            val wanted = defaultPackages(ctx).mapNotNull { pkg -> apps.firstOrNull { it.pkg == pkg } }
+            wanted.forEachIndexed { col, app ->
+                if (desktop.none { it.id == app.id }) desktop.add(DesktopSlot(app.id, col, ROW_BOTTOM))
+            }
+            if (layoutKnown) fitToGrid(gridCols, gridRows)
+            prefs.edit().putBoolean(KEY_SEEDED, true).apply()
+        } else {
+            // Drop shortcuts to apps that are really gone. A short catalogue is not proof of an
+            // uninstall (an update in progress, a paused work profile), so a shortcut only leaves
+            // when its package is confirmed gone, or it has now been missing AppPrune.STREAK_LIMIT
+            // refreshes in a row. Its place on the grid is saved meanwhile, so it comes back to
+            // the very same cell.
+            val installed = apps.map { it.id }.toHashSet()
+            val missing = (desktop.map { it.id } + folders.flatMap { it.items })
+                .filter { it.startsWith("app:") && it !in installed }
+                .distinct()
+            val prunable = AppPrune.prunable(
+                missing = missing,
+                firstRefresh = firstRefresh,
+                confirmedUninstalled = ::shortcutPackageGone,
+                streakOf = { missingStreaks[it] ?: 0 },
+            )
+            // Update the streaks: ids seen again start over, the ones still missing count up.
+            missingStreaks.keys.retainAll(missing.toSet())
+            for (id in missing) {
+                if (id !in prunable) missingStreaks[id] = (missingStreaks[id] ?: 0) + 1
+            }
+            if (missing.isNotEmpty()) {
+                Diag.d(
+                    "catalogue is missing ${missing.size} shortcut(s) ($reason): " +
+                        "${missing.size - prunable.size} kept as temporarily unavailable, ${prunable.size} pruned"
+                )
+            }
+            if (prunable.isNotEmpty()) {
+                Diag.d("pruning shortcuts confirmed uninstalled: $prunable")
+                desktop.removeAll { it.id in prunable }
+                folders = folders.map { f -> f.copy(items = f.items.filter { it !in prunable }) }
+                prunable.forEach { missingStreaks.remove(it) }
+                persist()
+            }
+        }
+    }
+
+    /** The package behind a shortcut id ("app:pkg/.Main@serial"), or null if it isn't one. */
+    private fun packageOfShortcut(id: String): String? =
+        ComponentName.unflattenFromString(id.removePrefix("app:").substringBefore('@'))?.packageName
+
+    /**
+     * True when nothing is left of the package at all — a real uninstall, not an outage. Work
+     * profile apps ("@serial" ids) can't be checked from this user, so their package never counts
+     * as confirmed gone; they leave by the streak rule only.
+     */
+    private fun shortcutPackageGone(id: String): Boolean {
+        if (id.contains('@')) return false
+        val pkg = packageOfShortcut(id) ?: return false
+        return try {
+            ctx.packageManager.getPackageInfo(pkg, 0)
+            false
+        } catch (_: Exception) {
+            true
         }
     }
 
@@ -509,6 +687,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             val list = try {
                 launcherApps.getActivityList(null, user)
             } catch (e: Exception) {
+                // This profile's apps are unreadable right now: onAppsLoaded's prune rules treat
+                // the missing shortcuts as temporarily unavailable, and the log says when it was.
+                Diag.w("getActivityList failed for ${if (own) "main profile" else "a work profile"}; its apps are missing from this load", e)
                 emptyList()
             }
             list.filter { !own || it.componentName.packageName != ctx.packageName }.map { info ->
@@ -528,30 +709,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }.sortedBy { it.label.lowercase() }
-    }
-
-    private fun onAppsLoaded() {
-        if (apps.isEmpty()) return
-        if (!prefs.getBoolean(KEY_SEEDED, false)) {
-            // First run: Phone, Messages, browser, Camera along the bottom row, like a dock.
-            val wanted = defaultPackages(ctx).mapNotNull { pkg -> apps.firstOrNull { it.pkg == pkg } }
-            wanted.forEachIndexed { col, app ->
-                if (desktop.none { it.id == app.id }) desktop.add(DesktopSlot(app.id, col, ROW_BOTTOM))
-            }
-            if (layoutKnown) fitToGrid(gridCols, gridRows)
-            prefs.edit().putBoolean(KEY_SEEDED, true).apply()
-        } else {
-            // Drop shortcuts to apps that have been uninstalled.
-            val installed = HashSet<String>()
-            apps.forEach { installed.add(it.id) }
-            val gone = desktop.filter { it.id.startsWith("app:") && it.id !in installed }
-            val pruned = folders.map { f -> f.copy(items = f.items.filter { it in installed }) }
-            if (gone.isNotEmpty() || pruned != folders) {
-                desktop.removeAll(gone)
-                folders = pruned
-                persist()
-            }
-        }
     }
 
     private fun baseArt(id: String): PixelArt = when (id) {
@@ -654,6 +811,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (changed) {
             desktop.clear()
             desktop.addAll(result)
+            val hidden = result.count { it.col < 0 }
+            Diag.d("fitToGrid(${cols}x$rows, fromScreen=$fromScreen): reflowed ${result.count { keep[it.id] == null }} icon(s), $hidden without room")
         }
         if (changed || pinned) persist()
     }
@@ -1117,7 +1276,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         },
         MenuSeparator,
         MenuItem("Line Up Icons") { lineUp() },
-        MenuItem("Refresh") { refreshApps() },
+        MenuItem("Refresh") { refreshApps("desktop menu") },
         MenuSeparator,
         MenuItem("Properties", bold = true) { openWindow(WinKind.Display) },
     )
