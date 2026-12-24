@@ -65,3 +65,9 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 ## Ideas / not done
 - On-device verification of both phases on a real phone (local build was emulator-less).
 - Media Player seek requires sessions that report duration; session picking prefers playing.
+
+## Audit 2026-12-25 (no code changed; deliverables in docs/)
+- docs/PROJECT_AUDIT.md + docs/PRODUCT_ROADMAP.md written (uncommitted by design — audit task forbade commit/push).
+- Verified: desktop tests 78 pass; relay tests 11 pass; Android unit tests 92 tests / 88 pass / exactly the 4 known Windows-only failures (reproduced; classified as environment limitations: Windows rename-replace + symlink privilege).
+- Top findings: D1 (P1) streak-prune can drop work-profile/temporarily-unavailable app shortcuts; D2 (P2) BridgeGuard trips on Wi-Fi blips and stays off; D3 identity-equivalence; D4 updater download lacks size cap/checksum; D9 no Gradle wrapper committed (local builds need manual Gradle 8.9; SDK lives at Z:\Android\Sdk, JDK 17 at C:\Program Files\Java\jdk-17).
+- Next per roadmap: Batch 1.1 (prune safety) → 1.2 (guard debounce) → 1.3 (download integrity).
