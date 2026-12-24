@@ -147,6 +147,32 @@ private fun TaskButton(win: Win, title: String, active: Boolean, width: Dp, onCl
 
 private data class BatteryInfo(val percent: Int, val charging: Boolean)
 
+private fun batteryInfo(intent: Intent): BatteryInfo {
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+    // Some phones go on reporting "full" for a while after the charger is pulled out.
+    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) != 0
+    return BatteryInfo(
+        percent = if (level >= 0 && scale > 0) level * 100 / scale else -1,
+        charging = plugged &&
+            (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL),
+    )
+}
+
+/** The charging bolt, one character per pixel: Y yellow, # its black outline. */
+private val CHARGING_BOLT = listOf(
+    "...####.",
+    "..#YY#..",
+    ".#YY#...",
+    "#YYY###.",
+    "#YYYYY#.",
+    ".##YYY#.",
+    "..#YY#..",
+    ".#YY#...",
+    ".####...",
+)
+
 private fun formatTime(ctx: Context): String = android.text.format.DateFormat.getTimeFormat(ctx).format(Date())
 
 /** Sunken system tray: battery and clock. Tapping it opens Date/Time Properties. */
@@ -160,14 +186,7 @@ private fun Tray(connected: Boolean, onClick: () -> Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
-                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-                    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-                    battery = BatteryInfo(
-                        percent = if (level >= 0 && scale > 0) level * 100 / scale else -1,
-                        charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                            status == BatteryManager.BATTERY_STATUS_FULL,
-                    )
+                    battery = batteryInfo(intent)
                 } else {
                     timeText = formatTime(context)
                 }
@@ -180,7 +199,11 @@ private fun Tray(connected: Boolean, onClick: () -> Unit) {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
+        // The battery broadcast is sticky: registering hands back the current state, so the tray is
+        // right from the first frame instead of from the next battery change.
         ContextCompat.registerReceiver(ctx, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            ?.takeIf { it.action == Intent.ACTION_BATTERY_CHANGED }
+            ?.let { battery = batteryInfo(it) }
         timeText = formatTime(ctx)
         onDispose { ctx.unregisterReceiver(receiver) }
     }
@@ -219,5 +242,15 @@ private fun BatteryGlyph(percent: Int, charging: Boolean) {
         val fill = if (percent <= 20 && !charging) Color(0xFFFF0000) else Color(0xFF008000)
         drawRect(fill, Offset(2 * px, 2 * px), Size((bodyW - 4 * px) * frac, size.height - 4 * px))
         drawRect(W95.Black, Offset(bodyW, size.height * 0.3f), Size(nub, size.height * 0.4f))
+        if (charging) {
+            CHARGING_BOLT.forEachIndexed { row, line ->
+                line.forEachIndexed { col, c ->
+                    if (c != '.') {
+                        val color = if (c == 'Y') Color(0xFFFFFF00) else W95.Black
+                        drawRect(color, Offset((5 + col) * px, (1 + row) * px), Size(px, px))
+                    }
+                }
+            }
+        }
     }
 }
