@@ -42,6 +42,7 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 ## 3. Confirmed defects
 
 ### D1 — Streak-based pruning can permanently drop shortcuts for temporarily-unavailable apps — **P1**
+- **Status (2026-12-25): fixed in code, unit-tested; not yet checked on a device.** The streak rule is gone. `AppPrune.presence` answers PRESENT / CONFIRMED_REMOVED / UNKNOWN and only a confirmed removal prunes. The text below describes the code before the fix.
 - **File:** `app/src/main/java/dev/win95/launcher/AppCatalog.kt` (`AppPrune`, `streakOf`/`noteMissing`/`STREAK_LIMIT`), `LauncherViewModel.kt` (`missingStreaks`, `onAppsLoaded`/`refreshApps` prune call).
 - **Evidence:** A shortcut is pruned when `streakOf(id) + 1 >= STREAK_LIMIT` (3 consecutive committed refreshes in which the id is absent from the live catalogue). The code comment concedes the intent: *"in practice only happens once a real removal has already been reported"* — but nothing enforces that. Work-profile ids (`@…`) are explicitly excluded only from the *confirmed-uninstalled* path (`shortcutPackageGone` returns false for them), leaving streak-pruning as their only exit, which the code also states. `missingStreaks` is an in-memory `HashMap`, so a process death resets counting, but any three refreshes inside one ViewModel lifetime prune.
 - **Consequence:** A paused/locked work profile, a slow app update, or any transient PackageManager gap that spans 3 refreshes (each refresh is triggered by *any* package callback burst, by launcher start, or by the desktop menu) permanently deletes those desktop shortcuts and their saved slots — while the apps remain installed. Shortcut loss is recoverable only by manual re-adding.
@@ -115,7 +116,7 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 
 ## 4. Suspected defects requiring reproduction
 
-- **S1 — Work-profile refresh partiality commits partial catalogues.** `AppCatalog.loadApps` catches per-profile failures and returns `emptyList()` for that profile, but the overall list is still committed when non-empty; work apps then go missing and D1's streak clock starts. Reproduce by suspending the work profile while installing an app in the main profile. (Feeds D1; same fix should cover it.)
+- **S1 — Work-profile refresh partiality commits partial catalogues.** *(Fixed 2026-12-25 with D1: `loadApps` carries over the known apps of a failed, paused or locked profile.)* `AppCatalog.loadApps` catches per-profile failures and returns `emptyList()` for that profile, but the overall list is still committed when non-empty; work apps then go missing and D1's streak clock starts. Reproduce by suspending the work profile while installing an app in the main profile. (Feeds D1; same fix should cover it.)
 - **S2 — Repeated refreshes re-decode every icon.** Each committed refresh rasterises all app icons at 24 px and 96 px (`loadApps`); with ~200 apps this is the documented "second or two". Single-flight prevents overlap but not the work itself. An incremental cache keyed by (package, icon-hash) would remove most of it. Reproduce with a package burst + `Win95Diag` timings.
 - **S3 — `Phone control` (scrcpy wrapper, `desktop/phone.js`) only statically inspected** (logging, address validation, process teardown present at IPC level). A live pairing session was deliberately not run (would drive the phone's screen).
 
@@ -203,7 +204,7 @@ Summarised here; full benefit/effort/priority analysis in `docs/PRODUCT_ROADMAP.
 ## 12. Prioritized remediation roadmap
 
 **Batch 1 — P1/P2 correctness (1 session)**
-1. D1 (+S1): never streak-prune without positive confirmation; work-profile ids require an explicit removed/unavailable callback. Tests in `AppCatalogTest`.
+1. **Done 2026-12-25 (device check pending)** — D1 (+S1): never streak-prune without positive confirmation; work-profile ids require an explicit removed/unavailable callback. Tests in `AppCatalogTest`.
 2. D2: debounce the BridgeGuard "left the Wi-Fi" trip; auto-restore on home-identity return. Test with capability-flap doubles.
 3. D4: download size cap + SHA-256 from `version.json` + partial-file cleanup.
 

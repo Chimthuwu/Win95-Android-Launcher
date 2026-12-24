@@ -10,7 +10,7 @@ Root causes fixed (not masked):
 2. Overlapping refresh jobs each decoded every icon → single-flight `refreshJob`,
    newest-request-wins, only newest result commits, empty/failed load never replaces catalogue.
 3. Unavailable packages were pruned as uninstalled (permanent shortcut loss). Now a shortcut
-   is dropped only when its package is confirmed gone or missing 3 refreshes in a row; saved
+   is dropped only when its package is confirmed gone (the 3-misses rule was removed 2026-12-25); saved
    grid slot kept while away (`AppPrune` in AppCatalog.kt, tested).
 4. Grid size was applied to positions while settling → icons briefly hidden. `ui/Desktop.kt`
    draws the settled `GridGeo` until a change holds on, then reconciles once.
@@ -70,4 +70,20 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - docs/PROJECT_AUDIT.md + docs/PRODUCT_ROADMAP.md written (uncommitted by design — audit task forbade commit/push).
 - Verified: desktop tests 78 pass; relay tests 11 pass; Android unit tests 92 tests / 88 pass / exactly the 4 known Windows-only failures (reproduced; classified as environment limitations: Windows rename-replace + symlink privilege).
 - Top findings: D1 (P1) streak-prune can drop work-profile/temporarily-unavailable app shortcuts; D2 (P2) BridgeGuard trips on Wi-Fi blips and stays off; D3 identity-equivalence; D4 updater download lacks size cap/checksum; D9 no Gradle wrapper committed (local builds need manual Gradle 8.9; SDK lives at Z:\Android\Sdk, JDK 17 at C:\Program Files\Java\jdk-17).
-- Next per roadmap: Batch 1.1 (prune safety) → 1.2 (guard debounce) → 1.3 (download integrity).
+- Next per roadmap: ~~Batch 1.1 (prune safety)~~ → 1.2 (guard debounce) → 1.3 (download integrity).
+
+## Done (2026-12-25): charging bolt + Batch 1.1 (audit D1/S1)
+- Tray battery: pixel lightning bolt while charging; starts from the sticky battery broadcast.
+- Shortcuts: only a confirmed uninstall removes one (`AppPrune.presence`). Own apps: PackageManager
+  says not installed (hidden/disabled apps still count as installed). Work apps: that answer plus an
+  `onPackageRemoved` report for that same profile, with the profile running and unlocked.
+- Failed/paused/locked profiles keep their known apps; missing shortcuts stay visible and deletable.
+- Known limits: a work app uninstalled while the launcher isn't running keeps its icon until it is
+  deleted by hand. An installed app whose update drops its launcher icon can look uninstalled.
+- Tests: 102 run, 98 pass, the same 4 Windows-only failures. Signed release APK built locally.
+- NOT RELEASED: pushed with [skip ci], because CI deploys every push to main to the live site. The
+  next push without it publishes this too.
+- Still to check on a phone: (1) bolt on plug/unplug and right after launcher start; (2) pause the
+  work profile, Refresh 4+ times, resume: icons, folders, Quick Launch intact; (3) disable an app in
+  Settings, Refresh: icon stays; (4) update an app: icon stays; (5) uninstall an app: icon goes;
+  (6) uninstall only the work copy of an app: only that icon goes.

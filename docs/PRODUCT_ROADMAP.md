@@ -6,7 +6,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 
 ## Phase 1 — Reliability and security (do first)
 
-**Batch 1.1 — Shortcuts must not disappear on their own (audit D1/S1, P1)**
+**Batch 1.1 — Shortcuts must not disappear on their own (audit D1/S1, P1)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`). Next: Batch 1.2.*
 - Never prune a shortcut on the 3-miss streak alone: require a positive "package really gone" check (`PackageManager.getPackageInfo` / `LauncherApps` resolve), and for work-profile ids (`@…`) require an explicit removed/unavailable callback.
 - Commit partial catalogues only when every profile that was queried succeeded (treat failed profiles as "unknown", not "missing").
 - Reuse: `AppCatalog.kt` prune logic, `missingStreaks`, `AppCatalogTest` patterns.
@@ -114,6 +114,8 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 5. **Find Files (3.3)** — genuine daily utility, high nostalgia value, near-zero risk, reuses existing UI kit. Effort: small-medium.
 
 ## Practical next implementation prompt
+
+*(Done 2026-12-25; the next batch is 1.2.)*
 
 > In `Z:\GITHUB\_APPS\Win95 Android Launcher` (branch `main`), implement **Batch 1.1 from docs/PRODUCT_ROADMAP.md**: stop streak-based pruning from ever removing a shortcut whose package is still resolvable. Concretely: in `AppCatalog.kt`/`LauncherViewModel.kt`, before a streak prune, positively confirm the package is gone via `PackageManager.getPackageInfo` (and for work-profile ids starting with `@`, prune only on an explicit removed/unavailable package callback, never on streaks alone); treat a failed per-profile catalogue load as "profile unknown" so a partial list never counts as evidence of removal. Add unit tests to `AppCatalogTest.kt` covering: (a) three consecutive misses with the package still installed → shortcut retained; (b) confirmed uninstall → shortcut pruned; (c) work-profile id missing across refreshes with no removal callback → retained. Keep all existing behaviour otherwise, run `gradle :app:testDebugUnitTest` and the desktop suite unchanged, and commit as `fix(launcher): never prune shortcuts for packages that still exist`.
 
