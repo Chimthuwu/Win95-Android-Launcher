@@ -50,50 +50,129 @@ class AppCatalogTest {
 
     // --------------------------------------------------------------------- AppPrune
 
-    private val uninstalled = setOf("app:com.gone/.Main")
+    private val main = "app:com.example/.Main"
+    private val work = "app:com.example/.Main@10"
+    private val reports = RemovalReports()
 
-    private fun confirm(id: String) = id in uninstalled
+    private fun presence(id: String, probe: PackageProbe, profile: ProfileRead = ProfileRead.COMPLETE) =
+        AppPrune.presence(id, profile, reports.removedNow(), reports.unavailableNow()) { probe }
+
+    private fun pruned(id: String, probe: PackageProbe, profile: ProfileRead = ProfileRead.COMPLETE) =
+        id in AppPrune.prunable(listOf(id), firstRefresh = false) { presence(it, probe, profile) }
+
+    @Test fun idsNameTheirPackageAndProfile() {
+        assertEquals("com.example", AppIds.packageKey(main))
+        assertEquals("com.example@10", AppIds.packageKey(work))
+        assertEquals(-1L, AppIds.serialOf(main))
+        assertEquals(10L, AppIds.serialOf(work))
+    }
 
     @Test fun nothingIsPrunedOnTheFirstRefresh() {
-        val missing = listOf("app:com.gone/.Main", "app:com.maybe/.Main")
-        val out = AppPrune.prunable(missing, firstRefresh = true, ::confirm) { 0 }
+        val out = AppPrune.prunable(listOf(main), firstRefresh = true) { AppPresence.CONFIRMED_REMOVED }
         assertTrue(out.isEmpty())
+    }
+
+    @Test fun nothingMissingPrunesNothing() {
+        assertTrue(AppPrune.prunable(emptyList(), firstRefresh = false) { AppPresence.CONFIRMED_REMOVED }.isEmpty())
     }
 
     @Test fun aConfirmedUninstallLeavesAtOnce() {
-        val out = AppPrune.prunable(listOf("app:com.gone/.Main"), firstRefresh = false, ::confirm) { 0 }
-        assertEquals(setOf("app:com.gone/.Main"), out)
+        assertEquals(AppPresence.CONFIRMED_REMOVED, presence(main, PackageProbe.NOT_INSTALLED))
+        assertTrue(pruned(main, PackageProbe.NOT_INSTALLED))
     }
 
-    @Test fun anUnavailablePackageKeepsItsShortcut() {
-        // An update in progress / paused profile: never confirmed gone, streak still low.
-        val out = AppPrune.prunable(listOf("app:com.maybe/.Main"), firstRefresh = false, ::confirm) { 0 }
-        assertTrue(out.isEmpty())
+    @Test fun noNumberOfMissesPrunesAnInstalledApp() {
+        // Also what a disabled or hidden app looks like: installed, but without launcher activities.
+        repeat(50) { assertFalse(pruned(main, PackageProbe.INSTALLED)) }
+        repeat(50) { assertFalse(pruned(work, PackageProbe.INSTALLED)) }
     }
 
-    @Test fun aShortcutMissingForTooLongIsPruned() {
-        // Two refreshes' worth of misses already counted; this is the third in a row.
-        val out = AppPrune.prunable(listOf("app:com.maybe/.Main"), firstRefresh = false, ::confirm) {
-            AppPrune.STREAK_LIMIT - 1
+    @Test fun aHiddenAppReportedAsRemovedStays() {
+        // Android reports "removed" when a device policy hides an app; the probe still finds it.
+        reports.onRemoved("com.example")
+        reports.onRemoved("com.example@10")
+        assertFalse(pruned(main, PackageProbe.INSTALLED))
+        assertFalse(pruned(work, PackageProbe.INSTALLED))
+    }
+
+    @Test fun aFailedQueryIsNotAnUninstall() {
+        reports.onRemoved("com.example@10")
+        assertEquals(AppPresence.UNKNOWN, presence(main, PackageProbe.FAILED))
+        assertFalse(pruned(main, PackageProbe.FAILED))
+        assertFalse(pruned(work, PackageProbe.FAILED))
+    }
+
+    @Test fun pausedAndUnreachableProfilesKeepTheirShortcuts() {
+        reports.onRemoved("com.example@10")
+        for (state in listOf(ProfileRead.UNCERTAIN, ProfileRead.NO_PROFILE)) {
+            val seen = AppPrune.presence(work, state, reports.removedNow(), emptySet()) {
+                throw AssertionError("a profile in state $state must not be asked")
+            }
+            assertEquals(AppPresence.UNKNOWN, seen)
         }
-        assertEquals(setOf("app:com.maybe/.Main"), out)
     }
 
-    @Test fun theStreakNeedsEveryRefresh() {
-        for (streak in 0 until AppPrune.STREAK_LIMIT - 1) {
-            val out = AppPrune.prunable(listOf("app:com.maybe/.Main"), firstRefresh = false, ::confirm) { streak }
-            assertTrue("streak $streak should not prune yet", out.isEmpty())
-        }
+    @Test fun anActiveWorkProfileWithoutTheAppIsNotProof() {
+        assertEquals(AppPresence.UNKNOWN, presence(work, PackageProbe.NOT_INSTALLED))
+        repeat(50) { assertFalse(pruned(work, PackageProbe.NOT_INSTALLED)) }
     }
 
-    @Test fun anEmptyCatalogueDifferencePrunesNothing() {
-        assertTrue(AppPrune.prunable(emptyList(), firstRefresh = false, ::confirm) { 99 }.isEmpty())
+    @Test fun aReportedWorkRemovalLeavesOnlyThatProfile() {
+        reports.onRemoved("com.example@10")
+        assertTrue(pruned(work, PackageProbe.NOT_INSTALLED))
+        assertFalse(pruned("app:com.example/.Main@11", PackageProbe.NOT_INSTALLED))
+        assertFalse(pruned(main, PackageProbe.INSTALLED))
     }
 
-    @Test fun workProfileAppsAreNeverConfirmedGoneByTheirPackage() {
-        // The rule the ViewModel applies: ids with a serial suffix can't be checked from the main
-        // user, so they only ever leave by the streak rule (a paused profile survives for days).
-        val workId = "app:com.work/.Main@2"
-        assertFalse(confirm(workId))
+    @Test fun aMainRemovalLeavesTheWorkCopy() {
+        reports.onRemoved("com.example")
+        assertTrue(pruned(main, PackageProbe.NOT_INSTALLED))
+        assertFalse(pruned(work, PackageProbe.NOT_INSTALLED))
+    }
+
+    @Test fun aReplacedPackageKeepsItsShortcut() {
+        reports.onUnavailable("com.example")
+        reports.onUnavailable("com.example@10")
+        assertFalse(pruned(main, PackageProbe.NOT_INSTALLED))
+        assertFalse(pruned(work, PackageProbe.NOT_INSTALLED))
+        reports.onPresent("com.example")
+        reports.onPresent("com.example@10")
+        assertFalse(pruned(main, PackageProbe.INSTALLED))
+        assertFalse(pruned(work, PackageProbe.NOT_INSTALLED))
+    }
+
+    @Test fun reappearingCancelsAnEarlierRemoval() {
+        reports.onRemoved("com.example@10")
+        reports.onPresent("com.example@10")
+        assertFalse(pruned(work, PackageProbe.NOT_INSTALLED))
+    }
+
+    // --------------------------------------------------------------------- incomplete catalogues
+
+    private fun carried(
+        previous: List<String>,
+        fresh: Set<String> = emptySet(),
+        placed: Set<String> = emptySet(),
+        mainRead: ProfileRead = ProfileRead.COMPLETE,
+        workRead: ProfileRead = ProfileRead.COMPLETE,
+        presence: AppPresence = AppPresence.UNKNOWN,
+    ) = AppPrune.carriedOver(previous, fresh, placed, { if (it < 0) mainRead else workRead }) { presence }
+
+    @Test fun aFailedProfileKeepsAllItsEntriesAndOnlyThose() {
+        assertEquals(setOf(work), carried(listOf(main, work), workRead = ProfileRead.UNCERTAIN))
+        assertEquals(setOf(main), carried(listOf(main, work), mainRead = ProfileRead.UNCERTAIN))
+    }
+
+    @Test fun aCompleteReadKeepsOnlyPlacedEntries() {
+        assertEquals(setOf(work), carried(listOf(main, work), placed = setOf(work)))
+        assertEquals(setOf(work), carried(listOf(main, work), placed = setOf(work), workRead = ProfileRead.NO_PROFILE))
+    }
+
+    @Test fun aRemovedAppIsNotCarriedOver() {
+        assertTrue(carried(listOf(main), placed = setOf(main), presence = AppPresence.CONFIRMED_REMOVED).isEmpty())
+    }
+
+    @Test fun aReappearingAppIsNotListedTwice() {
+        assertTrue(carried(listOf(main), fresh = setOf(main), placed = setOf(main)).isEmpty())
     }
 }

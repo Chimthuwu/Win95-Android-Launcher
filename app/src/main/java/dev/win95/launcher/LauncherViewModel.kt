@@ -13,6 +13,7 @@ import java.io.IOException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
@@ -441,17 +442,46 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var refreshJob: Job? = null
     private var refreshGen = 0
     private var refreshCount = 0
-    /** Consecutive refreshes each shortcut id has been missing, for AppPrune. */
-    private val missingStreaks = HashMap<String, Int>()
+    /** Removals and outages reported by [packageCallback]; main thread only. */
+    private val removalReports = RemovalReports()
 
+    // Android keeps updates out of onPackageRemoved: an app being replaced is never reported here.
     private val packageCallback = object : LauncherApps.Callback() {
-        override fun onPackageRemoved(packageName: String, user: UserHandle) = refreshApps("package removed: $packageName")
-        override fun onPackageAdded(packageName: String, user: UserHandle) = refreshApps("package added: $packageName")
-        override fun onPackageChanged(packageName: String, user: UserHandle) = refreshApps("package changed: $packageName")
-        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            packageKey(packageName, user)?.let { removalReports.onRemoved(it) }
+            refreshApps("package removed: $packageName")
+        }
+
+        override fun onPackageAdded(packageName: String, user: UserHandle) {
+            packageKey(packageName, user)?.let { removalReports.onPresent(it) }
+            refreshApps("package added: $packageName")
+        }
+
+        override fun onPackageChanged(packageName: String, user: UserHandle) {
+            packageKey(packageName, user)?.let { removalReports.onPresent(it) }
+            refreshApps("package changed: $packageName")
+        }
+
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            packageNames.forEach { pkg -> packageKey(pkg, user)?.let { removalReports.onPresent(it) } }
             refreshApps("packages available: ${packageNames.joinToString()}${if (replacing) " (update)" else ""}")
-        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) =
+        }
+
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            packageNames.forEach { pkg -> packageKey(pkg, user)?.let { removalReports.onUnavailable(it) } }
             refreshApps("packages unavailable: ${packageNames.joinToString()}${if (replacing) " (update)" else ""}")
+        }
+    }
+
+    /** [AppIds.packageKey] for a callback's package, or null if its profile can't be identified. */
+    private fun packageKey(pkg: String, user: UserHandle): String? {
+        if (user == Process.myUserHandle()) return pkg
+        val serial = try {
+            ctx.getSystemService(UserManager::class.java).getSerialNumberForUser(user)
+        } catch (_: Exception) {
+            -1L
+        }
+        return if (serial < 0) null else AppIds.packageKey(pkg, serial)
     }
 
     private val bridgeHost = object : BridgeHost {
@@ -651,10 +681,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         if (hadPending) Diag.d("refresh superseded while running: $reason")
         refreshJob?.cancel()
         val gen = ++refreshGen
+        val previous = apps
+        val placed = placedApps() + quickLaunch
+        val removed = removalReports.removedNow()
+        val unavailable = removalReports.unavailableNow()
         refreshJob = viewModelScope.launch {
             val t0 = SystemClock.elapsedRealtime()
-            val list = try {
-                withContext(Dispatchers.Default) { loadApps() }
+            val load = try {
+                withContext(Dispatchers.Default) { loadApps(previous, placed, removed, unavailable) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -666,17 +700,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 Diag.d("stale app load (gen $gen of $refreshGen) discarded after ${took}ms")
                 return@launch
             }
-            if (list.isEmpty() && apps.isNotEmpty()) {
+            if (load.fresh.isEmpty() && apps.isNotEmpty()) {
                 // A list that comes back empty is a PackageManager hiccup (locked user, profile
                 // switch), not an empty phone: keep what we had instead of hiding every app icon.
                 Diag.w("app load came back empty after ${took}ms ($reason); keeping ${apps.size} entries")
                 return@launch
             }
-            apps = list
-            refreshCount++
-            saveCatalogueCache(list)
-            onAppsLoaded(firstRefresh = refreshCount == 1, reason = reason)
-            Diag.d("catalogue updated: ${list.size} apps in ${took}ms (refresh #$refreshCount, $reason)")
+            apps = load.apps
+            // Only a full read of your own apps ends the first-refresh protection.
+            if (load.mainComplete) refreshCount++
+            load.fresh.forEach { removalReports.onPresent(AppIds.packageKey(it)) }
+            saveCatalogueCache(load.apps)
+            onAppsLoaded(load, firstRefresh = refreshCount <= 1, reason = reason)
+            Diag.d("catalogue updated: ${load.apps.size} apps (${load.apps.size - load.fresh.size} carried over) in ${took}ms (refresh #$refreshCount, $reason)")
             bridge?.broadcastItems(bridgeItems())
         }
     }
@@ -723,21 +759,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves the names and components of the loaded catalogue for the next process (AppCatalog). */
     private fun saveCatalogueCache(list: List<AppEntry>) {
-        val um = ctx.getSystemService(UserManager::class.java)
+        // The serial comes from the id: it is right even while the profile itself can't be reached.
         val cached = list.map { a ->
-            val serial = a.user?.let { u ->
-                try {
-                    um.getSerialNumberForUser(u)
-                } catch (_: Exception) {
-                    -1L
-                }
-            } ?: -1L
-            CachedApp(a.id, a.label, a.component.flattenToString(), serial)
+            CachedApp(a.id, a.label, a.component.flattenToString(), AppIds.serialOf(a.id))
         }
         prefs.edit().putString(KEY_APP_CACHE, AppCatalog.toJson(cached)).apply()
     }
 
-    private fun onAppsLoaded(firstRefresh: Boolean, reason: String) {
+    private fun onAppsLoaded(load: AppLoad, firstRefresh: Boolean, reason: String) {
         if (apps.isEmpty()) return
         if (!prefs.getBoolean(KEY_SEEDED, false)) {
             // First run: Phone, Messages, browser, Camera along the bottom row, like a dock.
@@ -749,67 +778,116 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().putBoolean(KEY_SEEDED, true).apply()
         } else {
             // Drop shortcuts to apps that are really gone. A short catalogue is not proof of an
-            // uninstall (an update in progress, a paused work profile), so a shortcut only leaves
-            // when its package is confirmed gone, or it has now been missing AppPrune.STREAK_LIMIT
-            // refreshes in a row. Its place on the grid is saved meanwhile, so it comes back to
-            // the very same cell.
-            val installed = apps.map { it.id }.toHashSet()
-            val missing = (desktop.map { it.id } + folders.flatMap { it.items })
-                .filter { it.startsWith("app:") && it !in installed }
-                .distinct()
-            val prunable = AppPrune.prunable(
-                missing = missing,
-                firstRefresh = firstRefresh,
-                confirmedUninstalled = ::shortcutPackageGone,
-                streakOf = { missingStreaks[it] ?: 0 },
-            )
-            // Update the streaks: ids seen again start over, the ones still missing count up.
-            missingStreaks.keys.retainAll(missing.toSet())
-            for (id in missing) {
-                if (id !in prunable) missingStreaks[id] = (missingStreaks[id] ?: 0) + 1
-            }
+            // uninstall, so only a confirmed removal counts (AppPrune); every other shortcut keeps
+            // its place on the grid and in its folder.
+            val missing = placedApps().filter { it !in load.fresh }
+            val prunable = AppPrune.prunable(missing, firstRefresh) { load.presence[it] ?: AppPresence.UNKNOWN }
             if (missing.isNotEmpty()) {
                 Diag.d(
                     "catalogue is missing ${missing.size} shortcut(s) ($reason): " +
-                        "${missing.size - prunable.size} kept as temporarily unavailable, ${prunable.size} pruned"
+                        "${missing.size - prunable.size} kept, ${prunable.size} pruned"
                 )
             }
             if (prunable.isNotEmpty()) {
                 Diag.d("pruning shortcuts confirmed uninstalled: $prunable")
                 desktop.removeAll { it.id in prunable }
                 folders = folders.map { f -> f.copy(items = f.items.filter { it !in prunable }) }
-                prunable.forEach { missingStreaks.remove(it) }
                 persist()
             }
         }
     }
 
-    /** The package behind a shortcut id ("app:pkg/.Main@serial"), or null if it isn't one. */
-    private fun packageOfShortcut(id: String): String? =
-        ComponentName.unflattenFromString(id.removePrefix("app:").substringBefore('@'))?.packageName
+    /** Ids of the apps on the desktop and in its folders. */
+    private fun placedApps(): Set<String> =
+        (desktop.map { it.id } + folders.flatMap { it.items }).filterTo(LinkedHashSet()) { it.startsWith("app:") }
+
+    /** Asks about one package in one profile ([user] null: your own). Not for the main thread. */
+    private fun probePackage(pkg: String, user: UserHandle?): PackageProbe = try {
+        // With this flag hidden apps, and apps on unplugged storage, are found as well.
+        val flags = PackageManager.MATCH_UNINSTALLED_PACKAGES
+        val info = if (user == null) ctx.packageManager.getApplicationInfo(pkg, flags)
+        else launcherApps.getApplicationInfo(pkg, flags, user)
+        when {
+            info.flags and ApplicationInfo.FLAG_INSTALLED != 0 -> PackageProbe.INSTALLED
+            Build.VERSION.SDK_INT >= 35 && info.isArchived -> PackageProbe.FAILED
+            else -> PackageProbe.NOT_INSTALLED
+        }
+    } catch (_: PackageManager.NameNotFoundException) {
+        PackageProbe.NOT_INSTALLED
+    } catch (e: Exception) {
+        Diag.w("couldn't ask about $pkg; its shortcut stays", e)
+        PackageProbe.FAILED
+    }
 
     /**
-     * True when nothing is left of the package at all — a real uninstall, not an outage. Work
-     * profile apps ("@serial" ids) can't be checked from this user, so their package never counts
-     * as confirmed gone; they leave by the streak rule only.
+     * One read of the installed apps. [apps] is the catalogue to show: the [fresh] ids plus the
+     * entries carried over from before. [presence] covers every known id that is not in [fresh].
      */
-    private fun shortcutPackageGone(id: String): Boolean {
-        if (id.contains('@')) return false
-        val pkg = packageOfShortcut(id) ?: return false
-        return try {
-            ctx.packageManager.getPackageInfo(pkg, 0)
-            false
-        } catch (_: Exception) {
-            true
+    private class AppLoad(
+        val apps: List<AppEntry>,
+        val fresh: Set<String>,
+        val mainComplete: Boolean,
+        val presence: Map<String, AppPresence>,
+    )
+
+    /** Reads every profile, then works out what became of the known apps that weren't listed. */
+    private fun loadApps(
+        previous: List<AppEntry>,
+        placed: Set<String>,
+        removed: Set<String>,
+        unavailable: Set<String>,
+    ): AppLoad {
+        val um = ctx.getSystemService(UserManager::class.java)
+        val reads = HashMap<Long, ProfileRead>()
+        val fresh = readProfiles(reads)
+        val freshIds = fresh.mapTo(HashSet()) { it.id }
+        val known = (previous.map { it.id } + placed).distinct().filter { it.startsWith("app:") }
+        // A profile that wasn't listed is either out of reach for now or deleted from the phone.
+        val profileOf = { serial: Long ->
+            reads.getOrPut(serial) {
+                try {
+                    if (um.getUserForSerialNumber(serial) == null) ProfileRead.NO_PROFILE else ProfileRead.UNCERTAIN
+                } catch (_: Exception) {
+                    ProfileRead.UNCERTAIN
+                }
+            }
         }
+        val presence = known.filter { it !in freshIds }.associateWith { id ->
+            val serial = AppIds.serialOf(id)
+            AppPrune.presence(id, profileOf(serial), removed, unavailable) {
+                val user = userForSerial(um, serial)
+                if (serial >= 0 && user == null) PackageProbe.FAILED else probePackage(AppIds.packageOf(id), user)
+            }
+        }
+        val byId = previous.associateBy { it.id }
+        val overrides = appIconOverrides(ctx)
+        val carried = AppPrune.carriedOver(known, freshIds, placed, profileOf) { presence[it] ?: AppPresence.UNKNOWN }
+            .mapNotNull { id ->
+                val user = userForSerial(um, AppIds.serialOf(id))
+                byId[id]?.let { it.copy(user = it.user ?: user) } ?: standInEntry(id, user, overrides)
+            }
+        return AppLoad(
+            apps = (fresh + carried).sortedBy { it.label.lowercase() },
+            fresh = freshIds,
+            mainComplete = reads[-1L] == ProfileRead.COMPLETE,
+            presence = presence,
+        )
+    }
+
+    /** For a shortcut whose app was never listed: something to see, and to delete by hand. */
+    private fun standInEntry(id: String, user: UserHandle?, overrides: Map<String, PixelArt>): AppEntry? {
+        val comp = ComponentName.unflattenFromString(id.removePrefix("app:").substringBefore('@')) ?: return null
+        val icon = Art.programs.image
+        return AppEntry(id, comp.packageName, comp, icon, icon, overrides[comp.packageName], user)
     }
 
     /**
      * Your apps plus those of a work profile, if the phone has one. Work apps get "(Work)" after their
      * name and the briefcase badge on their own icon, and ids of their own so both copies of an app
      * can sit on the desktop. (Samsung's Secure Folder keeps its apps to itself: they can't be listed.)
+     * [reads] gets how it went for each profile, by serial (-1: your own).
      */
-    private fun loadApps(): List<AppEntry> {
+    private fun readProfiles(reads: MutableMap<Long, ProfileRead>): List<AppEntry> {
         val fallbackIcon = ctx.packageManager.defaultActivityIcon
         val overrides = appIconOverrides(ctx)
         val me = Process.myUserHandle()
@@ -821,21 +899,23 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val userManager = ctx.getSystemService(android.os.UserManager::class.java)
         return profiles.flatMap { user ->
             val own = user == me
+            val serial = if (own) -1L else userManager.getSerialNumberForUser(user)
             val list = try {
                 launcherApps.getActivityList(null, user)
             } catch (e: Exception) {
-                // This profile's apps are unreadable right now: onAppsLoaded's prune rules treat
-                // the missing shortcuts as temporarily unavailable, and the log says when it was.
-                Diag.w("getActivityList failed for ${if (own) "main profile" else "a work profile"}; its apps are missing from this load", e)
+                Diag.w("getActivityList failed for ${if (own) "main profile" else "a work profile"}; keeping its known apps", e)
                 emptyList()
             }
+            // No profile is really empty (yours has this launcher), so an empty list proves nothing.
+            reads[serial] = if (list.isNotEmpty() && (own || isRunning(userManager, user))) ProfileRead.COMPLETE
+            else ProfileRead.UNCERTAIN
             list.filter { !own || it.componentName.packageName != ctx.packageName }.map { info ->
                 val plain = info.getIcon(0) ?: fallbackIcon
                 val drawable = if (own) plain else ctx.packageManager.getUserBadgedIcon(plain, user)
                 val label = info.label?.toString() ?: info.componentName.shortClassName
                 AppEntry(
                     id = "app:" + info.componentName.flattenToString() +
-                        (if (own) "" else "@" + userManager.getSerialNumberForUser(user)),
+                        (if (own) "" else "@$serial"),
                     label = if (own) label else "$label (Work)",
                     component = info.componentName,
                     pixelIcon = drawable.toPixelBitmap(ICON_PX),
@@ -845,7 +925,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     user = if (own) null else user,
                 )
             }
-        }.sortedBy { it.label.lowercase() }
+        }
+    }
+
+    /** False for a work profile that is paused or locked, or that won't say. */
+    private fun isRunning(um: UserManager, user: UserHandle): Boolean = try {
+        !um.isQuietModeEnabled(user) && um.isUserUnlocked(user)
+    } catch (_: Exception) {
+        false
     }
 
     private fun baseArt(id: String): PixelArt = when (id) {
@@ -1491,9 +1578,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Says so when a work app's profile can't be found, so its copy in your own profile isn't used instead. */
+    private fun profileUnreachable(app: AppEntry): Boolean {
+        if (app.user != null || AppIds.serialOf(app.id) < 0) return false
+        message(app.label, "Cannot find ${app.label}.\n\nIts work profile is not available.", MsgIcon.Error)
+        return true
+    }
+
     fun launch(app: AppEntry) {
         closeMenus()
         noteRecent(app.id)
+        if (profileUnreachable(app)) return
         app.user?.let { user ->
             // Work apps open through the system, which asks to turn work apps on if they're paused.
             try {
@@ -1610,6 +1705,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun uninstall(app: AppEntry) {
         closeMenus()
+        if (profileUnreachable(app)) return
         val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}"))
         app.user?.let { intent.putExtra(Intent.EXTRA_USER, it) }
         start(intent, app.label)
@@ -1617,6 +1713,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun appInfo(app: AppEntry) {
         closeMenus()
+        if (profileUnreachable(app)) return
         app.user?.let { user ->
             try {
                 launcherApps.startAppDetailsActivity(app.component, user, null, null)

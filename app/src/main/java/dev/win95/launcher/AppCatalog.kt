@@ -58,35 +58,130 @@ object AppCatalog {
     }
 }
 
+/** Shortcut ids: "app:package/activity" for your own apps, plus "@serial" for a work profile's. */
+object AppIds {
+    /** The serial of the profile the id belongs to, or -1 for your own apps. */
+    fun serialOf(id: String): Long = id.substringAfterLast('@', "").toLongOrNull() ?: -1L
+
+    fun packageOf(id: String): String = id.removePrefix("app:").substringBefore('/')
+
+    /** One app in one profile: the same package in another profile has another key. */
+    fun packageKey(pkg: String, serial: Long): String = if (serial < 0) pkg else "$pkg@$serial"
+
+    fun packageKey(id: String): String = packageKey(packageOf(id), serialOf(id))
+}
+
+/** What is known about the app behind a shortcut. Only [CONFIRMED_REMOVED] may cost a shortcut. */
+enum class AppPresence { PRESENT, CONFIRMED_REMOVED, UNKNOWN }
+
+/** How reading one profile's apps went. */
+enum class ProfileRead {
+    /** Listed while the profile was running and unlocked. */
+    COMPLETE,
+    /** Failed, paused, locked, or an empty answer: what is missing says nothing. */
+    UNCERTAIN,
+    /** Android no longer knows the profile at all. */
+    NO_PROFILE,
+}
+
+/** What PackageManager answered about one package in one profile. */
+enum class PackageProbe {
+    /** Installed, possibly disabled or hidden. */
+    INSTALLED,
+    /** Not installed there (name not found, or known but not installed for that user). */
+    NOT_INSTALLED,
+    /** No usable answer: the query failed, or the app is archived. */
+    FAILED,
+}
+
+/**
+ * What the package callbacks have said, by [AppIds.packageKey]. Android also reports "removed" for
+ * an app that a device policy hides, so a report is only half of the proof (see [AppPrune.presence]).
+ */
+class RemovalReports {
+    private val removed = HashSet<String>()
+    private val unavailable = HashSet<String>()
+
+    fun onRemoved(key: String) {
+        unavailable.remove(key)
+        removed.add(key)
+    }
+
+    /** Added, changed, available again, or seen in the catalogue. */
+    fun onPresent(key: String) {
+        unavailable.remove(key)
+        removed.remove(key)
+    }
+
+    /** Away for now (its storage was unplugged, or an update is replacing it). */
+    fun onUnavailable(key: String) {
+        removed.remove(key)
+        unavailable.add(key)
+    }
+
+    fun removedNow(): Set<String> = removed.toSet()
+    fun unavailableNow(): Set<String> = unavailable.toSet()
+}
+
 /**
  * Decides which missing shortcuts may be dropped from the desktop. The catalogue can come back
- * short for harmless reasons — an app being updated, a paused work profile, a slow PackageManager —
- * and treating that as an uninstall is what used to make shortcuts vanish for good. A shortcut
- * therefore only leaves when its package is confirmed gone, or when it has been missing
- * [STREAK_LIMIT] refreshes in a row (which in practice only happens once a real removal has
- * already been reported).
+ * short for harmless reasons (an app being updated, disabled or hidden, a paused work profile, a
+ * slow PackageManager), so being missing is never enough, however often it happens: a shortcut only
+ * leaves when its app is confirmed removed from its own profile. Anything less keeps it, and the
+ * user can still delete it by hand.
  */
 object AppPrune {
-    /** Refreshes a shortcut must be missing before "maybe gone" turns into "gone". */
-    const val STREAK_LIMIT = 3
+    /**
+     * [probe] is only asked when the answer can matter. For your own apps "not installed" is
+     * proof: the manifest's launcher <queries> makes every app with a launcher icon visible. In a
+     * work profile the same answer also means "can't look in there", so it counts only together
+     * with a removal report for that very profile.
+     */
+    fun presence(
+        id: String,
+        profile: ProfileRead,
+        removed: Set<String>,
+        unavailable: Set<String>,
+        probe: () -> PackageProbe,
+    ): AppPresence {
+        val key = AppIds.packageKey(id)
+        if (profile != ProfileRead.COMPLETE || key in unavailable) return AppPresence.UNKNOWN
+        return when (probe()) {
+            PackageProbe.INSTALLED -> AppPresence.PRESENT
+            PackageProbe.FAILED -> AppPresence.UNKNOWN
+            PackageProbe.NOT_INSTALLED ->
+                if (AppIds.serialOf(id) < 0 || key in removed) AppPresence.CONFIRMED_REMOVED else AppPresence.UNKNOWN
+        }
+    }
 
     /**
-     * [missing]: shortcut ids that are not in the freshly loaded catalogue.
-     * [confirmedUninstalled]: true when nothing is left of the id's package at all.
-     * [streakOf]: how many consecutive refreshes the id has already been missing.
-     * [firstRefresh]: the first load after the ViewModel was created; the catalogue can be
-     * unreliable then, so nothing is pruned (the misses still count towards [STREAK_LIMIT]).
-     * Returns the ids that may be dropped; every other id stays on the desktop.
+     * Entries of the previous catalogue to carry over into a fresh one that lacks them: all of an
+     * [ProfileRead.UNCERTAIN] profile's, and elsewhere those the user has [placed] somewhere (so
+     * the icon stays visible, and deletable). Never those confirmed removed.
+     */
+    fun carriedOver(
+        previous: Collection<String>,
+        fresh: Set<String>,
+        placed: Set<String>,
+        profileOf: (Long) -> ProfileRead,
+        presenceOf: (String) -> AppPresence,
+    ): Set<String> = previous.filterTo(LinkedHashSet()) { id ->
+        id !in fresh &&
+            (id in placed || profileOf(AppIds.serialOf(id)) == ProfileRead.UNCERTAIN) &&
+            presenceOf(id) != AppPresence.CONFIRMED_REMOVED
+    }
+
+    /**
+     * The [missing] shortcut ids that may be dropped; every other id stays on the desktop.
+     * [firstRefresh]: the first full load after the ViewModel was created; PackageManager can be
+     * unreliable then, so nothing is pruned.
      */
     fun prunable(
         missing: Collection<String>,
         firstRefresh: Boolean,
-        confirmedUninstalled: (String) -> Boolean,
-        streakOf: (String) -> Int,
+        presenceOf: (String) -> AppPresence,
     ): Set<String> {
-        if (missing.isEmpty()) return emptySet()
-        return missing.filterTo(HashSet()) { id ->
-            !firstRefresh && (confirmedUninstalled(id) || streakOf(id) + 1 >= STREAK_LIMIT)
-        }
+        if (firstRefresh) return emptySet()
+        return missing.filterTo(HashSet()) { presenceOf(it) == AppPresence.CONFIRMED_REMOVED }
     }
 }
