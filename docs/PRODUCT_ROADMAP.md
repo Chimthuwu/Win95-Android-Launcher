@@ -48,7 +48,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 
 ## Phase 3 — Daily-use improvements
 
-**Batch 3.1 — Layout safety net (new)**
+**Batch 3.1 — Layout safety net (new)** — *implemented 2026-12-26; still to be tried on a phone (steps in `todo.md`). Next: Batch 3.2.*
 - "Arrange Icons" (auto-arrange + align-to-grid) in the desktop context menu, plus a `KEY_GRID_LAYOUTS`-sparing layout backup/restore (export/import one JSON through My Briefcase or a file picker).
 - Reuse: `DesktopGrid` lineUp/firstFree, existing carry plumbing, `ui/Desktop.kt` context menu.
 - Benefit: users regain confidence after any experimentation. Effort: small.
@@ -110,7 +110,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 
 1. **Briefcase version history + deleted-file recovery (4.2)** — the only place the ecosystem can still destroy data irreversibly; the feature directly serves "file safety is more important than more sync features". Effort: medium; reuses RecycleBin + manifest base snapshots. Limitations: storage quota needs a cap UI. Security: history stays inside the briefcase scope, inherits all existing containment.
 2. **Transfer activity window (3.2)** — converts every silent sync into visible, interruptible progress; the most requested-feeling gap for daily use. Effort: medium; reuses the op queue + window system.
-3. **Layout safety net: auto-arrange + layout backup/restore (3.1)** — cheap insurance that makes users willing to customise at all. Effort: small.
+3. **Layout safety net: auto-arrange + layout backup/restore (3.1)** — *done 2026-12-26* — cheap insurance that makes users willing to customise at all. Effort: small.
 4. **Multiple trusted PCs (4.1)** — the single most common real-world constraint of the current one-PC design (desktop + laptop). Effort: medium; must not weaken pairing (new entries always via on-screen code on the same network).
 5. **Find Files (3.3)** — genuine daily utility, high nostalgia value, near-zero risk, reuses existing UI kit. Effort: small-medium.
 

@@ -28,6 +28,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 | Windows 95 thing | What it does here |
 |---|---|
 | Desktop icons | Tap to open. Press-and-hold then drag to move (snaps to a grid). Hold without dragging for a menu (Open / Delete / Uninstall / Properties). Portrait and landscape each keep their own arrangement; an icon that doesn't fit a smaller grid is hidden until it does. |
+| Arrange Icons | Hold the desktop > Arrange Icons: By Name, By Type, By Date (when a program was installed; folders and work programs have no date and come last), Auto Arrange, Line Up Icons, Undo Arrange. It arranges the way the phone is held now; the other way keeps its own arrangement (Auto Arrange applies to both). |
 | Folders | Hold the desktop > New Folder, then drop programs on it or use Add Programs. |
 | Active Desktop | Swipe sideways on the desktop for a panel of small tools: Quick Launch, Recent Programs, Media Player (play, skip, volume, and a timeline to drag when the player allows seeking), Notepad, System Monitor, and optionally the PC, a calendar, Control Panel and games. |
 | Recycle Bin | Holds deleted files. Drop an app shortcut on it to remove the shortcut from the desktop. |
@@ -38,7 +39,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 | Start menu | Programs (every installed app, work-profile apps included; hold one for *Create Shortcut*), Documents, Settings, Find, Help, Run, Shut Down. |
 | Run… | Type an app name, a URL, or `cmd`, `explorer`, `control`, `winver`. |
 | Find | Live-filtered app search. |
-| Display Properties | Pick the desktop colour (desktop long-press → Properties). |
+| Display Properties | Pick the desktop colour (desktop long-press → Properties), icon size and bars, and back up or restore the desktop layout. |
 | Date/Time | Tap the clock for a calendar. |
 | Shut Down | "It's now safe to turn off your computer", restart (boot screen), or restart in MS-DOS mode. |
 | MS-DOS Prompt | Tiny fake shell: `dir`, `start <app>`, `ver`, `cls`, `exit`. |
@@ -47,7 +48,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 **In the code but not released yet** (the website still has build 134): the charging bolt on the battery,
 shortcuts that survive an app being unavailable for a while, reconnecting to the PC after Wi-Fi drops,
 checked update downloads, screen reader support, Notepad saving when you leave the launcher, renaming
-files by capitals only, and dragging the Media Player's timeline.
+files by capitals only, dragging the Media Player's timeline, Arrange Icons, and backing up the desktop layout.
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.
@@ -64,7 +65,8 @@ app/src/main/java/dev/win95/launcher/
   bridge/FileTransfer.kt   PC <-> phone files over the bridge (incl. My Briefcase sync ops)
   bridge/BriefcaseWatcher.kt  watches My Briefcase, invalidates hashes, nudges the PC
   Files.kt / RecycleBin.kt Explorer (My Documents/My Briefcase) and the phone's Recycle Bin
-  Folders.kt / DesktopGrid.kt  desktop folders and grid placement rules
+  Folders.kt / DesktopGrid.kt  desktop folders, grid placement and arranging
+  LayoutBackup.kt / LayoutController.kt  the layout backup file, and saving/restoring it
   GamesController.kt       Minesweeper/Solitaire state
   remote/                  phone side of remote-controlling a PC (pairing key, PcLink)
   Model.kt / Data.kt       data classes, app-icon rasterising, disk info
@@ -129,6 +131,21 @@ See [desktop/README.md](desktop/README.md#my-briefcase-automatic-two-way-sync).
 Neighborhood shows the PC online wherever you are. That checkbox only appears once you have deployed the
 small Cloudflare service yourself and handed its setup file to the PC app — see
 [cloud/README.md](cloud/README.md).
+
+## Layout backup files
+
+Display Properties > Back Up... writes `Win95 desktop layout <date>.json` wherever you choose in Android's
+file picker; Restore... reads one. The format (version 1) is described at the top of `LayoutBackup.kt`:
+
+* **In it:** icon places for every screen size used (portrait, landscape), folders and what is in them, given
+  names and pictures, icon style and size, Auto Arrange, Quick Launch, and what each program is called.
+* **Never in it:** pairing code and keys, notes, files, recent programs, colours, other settings.
+* A file is checked completely first; if anything in it is wrong, all of it is refused and nothing changes.
+  A newer format version is refused too. At most 8 MB.
+* Restoring asks first, and keeps the layout it replaces for one Undo Restore.
+* Programs this phone doesn't have keep their icon, which works once they are installed. A work program is
+  matched to this phone's work profile only if there is exactly one candidate, never to your own copy.
+* Icons that don't fit a smaller screen are kept and hidden until there is room.
 
 ## Games
 

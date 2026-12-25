@@ -156,6 +156,30 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - Windows tests: 213 run, 211 pass, the same 2 skipped.
 - NOT RELEASED: the site is still on build 134.
 
+## Done (2026-12-26): Batch 3.1 (Arrange Icons, layout backup)
+- `DesktopGrid.arrange/compact/lineUp` (pure), `LayoutBackup.kt` (file format, strict reader), `LayoutController.kt`
+  (file picker, messages). Context menus can have a submenu and a tick (`MenuItem.sub`, `.checked`).
+- Line Up used to pack all icons together; it now only moves icons that are off the grid or in each other's way.
+  Closing gaps is Auto Arrange. Auto Arrange runs when icons are added, removed or dropped, not on a refresh.
+- By Date uses Android's first-install time. Work programs have none: Android can answer with your own copy's date.
+- Undo Arrange goes back to before the first of several arrangements in a row; choosing it again returns.
+- Restore saves everything in one write together with the old layout (Undo Restore); a failed write is put back.
+- Display Properties was taller than a phone on its side, so its lower half couldn't be reached: it scrolls now.
+- Simulated Android (not in the repo): menus, sorting, Auto Arrange, backup, bad file, restore, both orientations,
+  rotation, restart, failed write. The file picker itself and By Date with real programs were not covered.
+
+### Desktop layout check (phone, about 5 minutes)
+1. Hold the desktop > Arrange Icons: each order (By Date: newest program first), then Undo Arrange. Turn the phone:
+   the other arrangement is untouched. Restart the launcher: all as it was.
+2. Auto Arrange on: tick shown; add a shortcut (goes last), delete one (gap closes), drag one. Off: nothing moves.
+3. Display Properties > Back Up... to Downloads: the name has the date, a message says it worked. Once to Drive too.
+4. Move icons, delete a folder, Restore... that file: the question, then everything is back. Undo Restore.
+5. Restore... a photo or any other file: refused, desktop unchanged.
+6. On another phone (other screen, without some of the programs, with a work profile): icons of missing programs stay
+   and start working once installed.
+7. TalkBack: the submenu is read by itself, "Auto Arrange" says on/off, Back returns to the menu.
+8. On its side: Display Properties scrolls to Back Up and Restore.
+
 ### Media Player check (phone, about 5 minutes)
 1. Local music: drag the thumb (the time follows, the sound doesn't until release), tap the bar, both ends.
    Paused too. Lock and unlock, then the position is still right.
@@ -190,6 +214,8 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - Phone: type in Notepad and at once press Home, then swipe the launcher away or restart it: the text is there.
 - Phone: rename notes.txt to Notes.txt and a folder likewise, in My Documents and in My Briefcase; the PC follows.
 - Phone: the Media Player check above.
+- Phone: the desktop layout check above.
+- Phone: the TalkBack walkthrough above.
 - The PC app: needs a release of its own for the My Briefcase fix (capitals + edit deleted a file), after the phone app's.
 - The service: deploy `cloud/worker.js`, then connect once from another network.
 - `release.yml` has never run; follow its first run closely.
