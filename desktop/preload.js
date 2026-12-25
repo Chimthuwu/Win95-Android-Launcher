@@ -5,10 +5,10 @@ contextBridge.exposeInMainWorld('win95Desktop', {
   installInfo: () => ipcRenderer.invoke('install-info'),
   /** Phones on this network running the launcher's PC connection, as "ip:port". */
   findPhones: () => ipcRenderer.invoke('find-phones'),
-  /** A newer version of this app, downloaded and waiting (update.js). */
+  /** A newer version of this app: { state, version, bytes, total } (update.js). */
   update: {
     status: () => ipcRenderer.invoke('update-status'),
-    onReady: (fn) => ipcRenderer.on('update-ready', (_e, version) => fn(version)),
+    onState: (fn) => ipcRenderer.on('update-state', (_e, s) => fn(s)),
     restart: () => ipcRenderer.invoke('update-restart'),
   },
   /** "Control Phone" (phone.js): the phone's screen in a window on this PC. */

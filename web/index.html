@@ -162,11 +162,19 @@
   </div>
 
   <!-- ============ Windows Update (desktop app) ============ -->
+  <div id="updating" class="window hidden" role="dialog" aria-labelledby="updatingTitle">
+    <div class="titlebar"><span class="title" id="updatingTitle">Windows Update</span></div>
+    <div class="body">
+      <p id="updatingText"></p>
+      <div class="bar sunken blocks" role="progressbar" aria-labelledby="updatingText" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <div class="updatingFoot"><span id="updatingBytes"></span><button id="updatingHide">Hide</button></div>
+    </div>
+  </div>
   <div id="update" class="modal hidden">
     <div class="window" style="width: 360px" role="dialog" aria-labelledby="updateTitle">
       <div class="titlebar"><span class="title" id="updateTitle">Windows Update</span></div>
       <div class="body about">
-        <p>Version <b id="updateVersion"></b> of Win95 Launcher Bridge is ready to install.</p>
+        <p id="updateReadyText">Version <b id="updateVersion"></b> of Win95 Launcher Bridge is ready to install.</p>
         <p class="hint">It takes a few seconds and the app opens again. Choose Later and it installs when you
            next exit from the tray.</p>
         <div class="buttons"><button id="updateNow" class="default">Restart now</button><button id="updateLater">Later</button></div>

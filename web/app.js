@@ -1248,18 +1248,40 @@ function makeDraggable(win, handle) {
   });
 }
 
-/** Desktop app only: says when a new version has been downloaded. */
+/** Desktop app only: shows a new version being downloaded, and says when it is ready. */
 function setupUpdate() {
   const update = window.win95Desktop && window.win95Desktop.update;
   if (!update) return;
-  const show = (version) => {
-    if (!version) return;
-    $('#updateVersion').textContent = version;
-    $('#update').classList.remove('hidden');
+  let hidden = ''; // the state and version the user pressed Hide for
+  const bar = $('#updating .bar');
+  const mb = (n) => (n / 1048576).toFixed(1);
+  const show = ({ state, version, bytes, total }) => {
+    const busy = state === 'downloading';
+    $('#updating').classList.toggle('hidden', !(busy || state === 'failed') || hidden === state + version);
+    $('#updatingHide').onclick = () => { hidden = state + version; $('#updating').classList.add('hidden'); };
+    if (busy) {
+      const percent = total ? Math.floor((bytes / total) * 100) : 0;
+      $('#updatingText').textContent = `Downloading version ${version}...`;
+      $('#updatingBytes').textContent = total ? `${mb(bytes)} of ${mb(total)} MB (${percent}%)` : 'Starting...';
+      bar.setAttribute('aria-valuenow', percent);
+      bar.firstElementChild.style.width = percent + '%';
+    } else if (state === 'failed') {
+      $('#updatingText').textContent = `Version ${version} could not be downloaded.`;
+      $('#updatingBytes').textContent = 'It is tried again later, or when you reopen the app.';
+    }
+    bar.classList.toggle('hidden', !busy);
+    if (state === 'ready') {
+      $('#updateVersion').textContent = version;
+      $('#update').classList.remove('hidden');
+    }
   };
-  $('#updateNow').addEventListener('click', () => update.restart());
+  $('#updateNow').addEventListener('click', () => {
+    $('#updateReadyText').textContent = 'Installing... The app closes, a progress window appears, and the app opens again.';
+    $('#updateNow').disabled = $('#updateLater').disabled = true;
+    setTimeout(() => update.restart(), 1200); // long enough to read that
+  });
   $('#updateLater').addEventListener('click', () => $('#update').classList.add('hidden'));
-  update.onReady(show);
+  update.onState(show);
   update.status().then(show);
 }
 

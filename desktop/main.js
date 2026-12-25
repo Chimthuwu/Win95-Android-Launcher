@@ -3,7 +3,7 @@ const path = require('path');
 const installServer = require('./install-server');
 const { findPhones } = require('./discover');
 const { createAgent } = require('./remote/agent');
-const { startUpdates } = require('./update');
+const { startUpdates, updateText } = require('./update');
 const { createPhoneControl } = require('./phone');
 const { BriefcaseSync } = require('./briefcase/sync');
 const { WsBriefcaseTransport } = require('./briefcase/transport');
@@ -35,13 +35,14 @@ let briefcaseStatus = null;
 let remoteStatusText = 'Win95 Launcher Bridge';
 let quitting = false; // true only for an explicit Exit: closing the window just hides it
 let hideNotified = false;
-let update = ''; // the version that is downloaded and waiting
+let update = { state: 'none', version: '' }; // see update.js
 let restart = null; // restarts into it
 
 /** Tray tooltip: remote-control state plus My Briefcase state, on one line each. */
 function refreshTrayTip() {
   if (!tray) return;
   const parts = [remoteStatusText];
+  if (updateText(update)) parts.push(updateText(update));
   if (briefcaseStatus) parts.push(`My Briefcase: ${briefcaseStatus.text}`);
   tray.setToolTip(parts.join('\n'));
 }
@@ -62,7 +63,8 @@ function trayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Win95 Launcher Bridge', click: openEditor },
-    ...(update ? [{ label: `Restart to update to ${update}`, click: () => { quitting = true; restart(); } }] : []),
+    ...(updateText(update) ? [{ label: updateText(update), enabled: false }] : []),
+    ...(update.state === 'ready' ? [{ label: `Restart to update to ${update.version}`, click: () => { quitting = true; restart(); } }] : []),
     { type: 'separator' },
     { label: briefcaseStatus ? `My Briefcase: ${briefcaseStatus.text}` : 'My Briefcase: starting…', enabled: false },
     briefcaseStatus && briefcaseStatus.state === 'syncing'
@@ -82,11 +84,23 @@ function briefcaseChanged(status) {
   if (editor && !editor.isDestroyed()) editor.webContents.send('briefcase-status', status);
 }
 
-function updateReady(version) {
-  update = version;
-  trayMenu();
-  if (editor && !editor.isDestroyed()) editor.webContents.send('update-ready', version);
-  else if (tray) tray.displayBalloon({ title: 'Windows Update', content: `Version ${version} is ready. Open the app to restart and update.` });
+function updateChanged(next) {
+  const before = update;
+  update = next;
+  // The menu closes when it is replaced, so not for every few bytes.
+  if (updateText(before) !== updateText(next) || before.state !== next.state) { trayMenu(); refreshTrayTip(); }
+  const open = editor && !editor.isDestroyed();
+  if (open) editor.webContents.send('update-state', next);
+  showUpdateOnTaskbar();
+  if ((open && editor.isVisible()) || !tray || before.state === next.state) return;
+  if (next.state === 'downloading') tray.displayBalloon({ title: 'Windows Update', content: `Downloading version ${next.version}. Point at this icon to see how far it is.` });
+  if (next.state === 'ready') tray.displayBalloon({ title: 'Windows Update', content: `Version ${next.version} is ready. Open the app to restart and update.` });
+}
+
+/** The green bar in the taskbar button; 2 is "busy, no idea how far". */
+function showUpdateOnTaskbar() {
+  if (!editor || editor.isDestroyed()) return;
+  editor.setProgressBar(update.state !== 'downloading' ? -1 : update.total ? update.bytes / update.total : 2);
 }
 
 function createWindow() {
@@ -118,6 +132,7 @@ function createWindow() {
 
   win.loadFile(path.join(webDir(), 'index.html'));
   editor = win;
+  showUpdateOnTaskbar();
   agent.attach(win.webContents);
   // Closing the window is not exiting: hide to the tray and let background sync
   // (My Briefcase, phone remote control) carry on. Only Exit — tray, or app.quit()
@@ -247,7 +262,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('phone-start', (_e, address) => phone.start(address));
   ipcMain.handle('phone-pair', (_e, address, code) => phone.pair(address, code));
   createTray();
-  if (app.isPackaged) restart = startUpdates(updateReady);
+  if (app.isPackaged) restart = startUpdates(updateChanged);
   try { await agent.resume(); } catch (e) { console.error('Phone remote control:', e.message); }
   // A sign-in launch goes straight to the tray (sync already running above);
   // a manual launch opens the editor as always.

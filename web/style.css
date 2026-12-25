@@ -218,6 +218,13 @@ button.small { min-width: 0; padding: 3px 8px; }
 .bar { height: 18px; margin-top: 4px; padding: 2px; }
 .bar > div { height: 100%; width: 0; background: var(--navy); }
 
+/* ---- Windows Update (desktop app) ---- */
+#updating { position: fixed; right: 12px; bottom: 52px; width: 320px; z-index: 45; }
+#updating p { margin: 0 0 8px; }
+.blocks { height: 20px; padding: 3px; }
+.blocks > div { background: repeating-linear-gradient(90deg, var(--navy) 0 10px, transparent 10px 12px); }
+.updatingFoot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
+
 /* ---- start-screen taskbar ---- */
 #connect { position: relative; gap: 16px 44px; flex-wrap: wrap; padding-bottom: 52px; overflow: auto; align-content: safe center; }
 #connect > .window:not(#startMenu), .stack > .window { position: relative; max-width: 100%; }
