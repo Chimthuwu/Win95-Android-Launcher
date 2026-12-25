@@ -58,7 +58,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 - Reuse: `FileTransfer` op queue, `WinKind` window stack, `Art` pixel assets.
 - Benefit: the current sync is silent; users can't tell progress from a hang. Effort: medium.
 
-**Batch 3.3 — Find Files (new)**
+**Batch 3.3 — Find Files (new)** — *implemented 2026-12-26; still to be tried on a phone (steps 8 and 18 in `todo.md`). Pinning a result to the desktop was left out: there are no file shortcuts yet. Next: Batch 3.4.*
 - Index-free search over the storage root (name + date + size filters), presented as the classic Find window; results can be opened, pinned, or shown in folder.
 - Reuse: `Files.kt` browse, `Explorer.kt` list UI. Effort: small-medium. No background service (Android restrictions respected).
 
@@ -112,7 +112,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 2. **Transfer activity window (3.2)** — *done 2026-12-26* — converts every silent sync into visible, interruptible progress; the most requested-feeling gap for daily use. Effort: medium; reuses the op queue + window system.
 3. **Layout safety net: auto-arrange + layout backup/restore (3.1)** — *done 2026-12-26* — cheap insurance that makes users willing to customise at all. Effort: small.
 4. **Multiple trusted PCs (4.1)** — the single most common real-world constraint of the current one-PC design (desktop + laptop). Effort: medium; must not weaken pairing (new entries always via on-screen code on the same network).
-5. **Find Files (3.3)** — genuine daily utility, high nostalgia value, near-zero risk, reuses existing UI kit. Effort: small-medium.
+5. **Find Files (3.3)** — *done 2026-12-26* — genuine daily utility, high nostalgia value, near-zero risk, reuses existing UI kit. Effort: small-medium.
 
 ## Practical next implementation prompt
 

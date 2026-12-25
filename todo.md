@@ -183,6 +183,17 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - Checked in simulation (not in the repo): the windows in both orientations, and the real phone server with the real
   PC sync engine over a socket: 12 MB, cancel, stays paused, Update All finishes it.
 
+## Done (2026-12-26): Batch 3.3 (Find Files)
+- Start > Find > Files or Folders... (the old program search is Find > Programs...), and Find... in a folder's menu.
+- `FileFind.kt` (names, filters, the walk; pure), `FindSession.kt` (one search at a time, results, sorting),
+  `FindController.kt` (what is filled in), `ui/FindFilesWindow.kt`.
+- Only shared storage, as in My Documents: no hidden files, no links, no Android/data or Android/obb.
+- Limits, each said when reached: 5,000 results, 500,000 files, 64 folders deep; text in the first 1 MB of a file and
+  256 MB altogether, plain text files only.
+- Results use Explorer's own menu (Rename and Delete go through the same boxes and the Recycle Bin). There is no Copy
+  or Cut, as My Documents doesn't have them either; they would need a batch of their own, with Paste.
+- Checked in simulation (not in the repo): menus, tabs, search, sort, Stop, open, containing folder, both orientations.
+
 ## Acceptance run before the first release
 Every device check still open, in one order that needs each thing set up once. About an hour. Nothing of it has been
 done on a phone yet.
@@ -200,7 +211,8 @@ done on a phone yet.
 6. Display Properties, also on its side: Back Up to Downloads and to Drive, move things, Restore, Undo Restore.
    Restore a photo: refused. On a second phone: icons of missing programs stay and work once installed.
 7. Notepad: type, at once press Home, swipe the launcher away: the text is there.
-8. My Documents: rename notes.txt to Notes.txt, and a folder likewise.
+8. My Documents: rename notes.txt to Notes.txt, and a folder likewise. Find > Files or Folders: all of C:\ with results
+   coming in, Stop, *.jpg of the last month, a word in a .txt; hold a result > Open Containing Folder, Rename, Delete.
 9. Media Player: local music (drag, tap, both ends, paused, after locking), a streaming app and a podcast at 1.5x,
    skipping while holding the thumb, live radio (no thumb), two players at once, notification access off and on.
 
@@ -223,6 +235,7 @@ done on a phone yet.
 17. Start > Programs, Settings > Display (says what is selected); minimize, taskbar button, close goes back to Start.
 18. My Documents: into a folder, up, a file's menu, Rename, Delete > No: nothing behind the box can be reached, and the
     focus returns to the file. My Computer > File: choose desktop icons.
+    Find: tabs, fields and boxes say what they are, the end of a search is said once, Actions > Open containing folder.
 19. Active Desktop: headings, fold one, volume and track position by volume keys; silent while music plays.
 20. Copying window: says what starts, ends and fails, not every file; the bar has a percentage; the paper is silent.
 21. Network Neighborhood: fields say their caption and text, the code is spelled, Wi-Fi off says "Disconnected".
