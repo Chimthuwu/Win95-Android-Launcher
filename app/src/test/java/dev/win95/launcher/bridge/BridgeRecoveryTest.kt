@@ -9,8 +9,11 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 
-private const val HOME = "192.168.1.1|192.168.1.0/24|192.168.1.1"
-private const val CAFE = "10.0.0.1|10.0.0.0/24|10.0.0.1"
+private const val STOCK_ROUTER = "192.168.1.1|192.168.1.0/24|192.168.1.1"
+private val HOME = LocalNetwork("7:100", STOCK_ROUTER)
+/** The same settings on another connection: home again, or somebody else's router. */
+private val LOOK_ALIKE = LocalNetwork("7:101", STOCK_ROUTER)
+private val CAFE = LocalNetwork("7:102", "10.0.0.1|10.0.0.0/24|10.0.0.1")
 
 class BridgeRecoveryTest {
 
@@ -82,7 +85,8 @@ class BridgeRecoveryTest {
         assertEquals("the server is only open when ON", state == BridgeState.ON, phone.isOpen)
     }
 
-    @Test fun aBriefDropClosesAndComesBackWithoutThePc() {
+    @Test fun theSameConnectionComesBackWithoutThePc() {
+        // Mobile data takes over for a moment; the Wi-Fi itself never disconnects.
         on()
         phone.pc = Proof.NO_ANSWER
         link.network(null)
@@ -152,54 +156,120 @@ class BridgeRecoveryTest {
         link.network(CAFE)
         phone.pass(3_600_000)
         link.network(null)
-        link.network(HOME)
+        link.network(LOOK_ALIKE)
+        phone.pass(1_000)
+        assertEquals(1, phone.asked.size)
+        check(BridgeState.ON)
+        // From then on that connection is the trusted one.
+        assertEquals(LOOK_ALIKE, link.home)
+        link.network(null)
+        link.network(LOOK_ALIKE)
         phone.pass(1_000)
         assertEquals(1, phone.asked.size)
         check(BridgeState.ON)
     }
 
-    @Test fun aLookAlikeNetworkStaysClosed() {
-        // A café whose router has the same addresses as the one at home, reached over mobile data.
-        for (answer in listOf(Proof.NO_ANSWER, Proof.REFUSED)) {
+    @Test fun aLookAlikeStaysClosedHoweverSoonItComes() {
+        for (gone in listOf(0L, 1L, 5_000L, 3_600_000L)) for (answer in listOf(Proof.NO_ANSWER, Proof.REFUSED)) {
             val p = Phone().apply { pc = answer }
             val l = BridgeRecovery(p)
             l.enableHere(HOME)
             l.network(null)
-            p.pass(BridgeRecovery.GRACE_MS + 1)
-            l.network(HOME)
+            p.pass(gone)
+            l.network(LOOK_ALIKE)
+            assertFalse(p.isOpen)
             p.pass(allAttempts)
             assertEquals(BridgeState.STOPPED, l.state)
             assertEquals(1, p.opens)
+            assertEquals(HOME, l.home)
         }
     }
 
-    @Test fun aLookAlikeRightAfterAnotherNetworkNeedsProofToo() {
+    @Test fun switchingStraightToALookAlikeClosesAtOnce() {
         on()
-        phone.pc = Proof.NO_ANSWER
-        link.network(CAFE)
-        link.network(HOME)
-        phone.pass(1_000)
+        phone.pc = null
+        link.network(LOOK_ALIKE)
+        check(BridgeState.RECONNECTING)
+        phone.pass(allAttempts)
         assertEquals(1, phone.asked.size)
         check(BridgeState.RECONNECTING)
     }
 
-    @Test fun withoutAPairedPcALongAbsenceAsksTheUser() {
+    @Test fun rapidSwitchingNeverOpensOnTheWrongNetwork() {
+        on()
+        phone.pc = null
+        repeat(10) {
+            link.network(LOOK_ALIKE)
+            phone.pass(1_000)
+            link.network(CAFE)
+            phone.pass(1_000)
+        }
+        // Every answer comes too late: the phone has moved on.
+        phone.asked.forEach { it(Proof.CONFIRMED) }
+        check(BridgeState.OTHER_NETWORK)
+        assertEquals(1, phone.opens)
+        assertEquals(HOME, link.home)
+    }
+
+    @Test fun anAnswerCountsOnce() {
+        on()
+        phone.pc = null
+        link.network(LOOK_ALIKE)
+        phone.pass(1_000)
+        phone.asked[0](Proof.NO_ANSWER)
+        phone.asked[0](Proof.NO_ANSWER)
+        phone.pass(2_000)
+        assertEquals(2, phone.asked.size)
+        phone.asked[0](Proof.CONFIRMED) // the first question is over
+        check(BridgeState.RECONNECTING)
+        phone.asked[1](Proof.CONFIRMED)
+        check(BridgeState.ON)
+    }
+
+    @Test fun theSameConnectionWithOtherSettingsIsNotTrusted() {
+        on()
+        link.network(HOME.copy(config = CAFE.config))
+        phone.pass(allAttempts)
+        check(BridgeState.OTHER_NETWORK)
+    }
+
+    @Test fun withoutAPairedPcTheUserDecides() {
         phone.paired = false
         on()
         link.network(null)
-        phone.pass(BridgeRecovery.GRACE_MS + 1)
-        link.network(HOME)
-        phone.pass(1_000)
+        link.network(LOOK_ALIKE)
+        phone.pass(24 * 3_600_000L)
         check(BridgeState.UNSURE)
-        assertTrue(link.enableHere(HOME))
+        assertTrue(link.enableHere(LOOK_ALIKE))
         check(BridgeState.ON)
+        assertEquals(LOOK_ALIKE, link.home)
+    }
+
+    @Test fun aVpnIsNotMistakenForTheNetworkBelowIt() {
+        val wifi = BridgeGuard.Link(100, STOCK_ROUTER)
+        val otherWifi = BridgeGuard.Link(101, STOCK_ROUTER)
+        val vpn = BridgeGuard.Link(200, "10.8.0.0/24", vpn = true)
+        val mobile = BridgeGuard.Link(300, null)
+        assertEquals(wifi, BridgeGuard.pick(wifi, listOf(wifi)))
+        assertEquals(null, BridgeGuard.pick(mobile, listOf(wifi)))
+        assertEquals(null, BridgeGuard.pick(null, listOf(wifi)))
+        // The VPN stays up while the Wi-Fi below it changes: the pick changes too.
+        assertEquals(100L, BridgeGuard.pick(vpn, listOf(wifi))!!.handle)
+        assertEquals(101L, BridgeGuard.pick(vpn, listOf(otherWifi))!!.handle)
+        assertFalse(BridgeGuard.pick(vpn, listOf(wifi)) == wifi)
+        assertEquals(null, BridgeGuard.pick(vpn, listOf(wifi, otherWifi)))
+        assertEquals(null, BridgeGuard.pick(vpn, emptyList()))
+    }
+
+    @Test fun trustedNetworksAreSavedWhole() {
+        assertEquals(HOME, LocalNetwork.decode(HOME.encode()))
+        for (old in listOf(null, "", STOCK_ROUTER, "\n$STOCK_ROUTER")) assertEquals(null, LocalNetwork.decode(old))
     }
 
     @Test fun attemptsBackOffAndEnd() {
         on()
         phone.pc = Proof.NO_ANSWER
-        link.network(CAFE)
-        link.network(HOME)
+        link.network(LOOK_ALIKE)
         phone.pass(allAttempts - 1)
         check(BridgeState.RECONNECTING)
         phone.pass(24 * 3_600_000L)
@@ -216,8 +286,7 @@ class BridgeRecoveryTest {
     @Test fun nudgesAreLimited() {
         on()
         phone.pc = Proof.REFUSED
-        link.network(CAFE)
-        link.network(HOME)
+        link.network(LOOK_ALIKE)
         phone.pass(1_000)
         check(BridgeState.STOPPED)
         repeat(50) { link.nudge() }
@@ -254,13 +323,12 @@ class BridgeRecoveryTest {
     @Test fun aLateAnswerAfterSwitchingOffOrLeavingIsIgnored() {
         on()
         phone.pc = null
-        link.network(CAFE)
-        link.network(HOME)
+        link.network(LOOK_ALIKE)
         phone.pass(1_000)
         link.network(CAFE)
         phone.asked[0](Proof.CONFIRMED)
         check(BridgeState.OTHER_NETWORK)
-        link.network(HOME)
+        link.network(LOOK_ALIKE)
         phone.pass(1_000)
         link.disable()
         phone.asked[1](Proof.CONFIRMED)
@@ -273,30 +341,37 @@ class BridgeRecoveryTest {
         phone.pc = Proof.NO_ANSWER
         link.network(null)
         link.network(CAFE)
-        link.network(HOME)
+        link.network(LOOK_ALIKE)
         phone.pass(allAttempts)
         assertFalse(BridgeState.OFF in phone.states)
         assertEquals(HOME, link.home)
     }
 
-    @Test fun aRestartOnlyOpensOnTheTrustedNetwork() {
-        link.resume(HOME, wasAway = false, network = CAFE)
-        phone.pass(allAttempts)
-        check(BridgeState.OTHER_NETWORK)
-        link.network(HOME)
-        phone.pass(1_000)
-        check(BridgeState.ON)
-        assertEquals(1, phone.asked.size)
+    @Test fun aRestartOnTheSameConnectionJustOpens() {
+        for (paired in listOf(true, false)) {
+            val p = Phone(paired)
+            val l = BridgeRecovery(p)
+            l.resume(HOME, HOME)
+            p.pass(1_000)
+            assertEquals(BridgeState.ON, l.state)
+            assertTrue(p.asked.isEmpty())
+        }
     }
 
-    @Test fun aRestartWithoutAPairedPc() {
-        for ((wasAway, expected) in listOf(false to BridgeState.ON, true to BridgeState.UNSURE)) {
-            val p = Phone(paired = false)
-            val l = BridgeRecovery(p)
-            l.resume(HOME, wasAway, HOME)
-            p.pass(1_000)
-            assertEquals(expected, l.state)
-        }
+    @Test fun aRestartElsewhereDoesNot() {
+        link.resume(HOME, CAFE)
+        phone.pass(allAttempts)
+        check(BridgeState.OTHER_NETWORK)
+        phone.pc = Proof.NO_ANSWER
+        link.network(LOOK_ALIKE)
+        phone.pass(allAttempts)
+        check(BridgeState.STOPPED)
+        val browserOnly = Phone(paired = false)
+        val l = BridgeRecovery(browserOnly)
+        l.resume(HOME, LOOK_ALIKE)
+        browserOnly.pass(allAttempts)
+        assertEquals(BridgeState.UNSURE, l.state)
+        assertEquals(0, browserOnly.opens)
     }
 
     @Test fun switchedOnWithoutWifiGoesOffOnTheFirstNetwork() {
@@ -317,7 +392,7 @@ class BridgeRecoveryTest {
             phone.pass(1_000)
         }
         check(BridgeState.ON)
-        phone.pass(60_000)
+        phone.pass(90_000) // 29 times 59 seconds open, and the rest
         check(BridgeState.OFF)
         assertTrue(phone.switchedOff!!.contains("30 minutes"))
     }

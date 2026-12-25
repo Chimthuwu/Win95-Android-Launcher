@@ -18,13 +18,33 @@ enum class BridgeState {
 }
 
 /**
+ * One connection to one local network. [config] is its addresses and DNS, which another router can
+ * have as well. [session] names the connection itself: Android keeps it while the phone stays
+ * connected, also when roaming between access points, and never gives it to a later connection.
+ */
+data class LocalNetwork(val session: String, val config: String) {
+    fun encode(): String = "$session\n$config"
+
+    companion object {
+        /** Null for anything else, such as what development builds saved before there was a session. */
+        fun decode(text: String?): LocalNetwork? {
+            val parts = text?.split('\n') ?: return null
+            return if (parts.size == 2 && parts.none { it.isEmpty() }) LocalNetwork(parts[0], parts[1]) else null
+        }
+    }
+}
+
+/**
  * Decides when the PC connection's server may be open. The connection isn't encrypted, so:
- *  - it closes the moment the phone leaves the network it was switched on for;
- *  - it opens again by itself only on that same network. Two routers can look alike from here
- *    (same addresses and DNS), so a look-alike is only believed after an absence shorter than
- *    [GRACE_MS] with no other network in between; after that the paired PC has to prove, signed
- *    with the pairing code, that it's there;
+ *  - it closes the moment the phone leaves the connection it was switched on for;
+ *  - it opens again by itself on that very same connection (say, after mobile data took over for a
+ *    moment). A new connection to a network that looks the same proves nothing, however soon it
+ *    comes: the paired PC has to answer over it, signed with the pairing code, or the user has to
+ *    say so;
  *  - it goes off after [IDLE_MS] with no PC connected.
+ * The PC's answer shows that somebody who knows the pairing code is reachable there right now. It
+ * doesn't identify the network itself: a device on the PC's network that passes messages on could
+ * still stand in between.
  * No Android classes, so it's unit-tested. Everything runs on one (the main) thread.
  */
 class BridgeRecovery(private val env: Env) {
@@ -49,7 +69,6 @@ class BridgeRecovery(private val env: Env) {
 
     companion object {
         const val IDLE_MS = 30 * 60 * 1000L
-        const val GRACE_MS = 30 * 1000L
         /** Waits before each attempt; after the last one it's [BridgeState.STOPPED]. */
         val BACKOFF_MS = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 30_000L)
         /** [nudge] starts a new round at most this often. */
@@ -58,15 +77,14 @@ class BridgeRecovery(private val env: Env) {
 
     var state = BridgeState.OFF
         private set
-    /** The network the user switched the connection on for; null if that wasn't Wi-Fi or Ethernet. */
-    var home: String? = null
+    /** The connection that is trusted; null if it was switched on without Wi-Fi or Ethernet. */
+    var home: LocalNetwork? = null
         private set
-    private var current: String? = null
+    private var current: LocalNetwork? = null
     private var clients = 0
 
     private var attempt = 0
-    private var needsProof = false
-    private var leftAt = 0L
+    private var closedAt = 0L
     private var roundEnded = 0L
     private var idleSince = 0L
     private var cancelTimer: (() -> Unit)? = null
@@ -75,7 +93,7 @@ class BridgeRecovery(private val env: Env) {
     private var epoch = 0
 
     /** The user switched it on: trust the network the phone is on now. False if no port is free. */
-    fun enableHere(network: String?): Boolean {
+    fun enableHere(network: LocalNetwork?): Boolean {
         if (state == BridgeState.ON) return true
         drop()
         if (!env.open()) {
@@ -90,14 +108,13 @@ class BridgeRecovery(private val env: Env) {
         return true
     }
 
-    /** The launcher started with the connection switched on. [wasAway]: it was closed when the last run ended. */
-    fun resume(trusted: String, wasAway: Boolean, network: String?) {
+    /** The launcher started with the connection switched on, last trusting [trusted]. */
+    fun resume(trusted: LocalNetwork, network: LocalNetwork?) {
         if (state != BridgeState.OFF) return
         home = trusted
         current = null
-        needsProof = wasAway || env.canProve()
-        leftAt = env.now()
-        idleSince = env.now()
+        closedAt = env.now()
+        idleSince = closedAt
         set(BridgeState.WAITING)
         network(network)
     }
@@ -115,26 +132,29 @@ class BridgeRecovery(private val env: Env) {
     /** Drops all pending work without touching the state: the launcher is closing. */
     fun release() = drop()
 
-    /** The phone's network now ([BridgeGuard.identity]); repeats of the same one are ignored. */
-    fun network(id: String?) {
-        if (state == BridgeState.OFF || id == current) return
-        current = id
-        if (home == null) {
+    /** The phone's connection now ([BridgeGuard.pick]); repeats of the same one are ignored. */
+    fun network(now: LocalNetwork?) {
+        if (state == BridgeState.OFF || now == current) return
+        current = now
+        val trusted = home
+        if (trusted == null) {
             disable()
             env.onSwitchedOff("Turned off because the phone joined a network. Turn it on again to use it here.")
             return
         }
-        if (id == home) return startRound()
         val wasOpen = state == BridgeState.ON
         drop()
-        if (id != null) needsProof = true
         if (wasOpen) {
-            leftAt = env.now()
-            if (clients > 0) idleSince = leftAt
+            closedAt = env.now()
+            if (clients > 0) idleSince = closedAt
             clients = 0
             env.close()
         }
-        set(if (id == null) BridgeState.WAITING else BridgeState.OTHER_NETWORK)
+        when {
+            now == null -> set(BridgeState.WAITING)
+            now.config == trusted.config -> startRound()
+            else -> set(BridgeState.OTHER_NETWORK)
+        }
     }
 
     /** The launcher came to the front: a good moment to try again after giving up. */
@@ -158,7 +178,6 @@ class BridgeRecovery(private val env: Env) {
     private fun startRound() {
         drop()
         attempt = 0
-        if (env.now() - leftAt > GRACE_MS) needsProof = true
         set(BridgeState.RECONNECTING)
         schedule()
     }
@@ -171,14 +190,14 @@ class BridgeRecovery(private val env: Env) {
     }
 
     private fun step() {
-        if (!needsProof) return openAgain()
+        val here = current
+        if (here != null && here == home) return openAgain()
         if (!env.canProve()) return set(BridgeState.UNSURE)
         val asked = ++epoch
         env.prove { proof ->
             if (asked == epoch) when (proof) {
                 Proof.CONFIRMED -> {
-                    needsProof = false
-                    idleSince = env.now()
+                    home = here
                     openAgain()
                 }
                 Proof.NO_ANSWER -> failed()
@@ -188,7 +207,11 @@ class BridgeRecovery(private val env: Env) {
     }
 
     private fun openAgain() {
-        if (env.open()) opened() else failed()
+        if (!env.open()) return failed()
+        // The idle clock stands still while the connection is closed.
+        val away = env.now() - closedAt
+        idleSince = if (away >= IDLE_MS) env.now() else idleSince + away
+        opened()
     }
 
     private fun failed() {
@@ -202,7 +225,6 @@ class BridgeRecovery(private val env: Env) {
     }
 
     private fun opened() {
-        needsProof = false
         clients = 0
         set(BridgeState.ON)
         watchIdle()

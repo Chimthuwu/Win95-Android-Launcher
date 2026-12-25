@@ -105,7 +105,7 @@ private fun BridgeStatus(vm: LauncherViewModel) {
         BridgeState.WAITING -> "Disconnected. Reconnects when the phone is back on your Wi-Fi."
         BridgeState.OTHER_NETWORK -> "Disconnected: this is a different network. Reconnects when the phone is back on your own."
         BridgeState.RECONNECTING -> "Reconnecting..."
-        BridgeState.STOPPED -> "Disconnected: couldn't reconnect to your PC. Check that Win95 Launcher Bridge is running on it."
+        BridgeState.STOPPED -> "Disconnected: couldn't reconnect to your PC. Check that Win95 Launcher Bridge is running on it, or choose Use here if this is your own Wi-Fi."
         BridgeState.UNSURE -> "Disconnected. This looks like your Wi-Fi, but the phone can't be sure. Use the PC connection here?"
     }
     W95Text(text, size = 13.sp, color = if (state == BridgeState.OFF) Color(0xFFB00000) else W95.Black, maxLines = 4)
@@ -114,7 +114,10 @@ private fun BridgeStatus(vm: LauncherViewModel) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             W95Button(onClick = { vm.toggleBridge(false) }, minWidth = 76.dp) { W95Text("Turn off") }
             when (state) {
-                BridgeState.STOPPED -> W95Button(onClick = { vm.retryBridge() }, minWidth = 76.dp) { W95Text("Try again") }
+                BridgeState.STOPPED -> {
+                    W95Button(onClick = { vm.toggleBridge(true) }, minWidth = 76.dp) { W95Text("Use here") }
+                    W95Button(onClick = { vm.retryBridge() }, minWidth = 76.dp) { W95Text("Try again") }
+                }
                 BridgeState.UNSURE -> W95Button(onClick = { vm.toggleBridge(true) }, minWidth = 76.dp) { W95Text("Use here") }
                 else -> {}
             }

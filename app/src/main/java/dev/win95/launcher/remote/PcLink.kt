@@ -27,6 +27,16 @@ import javax.crypto.spec.SecretKeySpec
 object PcLink {
     const val PORT = 8195
     const val CODE_LENGTH = 16
+    /**
+     * Sends a question over one particular network. Otherwise a VPN back home could carry it to the
+     * PC from anywhere, and the answer would say nothing about the network the phone is on.
+     */
+    interface Via {
+        /** Not connected yet. */
+        fun socket(): Socket
+        fun resolve(host: String): InetAddress
+    }
+
     private const val DISCOVERY = "WIN95-PC?1"
     private const val MAX_REPLY = 256 * 1024
 
@@ -196,10 +206,11 @@ object PcLink {
         bridgeToken: String,
         deviceKey: String? = null,
         deviceName: String = "",
+        via: Via? = null,
     ): Paired? {
         val message = JSONObject().put("port", bridgePort).put("token", bridgeToken)
         if (deviceKey != null) message.put("device", JSONObject().put("key", deviceKey).put("name", deviceName))
-        val (nonce, reply) = ask(host, port, code, "link", "box", seal(code, message.toString()), expect = "linked")
+        val (nonce, reply) = ask(host, port, code, "link", "box", seal(code, message.toString()), expect = "linked", via = via)
         val box = reply.optString("box")
         if (box.isEmpty()) return null
         return try {
@@ -220,15 +231,20 @@ object PcLink {
      * One signed question and answer. The PC's reply is signed over the SDP it sends back, or over
      * what we sent if it sends none. Blocks: call off the main thread.
      */
-    private fun ask(host: String, port: Int, code: String, kind: String, field: String, value: String, expect: String): Pair<String, JSONObject> {
+    private fun ask(host: String, port: Int, code: String, kind: String, field: String, value: String, expect: String, via: Via? = null): Pair<String, JSONObject> {
         val nonce = ByteArray(16).also { SecureRandom().nextBytes(it) }.hex()
         val request = JSONObject()
             .put("t", kind)
             .put("nonce", nonce)
             .put(field, value)
             .put("mac", mac(code, kind, nonce, value))
-        val line = Socket().use { socket ->
-            socket.connect(InetSocketAddress(host, port), 4000)
+        val address = if (via == null) InetSocketAddress(host, port) else {
+            val ip = via.resolve(host)
+            if (!HOME_ADDRESS.matches(ip.hostAddress.orEmpty())) throw IOException("The PC's address isn't on a home network.")
+            InetSocketAddress(ip, port)
+        }
+        val line = (via?.socket() ?: Socket()).use { socket ->
+            socket.connect(address, 4000)
             socket.soTimeout = 15000
             socket.getOutputStream().apply {
                 write((request.toString() + "\n").toByteArray(Charsets.UTF_8))

@@ -45,6 +45,7 @@ import dev.win95.launcher.bridge.BridgeHost
 import dev.win95.launcher.bridge.BridgeItem
 import dev.win95.launcher.bridge.BridgeRecovery
 import dev.win95.launcher.bridge.BridgeState
+import dev.win95.launcher.bridge.LocalNetwork
 import dev.win95.launcher.bridge.MdnsResponder
 import dev.win95.launcher.bridge.MiniWebSocketServer
 import dev.win95.launcher.remote.RemoteActivity
@@ -77,9 +78,8 @@ private const val KEY_PC_CLOUD = "pc_cloud"
 private const val KEY_PC_MACS = "pc_macs"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
-/** The network the PC connection was switched on for, and whether it was closed when last seen (secrets). */
+/** The connection the PC connection is trusted on (LocalNetwork; kept with the secrets). */
 private const val KEY_BRIDGE_HOME = "bridge_home"
-private const val KEY_BRIDGE_AWAY = "bridge_away"
 /** Settings file for the pairing code; excluded from backups (res/xml/backup_rules*.xml). */
 private const val SECRET_PREFS = "win95_secret"
 private const val KEY_BRIDGE_ALIAS = "bridge_alias"
@@ -1271,13 +1271,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleBridge(on: Boolean) {
         bridgeError = null
         if (!on) return bridgeGuard.disable()
-        if (bridgeGuard.enableHere()) {
-            // Trusted from now on, also after a restart; null when the phone isn't on Wi-Fi.
-            secrets.edit().putString(KEY_BRIDGE_HOME, bridgeGuard.recovery.home).apply()
-        } else {
-            bridgeError = "Couldn't open a network port."
-        }
+        if (!bridgeGuard.enableHere()) bridgeError = "Couldn't open a network port."
+        // Again, for when it was on already.
+        saveTrustedNetwork()
     }
+
+    /** Null (nothing to go back to) when it was switched on without Wi-Fi. */
+    private fun saveTrustedNetwork() =
+        secrets.edit().putString(KEY_BRIDGE_HOME, bridgeGuard.recovery.home?.encode()).apply()
 
     /** Tries again after the launcher gave up on the PC. */
     fun retryBridge() = bridgeGuard.recovery.tryAgain()
@@ -1287,24 +1288,22 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** At start: only ever opens again on the network it was switched on for. */
     private fun resumeBridge() {
-        val home = secrets.getString(KEY_BRIDGE_HOME, null)
+        val home = LocalNetwork.decode(secrets.getString(KEY_BRIDGE_HOME, null))
         if (home == null) {
             prefs.edit().putBoolean(KEY_BRIDGE_ON, false).apply()
             bridgeError = "The PC connection is off: it doesn't know which Wi-Fi to trust. Turn it on again at home."
             return
         }
-        bridgeGuard.resume(home, wasAway = secrets.getBoolean(KEY_BRIDGE_AWAY, false))
+        bridgeGuard.resume(home)
     }
 
     private fun bridgeStateChanged(state: BridgeState) {
         Diag.d("PC connection: $state")
         bridgeState = state
         prefs.edit().putBoolean(KEY_BRIDGE_ON, state != BridgeState.OFF).apply()
-        secrets.edit().putBoolean(KEY_BRIDGE_AWAY, state != BridgeState.ON).apply()
-        if (state == BridgeState.OFF) {
-            bridgeGuard.unwatch()
-            secrets.edit().remove(KEY_BRIDGE_HOME).apply()
-        }
+        if (state == BridgeState.OFF) bridgeGuard.unwatch()
+        // Trust moves along with a new connection once that has been proved.
+        if (state == BridgeState.ON || state == BridgeState.OFF) saveTrustedNetwork()
     }
 
     /** The PC paired earlier, or null (the name is only saved once pairing has worked). */
@@ -1315,17 +1314,23 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Links with the PC paired earlier. Its answer is signed with the pairing code, so it proves
-     * this is the PC's network, and the PC learns this phone's address again.
+     * Links with the PC paired earlier, over the Wi-Fi the phone is on and nothing else. Its answer
+     * is signed with the pairing code over a random number made for this question, so an old answer
+     * is no use; the bridge's own code travels encrypted. The PC learns this phone's address again.
      */
     private fun askSavedPc(bridgePort: Int, done: (BridgeRecovery.Proof) -> Unit) {
         val pc = savedPc() ?: return done(BridgeRecovery.Proof.NO_ANSWER)
         val token = bridgeToken
+        val network = bridgeGuard.localNetwork() ?: return done(BridgeRecovery.Proof.NO_ANSWER)
+        val via = object : dev.win95.launcher.remote.PcLink.Via {
+            override fun socket() = java.net.Socket().also { network.bindSocket(it) }
+            override fun resolve(host: String): java.net.InetAddress = network.getByName(host)
+        }
         viewModelScope.launch {
             val proof = withContext(Dispatchers.IO) {
                 try {
                     val key = runCatching { dev.win95.launcher.remote.DeviceKey.publicKey }.getOrNull()
-                    dev.win95.launcher.remote.PcLink.link(pc.host, pc.port, pc.code, bridgePort, token, key, Build.MODEL)
+                    dev.win95.launcher.remote.PcLink.link(pc.host, pc.port, pc.code, bridgePort, token, key, Build.MODEL, via)
                     BridgeRecovery.Proof.CONFIRMED
                 } catch (e: dev.win95.launcher.remote.PcLink.Refused) {
                     BridgeRecovery.Proof.REFUSED

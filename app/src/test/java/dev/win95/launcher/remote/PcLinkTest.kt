@@ -69,6 +69,46 @@ class PcLinkTest {
         assertFalse(box.contains("WXYZ".toByteArray().joinToString("") { "%02x".format(it.toInt()) }))
     }
 
+    private fun linked(request: JSONObject, code: String = CODE) = JSONObject()
+        .put("t", "linked")
+        .put("mac", PcLink.mac(code, "linked", request.getString("nonce"), request.getString("box")))
+
+    @Test fun aRecordedAnswerDoesNotWorkTwice() {
+        var recorded = JSONObject()
+        fakePc({ linked(it).also { r -> recorded = r } }) { port -> PcLink.link("127.0.0.1", port, CODE, 8095, "WXYZ-2345") }
+        fakePc({ recorded }) { port ->
+            assertThrows(PcLink.Refused::class.java) { PcLink.link("127.0.0.1", port, CODE, 8095, "WXYZ-2345") }
+        }
+    }
+
+    @Test fun ourOwnQuestionSentBackIsNoAnswer() = fakePc({ JSONObject().put("t", "linked").put("mac", it.getString("mac")) }) { port ->
+        assertThrows(PcLink.Refused::class.java) { PcLink.link("127.0.0.1", port, CODE, 8095, "WXYZ-2345") }
+    }
+
+    @Test fun aProofIsNotAcceptedFromADifferentCode() = fakePc({ linked(it, "ZZZZZZZZZZZZZZZZ") }) { port ->
+        assertThrows(PcLink.Refused::class.java) { PcLink.link("127.0.0.1", port, CODE, 8095, "WXYZ-2345") }
+    }
+
+    private class OnlyVia(val address: String) : PcLink.Via {
+        var sockets = 0
+        override fun socket() = java.net.Socket().also { sockets++ }
+        override fun resolve(host: String): java.net.InetAddress = java.net.InetAddress.getByName(address)
+    }
+
+    @Test fun aProofUsesTheGivenNetworkOnly() {
+        val via = OnlyVia("127.0.0.1")
+        fakePc({ linked(it) }) { port -> PcLink.link("pc.local", port, CODE, 8095, "WXYZ-2345", via = via) }
+        assertEquals(1, via.sockets)
+    }
+
+    @Test fun aProofIsNeverAskedForOutsideAHomeNetwork() {
+        for (address in listOf("203.0.113.5", "100.101.1.2", "2001:db8::1")) {
+            val via = OnlyVia(address)
+            assertThrows(java.io.IOException::class.java) { PcLink.link("pc", 8195, CODE, 8095, "WXYZ-2345", via = via) }
+            assertEquals(0, via.sockets)
+        }
+    }
+
     @Test fun aRefusalCarriesThePcsReason() = fakePc({ JSONObject().put("t", "error").put("message", "Wrong pairing code.") }) { port ->
         val e = assertThrows(PcLink.Refused::class.java) { PcLink.offer("127.0.0.1", port, CODE, "OFFER") }
         assertEquals("Wrong pairing code.", e.message)
