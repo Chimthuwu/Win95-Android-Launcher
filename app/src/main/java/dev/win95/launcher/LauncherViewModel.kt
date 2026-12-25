@@ -146,6 +146,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val update = WindowsUpdate(this, ctx)
     /** Start > Find > Files or Folders (FindController.kt). */
     val find = FindController(this)
+    private val clipboard = AndroidClipboard(ctx)
+    /** Start > Programs > Accessories (Accessories.kt). */
+    val calculator = CalculatorController(prefs, clipboard) { text, icon -> message("Calculator", text, icon) }
+    val charMap = CharMapController(clipboard)
     /** What is being copied, and the Copying... windows (TransferController.kt). */
     val copying = TransferController(this) { bridge }
     /** Backing up and restoring the desktop layout (LayoutController.kt). */
@@ -180,6 +184,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     var startOpen by mutableStateOf(false)
         private set
+    /** The open submenu; "programs/accessories" is one within another. */
     var startSub by mutableStateOf<String?>(null)
     var contextMenu by mutableStateOf<ContextMenu?>(null)
         private set
@@ -2115,6 +2120,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 openAndroidSettings()
                 return true
             }
+            "calc", "calc.exe", "calculator" -> {
+                openWindow(WinKind.Calculator)
+                return true
+            }
+            "charmap", "charmap.exe", "character map" -> {
+                openWindow(WinKind.CharMap)
+                return true
+            }
             "winver" -> {
                 about()
                 return true
@@ -2168,8 +2181,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeWindow(id: Int) {
-        if (windows.any { it.id == id && it.kind == WinKind.FindFiles }) find.close()
+        windows.filter { it.id == id }.forEach { letGo(it.kind) }
         windows.removeAll { it.id == id }
+    }
+
+    /** What some windows keep while they are open, minimized or not. */
+    private fun letGo(kind: WinKind) = when (kind) {
+        WinKind.FindFiles -> find.close()
+        WinKind.Calculator -> calculator.close()
+        WinKind.CharMap -> charMap.close()
+        else -> Unit
     }
 
     fun minimizeWindow(id: Int) {
@@ -2202,15 +2223,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun shutDown() {
         closeMenus()
+        windows.forEach { letGo(it.kind) }
         windows.clear()
-        find.close()
         screen = ScreenMode.SafeToTurnOff
     }
 
     fun restart() {
         closeMenus()
+        windows.forEach { letGo(it.kind) }
         windows.clear()
-        find.close()
         screen = ScreenMode.Booting
         viewModelScope.launch {
             delay(2600)
@@ -2220,8 +2241,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dosMode() {
         closeMenus()
+        windows.forEach { letGo(it.kind) }
         windows.clear()
-        find.close()
         screen = ScreenMode.Dos
     }
 
@@ -2237,6 +2258,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             contextMenu != null -> contextMenu = null
             programsBarShown -> programsBarShown = false
             activeDesktopShown -> activeDesktopShown = false
+            startSub?.contains('/') == true -> startSub = startSub?.substringBefore('/')
             startOpen -> closeMenus()
             screen == ScreenMode.Booting -> Unit
             screen != ScreenMode.Desktop -> wake()

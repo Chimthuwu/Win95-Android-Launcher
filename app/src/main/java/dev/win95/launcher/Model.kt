@@ -76,6 +76,8 @@ sealed class WinKind(val title: String) {
     data object Run : WinKind("Run")
     data object Find : WinKind("Find: Programs")
     data object FindFiles : WinKind("Find: All Files")
+    data object Calculator : WinKind("Calculator")
+    data object CharMap : WinKind("Character Map")
     /** Chooses the folder to look in. */
     data object FindBrowse : WinKind("Browse for Folder")
     data object ShutDown : WinKind("Shut Down Windows")

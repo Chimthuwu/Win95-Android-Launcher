@@ -370,25 +370,6 @@ private fun DropButton(vm: LauncherViewModel, name: String, open: ((List<MenuEnt
     ) { W95Text("▼", size = 10.sp) }
 }
 
-/** One of a few, in a drop-down list. */
-@Composable
-private fun Choice(vm: LauncherViewModel, name: String, value: String, entries: List<MenuEntry>) {
-    val below = remember { arrayOf(Offset.Zero) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(34.dp)
-            .onGloballyPositioned { below[0] = it.positionInRoot() + Offset(0f, it.size.height.toFloat()) }
-            .press(role = Role.DropdownList, clickLabel = "Choose") { vm.showContext(below[0], entries) }
-            .semantics { contentDescription = name; stateDescription = value }
-            .bevel(raised = false, fill = W95.White),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        W95Text(value, modifier = Modifier.weight(1f).padding(horizontal = 4.dp).unread())
-        Box(Modifier.width(26.dp).fillMaxHeight().bevel(raised = true).unread(), contentAlignment = Alignment.Center) { W95Text("▼", size = 10.sp) }
-    }
-}
-
 /** The classic tabs: the chosen one a little higher, and open to the page below. */
 @Composable
 private fun W95Tabs(names: List<String>, chosen: Int, choose: (Int) -> Unit, page: @Composable ColumnScope.() -> Unit) {

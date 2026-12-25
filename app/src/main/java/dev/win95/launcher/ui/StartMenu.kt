@@ -47,6 +47,7 @@ import dev.win95.launcher.LauncherViewModel
 import dev.win95.launcher.MenuItem
 import dev.win95.launcher.MenuSeparator
 import dev.win95.launcher.MsgIcon
+import dev.win95.launcher.R
 import dev.win95.launcher.WinKind
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
@@ -60,6 +61,8 @@ private val MAIN_WIDTH = 230.dp
 private val MAIN_COMPACT = 52.dp
 private val MAIN_ROW = 54.dp
 private val SUB_ROW = 46.dp
+private const val ACCESSORIES = "programs/accessories"
+private val ACCESSORIES_ICON = ResArt(R.drawable.w95_folder_programs)
 
 const val HELP_TEXT = "Tap an icon to open it.\n\n" +
     "Press and hold an icon, then drag it to move it. Let go without dragging to get its menu.\n\n" +
@@ -77,6 +80,8 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
     val topLimitPx = with(density) { statusTop.toPx() }.roundToInt()
     val itemTops = remember { mutableStateMapOf<String, Float>() }
     var mainWidth by remember { mutableIntStateOf(0) }
+    // Where a submenu's own submenu goes: its right edge and its top.
+    val beside = remember { intArrayOf(0, 0) }
 
     Box(
         modifier
@@ -117,7 +122,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
         // ---- submenu, placed beside the item that opened it and clamped to the screen. Wide style: it
         // keeps its full width and slides left over the main menu where needed, as Windows 95 did at
         // the screen edge. Narrow: it always sits beside the Start menu.
-        val sub = vm.startSub
+        val sub = vm.startSub?.substringBefore('/')
         val narrow = vm.programsMenuStyle != ProgramsMenuStyle.Wide
         if (sub != null) {
             Box(
@@ -133,10 +138,33 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
                     val itemTop = (itemTops[sub] ?: 0f).roundToInt()
                     val y = minOf(itemTop, c.maxHeight - placeable.height).coerceAtLeast(topLimitPx)
                     val x = if (narrow) mainWidth else minOf(mainWidth, c.maxWidth - placeable.width).coerceAtLeast(0)
+                    beside[0] = x + placeable.width
+                    beside[1] = y
                     layout(c.maxWidth, c.maxHeight) { placeable.place(x, y) }
                 }
             ) {
-                SubMenu(vm, sub)
+                Box(Modifier.unread(vm.startSub != sub)) { SubMenu(vm, sub) }
+            }
+        }
+        if (vm.startSub == ACCESSORIES) {
+            // Beside Programs, or over it as far right as it goes.
+            Box(
+                Modifier.layout { measurable, c ->
+                    val p = measurable.measure(c.copy(minWidth = 0, minHeight = 0))
+                    layout(c.maxWidth, c.maxHeight) {
+                        p.place(minOf(beside[0], c.maxWidth - p.width).coerceAtLeast(0), minOf(beside[1], c.maxHeight - p.height).coerceAtLeast(0))
+                    }
+                }
+            ) {
+                W95MenuList(
+                    listOf(
+                        MenuItem("Calculator", Art.calculator) { vm.openWindow(WinKind.Calculator) },
+                        MenuItem("Character Map", Art.charMap) { vm.openWindow(WinKind.CharMap) },
+                    ),
+                    onDismiss = {},
+                    rowHeight = SUB_ROW,
+                    layer = Layer.submenu(ACCESSORIES),
+                )
             }
         }
     }
@@ -152,7 +180,8 @@ private fun StartRow(
     hasSub: Boolean,
     onClick: () -> Unit = {},
 ) {
-    val compact = vm.programsMenuStyle == ProgramsMenuStyle.Narrow && vm.startSub != null
+    val open = vm.startSub?.substringBefore('/')
+    val compact = vm.programsMenuStyle == ProgramsMenuStyle.Narrow && open != null
     MenuRow(
         label = if (compact) "" else label,
         icon = icon,
@@ -160,14 +189,14 @@ private fun StartRow(
         rowHeight = MAIN_ROW,
         textSize = 17.sp,
         hasArrow = hasSub && !compact,
-        highlighted = vm.startSub == key,
+        highlighted = open == key,
         name = if (compact) label else null,
         start = if (key == "programs") Layer.START else null,
-        state = if (!hasSub) null else if (vm.startSub == key) "Submenu open" else "Submenu closed",
+        state = if (!hasSub) null else if (open == key) "Submenu open" else "Submenu closed",
         modifier = Modifier.onGloballyPositioned { tops[key] = it.positionInRoot().y },
         onClick = {
             if (hasSub) {
-                vm.startSub = if (vm.startSub == key) null else key
+                vm.startSub = if (open == key) null else key
             } else {
                 vm.startSub = null
                 onClick()
@@ -236,7 +265,12 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
 @Composable
 private fun ProgramsMenu(vm: LauncherViewModel) {
     Column(Modifier.readerPane("Programs").bevel(raised = true).width(272.dp)) {
-        MenuRow("Windows Explorer", start = Layer.submenu("programs"), icon = Art.computer, iconSize = 28.dp, rowHeight = SUB_ROW) {
+        val open = vm.startSub == ACCESSORIES
+        MenuRow(
+            "Accessories", start = Layer.submenu("programs"), icon = ACCESSORIES_ICON, iconSize = 28.dp, rowHeight = SUB_ROW, hasArrow = true,
+            highlighted = open, state = if (open) "Submenu open" else "Submenu closed",
+        ) { vm.startSub = if (open) "programs" else ACCESSORIES }
+        MenuRow("Windows Explorer", icon = Art.computer, iconSize = 28.dp, rowHeight = SUB_ROW) {
             vm.openWindow(WinKind.MyComputer)
         }
         MenuRow("MS-DOS Prompt", icon = Art.dos, iconSize = 28.dp, rowHeight = SUB_ROW) { vm.dosMode() }

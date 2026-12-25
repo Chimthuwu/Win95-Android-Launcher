@@ -92,6 +92,20 @@ object IconRes {
  * To swap one, change its source in tools/icons.py and run it again.
  */
 object Art {
+    val calculator = PixelArt(
+        listOf(
+            "................", ".kkkkkkkkkkkkk..", ".kggggggggggdk..", ".kgnnnnnnnnndk..", ".kgnccccccnndk..", ".kgnnnnnnnnndk..",
+            ".kggggggggggdk..", ".kgrwgwwgwwgdk..", ".kgmdgddgddgdk..", ".kggggggggggdk..", ".kgrwgwwgwwgdk..", ".kgmdgddgddgdk..",
+            ".kggggggggggdk..", ".kgrwgwwguugdk..", ".kddddddddddkk..", ".kkkkkkkkkkkkk..",
+        )
+    )
+    val charMap = PixelArt(
+        listOf(
+            "kkkkkkkkkkkkkkk.", "knnnnnnnnnnnnnk.", "kwwwwwgwwwwwwwk.", "kwwuwwgwrrrwwwk.", "kwuwuwgwrwwrwwk.", "kwuuuwgwrrrwwwk.",
+            "kwuwuwgwrwwrwwk.", "kwuwuwgwrrrwwwk.", "kwwwwwgwwwwwwwk.", "kgggggggggggggk.", "kwwfffgwwpppwwk.", "kwfwwwgwpwwwpwk.",
+            "kwfwwwgwpwwwpwk.", "kwfwwwgwwpwpwwk.", "kwwfffgwppwppwk.", "kkkkkkkkkkkkkkk.",
+        )
+    )
     val flag = ResArt(R.drawable.w95_flag)
     val remotePc = ResArt(R.drawable.w95_remote_pc)
     val mine = ResArt(R.drawable.w95_mine)

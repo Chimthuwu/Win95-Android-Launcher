@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -456,7 +458,8 @@ fun ContextMenuLayer(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         // How far down the line with the open menu is.
         var lineAt by remember { mutableStateOf(0f) }
         Layout(content = {
-            Box {
+            // A list longer than the screen scrolls.
+            Box(Modifier.verticalScroll(rememberScrollState())) {
                 W95MenuList(
                     menu.entries,
                     onDismiss = { vm.closeContext() },

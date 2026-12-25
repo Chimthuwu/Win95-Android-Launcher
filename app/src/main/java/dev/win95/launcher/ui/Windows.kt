@@ -80,6 +80,8 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Run -> Art.run
     WinKind.Find, WinKind.FindFiles -> Art.find
     WinKind.FindBrowse -> Art.folder
+    WinKind.Calculator -> Art.calculator
+    WinKind.CharMap -> Art.charMap
     WinKind.ShutDown -> Art.shutdown
     WinKind.DateTime -> Art.controlPanel
     WinKind.Network -> Art.network
@@ -123,8 +125,8 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
         for ((index, win) in vm.windows.toList().withIndex()) {
             key(win.id) {
                 // lives outside the `if` so a window keeps its position across minimise/restore
-                // (Find is as big as the screen lets it be: no room for stepping aside)
-                var offset by remember { mutableStateOf(if (win.kind == WinKind.FindFiles) IntOffset.Zero else IntOffset((win.id % 4) * 22, (win.id % 4) * 26 - 30)) }
+                // (These are as big as the screen lets them be: no room for stepping aside)
+                var offset by remember { mutableStateOf(if (win.kind == WinKind.FindFiles || win.kind == WinKind.CharMap || win.kind == WinKind.Calculator) IntOffset.Zero else IntOffset((win.id % 4) * 22, (win.id % 4) * 26 - 30)) }
                 if (!win.minimized) {
                     val close = { vm.closeWindow(win.id) }
                     W95Window(
@@ -140,8 +142,14 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             .align(Alignment.Center)
                             .unread(dialog && win.id != focused)
                             .offset { offset }
-                            // Find puts its results beside the rest where there is room.
-                            .widthIn(max = if (win.kind == WinKind.FindFiles) 760.dp else 380.dp)
+                            // Some have a second layout for where there is room.
+                            .widthIn(
+                                max = when (win.kind) {
+                                    WinKind.FindFiles, WinKind.CharMap -> 760.dp
+                                    WinKind.Calculator -> if (vm.calculator.machine.scientific) 620.dp else 300.dp
+                                    else -> 380.dp
+                                }
+                            )
                             .fillMaxWidth(0.94f)
                             .pointerInput(win.id) {
                                 // any touch inside a window raises it (and doesn't consume the touch)
@@ -157,6 +165,8 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Run -> RunContent(vm, close)
                             WinKind.Find -> FindContent(vm)
                             WinKind.FindFiles -> FindFilesContent(vm)
+                            WinKind.Calculator -> CalculatorContent(vm)
+                            WinKind.CharMap -> CharMapContent(vm)
                             WinKind.FindBrowse -> FindBrowseContent(vm, close)
                             WinKind.ShutDown -> ShutDownContent(vm, close)
                             WinKind.DateTime -> DateTimeContent(close)
