@@ -759,6 +759,13 @@ function qrImage(text, cell) {
   return qr.createDataURL(cell, 0);
 }
 
+/** In the desktop app the download code belongs to "Set up another phone" once there is a phone. */
+function showInstall() {
+  const how = $('#pairHow');
+  const wanted = !window.win95Desktop || how.open;
+  $('#install').classList.toggle('hidden', !($('#install').dataset.ready && wanted));
+}
+
 // Where the APK can be downloaded from, if anywhere:
 //  * Electron: the desktop app serves it on the Wi-Fi network and tells us the URL (preload.js).
 //  * Hosted on https (windows-95.pages.dev): the APK is published next to this page.
@@ -787,7 +794,8 @@ async function setupInstall() {
   $('#installLink').href = url;
   $('#installLink').textContent = url.length > 40 ? 'Direct link' : url;
   $('#installWhere').textContent = where;
-  $('#install').classList.remove('hidden');
+  $('#install').dataset.ready = '1';
+  showInstall();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1359,7 +1367,26 @@ function setupPair() {
   if (!remote) return;
   $('#pair').classList.remove('hidden');
   $('#phoneForm').classList.add('hidden');
+  // The codes are for setting a phone up: out of the way as soon as there is one.
+  const how = $('#pairHow');
+  const known = { list: false, briefcase: false };
+  let before = null;
+  const showCodes = () => {
+    const has = known.list || known.briefcase;
+    if (has === before) return; // what the user opened or closed stays so
+    before = has;
+    how.classList.toggle('first', !has);
+    how.open = !has;
+    showInstall();
+  };
+  how.addEventListener('toggle', showInstall);
+  const briefcase = window.win95Desktop.briefcase;
+  const briefcaseSays = (s) => { known.briefcase = !!(s && s.paired); showCodes(); };
+  briefcase.onStatus(briefcaseSays);
+  briefcase.status().then(briefcaseSays);
   const showStatus = (s) => {
+    known.list = s.devices.length > 0;
+    showCodes();
     $('#pairOn').checked = s.enabled;
     $('#pairDetails').classList.toggle('hidden', !s.enabled);
     $('#pairNew').classList.toggle('hidden', !s.enabled);
@@ -1400,7 +1427,7 @@ function setupPair() {
   remote.onPhone(link);
   remote.phone().then(link);
   $('#pairOn').addEventListener('change', (e) => remote.enable(e.target.checked));
-  $('#pairNew').addEventListener('click', () => remote.newCode());
+  $('#pairNew').addEventListener('click', () => { how.open = true; remote.newCode(); });
   $('#anywhereOn').addEventListener('change', (e) => remote.anywhere(e.target.checked));
 }
 

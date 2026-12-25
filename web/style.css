@@ -218,7 +218,8 @@ button.small { min-width: 0; padding: 3px 8px; }
 .bar { height: 18px; margin-top: 4px; padding: 2px; }
 .bar > div { height: 100%; width: 0; background: var(--navy); }
 
-#controlSetup summary { cursor: pointer; margin: 8px 0; }
+#pairHow.first summary { display: none; }
+#pairHow summary, #controlSetup summary { cursor: pointer; margin: 8px 0; }
 
 /* ---- Windows Update (desktop app) ---- */
 #updating { position: fixed; right: 12px; bottom: 52px; width: 320px; z-index: 45; }

@@ -80,6 +80,7 @@ class BriefcaseSync {
       root: this.root,
       paused: this.paused,
       connected: !!(this.remote.isConnected && this.remote.isConnected()),
+      paired: !!this.remote.target,
       conflicts: this.conflicts.map((c) => ({ path: c.path, conflictPath: c.conflictPath, kind: c.kind })),
       lastSyncAt: this.lastSyncAt,
       error: this.lastError,

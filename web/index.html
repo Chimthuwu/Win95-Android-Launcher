@@ -39,12 +39,14 @@
       <div id="pair" class="body hidden">
         <label class="check"><input type="checkbox" id="pairOn"> Allow my phone to connect to this PC</label>
         <div id="pairDetails" class="hidden">
+          <details id="pairHow" open><summary>Set up another phone</summary>
           <p>On the phone, open <b>Network Neighborhood</b>, press <b>Scan QR code</b> and point it here:</p>
           <div class="qr sunken"><img id="pairQr" alt="QR code that connects your phone to this PC" width="180" height="180"></div>
           <p class="hint">No camera? Pick <b id="pairName"></b> on the phone, type this code and press <b>Connect</b>:</p>
           <div id="pairCode" class="paircode sunken"></div>
           <p class="hint">Same Wi-Fi only (this PC is <span id="pairAddress"></span>). Windows must have
              that network set to <b>Private</b>.</p>
+          </details>
         </div>
         <div id="pairAnywhere" class="hidden">
           <label class="check"><input type="checkbox" id="anywhereOn"> Also allow from anywhere (internet)</label>
@@ -133,7 +135,7 @@
     <div id="install" class="window hidden" style="width: 260px">
       <div class="titlebar drag"><span class="title">Install on your phone</span></div>
       <div class="body">
-        <p>Point your phone's camera at this code to download the launcher.</p>
+        <p>No launcher on the phone yet? Point its camera at this code to download it.</p>
         <div class="qr sunken"><img id="installQr" alt="QR code for the launcher download" width="200" height="200"></div>
         <p class="hint"><span id="installWhere"></span> <a id="installLink" href="#">Direct link</a></p>
         <p class="hint">If Android asks, allow your browser to install apps. Then press Home and pick
