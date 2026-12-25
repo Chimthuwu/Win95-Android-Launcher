@@ -52,6 +52,7 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 - **Confidence:** high (code path), medium (device repro).
 
 ### D2 — BridgeGuard trips on transient Wi-Fi blips and stays off — **P2**
+- **Status (2026-12-25): fixed in code, unit-tested; not yet checked on a device.** `BridgeRecovery` closes the server on leaving and reopens it on the trusted network. The text below describes the code before the fix.
 - **File:** `app/src/main/java/dev/win95/launcher/bridge/BridgeGuard.kt` (network callback handling).
 - **Evidence:** The guard tracks the *default* network. A momentary Wi-Fi drop makes the default network cellular (identity `null` → `trip("left the Wi-Fi")`), which disables the bridge and clears `KEY_BRIDGE_ON`; returning to the home Wi-Fi does not re-enable it. The README's claim that "a brief drop and reconnect to the same Wi-Fi doesn't count as a different network" is optimistic — the default-network callback *does* fire for the interim cellular network.
 - **Consequence:** Everyday Wi-Fi blips (router reconnect, roaming) silently switch the bridge off; the user must re-enable it manually the next time they want to edit from the PC.
@@ -60,6 +61,7 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 - **Confidence:** high (mechanism), medium (live repro).
 
 ### D3 — `BridgeGuard.identity()` network equivalence defeats the safety trip — **P2**
+- **Status (2026-12-25): partly addressed with D2.** Reopening after more than 30 s away, or after another network, needs the paired PC's signed answer. Still open: moving straight from home to a look-alike network, or within 30 s, isn't noticed.
 - **File:** `BridgeGuard.kt` (`identity()`: gateway + subnet + DNS).
 - **Evidence:** Two different Wi-Fi networks with the same gateway/subnet mask and DNS servers (e.g. two stock-router networks from the same ISP, or a repeater with the same config) produce identical identities, so the "shut the bridge down when you leave home" trip never fires on the foreign network.
 - **Consequence:** The unencrypted `ws://` bridge stays enabled on a network it was never meant for. Mitigations still apply: all operations require the pairing token (constant-time compare, 5-strikes/60 s per-IP lockout, 8-second unauthenticated idle cutoff), so exposure is probing + lockout abuse rather than data access — but the guard is the layer users rely on to not think about this.
@@ -205,7 +207,7 @@ Summarised here; full benefit/effort/priority analysis in `docs/PRODUCT_ROADMAP.
 
 **Batch 1 — P1/P2 correctness (1 session)**
 1. **Done 2026-12-25 (device check pending)** — D1 (+S1): never streak-prune without positive confirmation; work-profile ids require an explicit removed/unavailable callback. Tests in `AppCatalogTest`.
-2. D2: debounce the BridgeGuard "left the Wi-Fi" trip; auto-restore on home-identity return. Test with capability-flap doubles.
+2. **Done 2026-12-25 (device check pending)** — D2: debounce the BridgeGuard "left the Wi-Fi" trip; auto-restore on home-identity return. Test with capability-flap doubles.
 3. D4: download size cap + SHA-256 from `version.json` + partial-file cleanup.
 
 **Batch 2 — security hardening & docs (1 session)**

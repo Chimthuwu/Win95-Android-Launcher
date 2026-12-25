@@ -70,7 +70,7 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - docs/PROJECT_AUDIT.md + docs/PRODUCT_ROADMAP.md written (uncommitted by design — audit task forbade commit/push).
 - Verified: desktop tests 78 pass; relay tests 11 pass; Android unit tests 92 tests / 88 pass / exactly the 4 known Windows-only failures (reproduced; classified as environment limitations: Windows rename-replace + symlink privilege).
 - Top findings: D1 (P1) streak-prune can drop work-profile/temporarily-unavailable app shortcuts; D2 (P2) BridgeGuard trips on Wi-Fi blips and stays off; D3 identity-equivalence; D4 updater download lacks size cap/checksum; D9 no Gradle wrapper committed (local builds need manual Gradle 8.9; SDK lives at Z:\Android\Sdk, JDK 17 at C:\Program Files\Java\jdk-17).
-- Next per roadmap: ~~Batch 1.1 (prune safety)~~ → 1.2 (guard debounce) → 1.3 (download integrity).
+- Next per roadmap: ~~Batch 1.1 (prune safety)~~ → ~~1.2 (guard debounce)~~ → 1.3 (download integrity).
 
 ## Done (2026-12-25): charging bolt + Batch 1.1 (audit D1/S1)
 - Tray battery: pixel lightning bolt while charging; starts from the sticky battery broadcast.
@@ -78,8 +78,9 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
   says not installed (hidden/disabled apps still count as installed). Work apps: that answer plus an
   `onPackageRemoved` report for that same profile, with the profile running and unlocked.
 - Failed/paused/locked profiles keep their known apps; missing shortcuts stay visible and deletable.
-- Known limits: a work app uninstalled while the launcher isn't running keeps its icon until it is
-  deleted by hand. An installed app whose update drops its launcher icon can look uninstalled.
+- Known limit: an app uninstalled while the launcher isn't running keeps its icon until it is
+  deleted by hand (closed later the same day: own apps need a removal report too, because an app whose
+  update drops its launcher icon looks uninstalled).
 - Tests: 102 run, 98 pass, the same 4 Windows-only failures. Signed release APK built locally.
 - NOT RELEASED: pushed with [skip ci], because CI deploys every push to main to the live site. The
   next push without it publishes this too.
@@ -87,3 +88,20 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
   work profile, Refresh 4+ times, resume: icons, folders, Quick Launch intact; (3) disable an app in
   Settings, Refresh: icon stays; (4) update an app: icon stays; (5) uninstall an app: icon goes;
   (6) uninstall only the work copy of an app: only that icon goes.
+
+## Done (2026-12-25): Batch 1.2, PC connection resilience (audit D2)
+- `bridge/BridgeRecovery.kt` (pure, `BridgeRecoveryTest`, 21 cases) decides; `BridgeGuard` only watches
+  the network. States: ON, WAITING, OTHER_NETWORK, RECONNECTING, STOPPED, UNSURE, OFF.
+- Leaving the network closes the server at once; switch, pairing and trusted network are kept. Back on
+  it: within 30 s and no other network between, a match is enough; else the paired PC must answer a
+  signed `link` (silent on the PC). 6 attempts, 1-30 s apart, then again when the launcher is opened.
+- Without a paired PC (browser only) a longer absence asks "Use here", since nothing can prove it.
+- The trusted network is in the secret prefs. Updating from an older build with the connection on turns
+  it off once, because that build never recorded a network.
+- Tests: 125 run, 121 pass, the same 4 Windows-only failures. Signed release APK built locally.
+- NOT RELEASED: still pushed with [skip ci]; the head commit of every push needs it until release.
+- Still to check on a phone: (1) toggle Wi-Fi off/on within 30 s: PC editor and briefcase reconnect;
+  (2) the same after a few minutes, PC on: reconnects; PC off: ends "Disconnected", works again after
+  starting the PC and pressing Home; (3) join another Wi-Fi or hotspot: port 8095 closed there, back
+  home it reconnects; (4) Turn off during "Reconnecting...": stays off; (5) restart the launcher at
+  home and away; (6) with a VPN on; (7) update an app so its icon goes: shortcut stays.

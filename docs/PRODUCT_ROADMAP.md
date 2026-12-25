@@ -6,14 +6,15 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 
 ## Phase 1 — Reliability and security (do first)
 
-**Batch 1.1 — Shortcuts must not disappear on their own (audit D1/S1, P1)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`). Next: Batch 1.2.*
+**Batch 1.1 — Shortcuts must not disappear on their own (audit D1/S1, P1)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`).*
 - Never prune a shortcut on the 3-miss streak alone: require a positive "package really gone" check (`PackageManager.getPackageInfo` / `LauncherApps` resolve), and for work-profile ids (`@…`) require an explicit removed/unavailable callback.
 - Commit partial catalogues only when every profile that was queried succeeded (treat failed profiles as "unknown", not "missing").
 - Reuse: `AppCatalog.kt` prune logic, `missingStreaks`, `AppCatalogTest` patterns.
 - Done when: a work profile paused across arbitrarily many refreshes keeps its shortcuts; a truly uninstalled app's shortcut still disappears.
 - Verify: new `AppCatalogTest` cases; on-device work-profile toggle when a phone is available.
 
-**Batch 1.2 — BridgeGuard that survives real Wi-Fi (D2, P2)**
+**Batch 1.2 — BridgeGuard that survives real Wi-Fi (D2, P2)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`). Next: Batch 1.3.*
+- As built: no grace with the server open. It closes at once and reopens by itself, so a running session reconnects rather than continues.
 - Debounce the "left the Wi-Fi" trip (e.g. 20–30 s grace with a reconnect re-check); auto-restore the bridge when the home identity returns within that window.
 - Keep the fail-closed behaviour for genuinely different networks.
 - Reuse: `BridgeGuard.kt` callback plumbing; add a capability-flap test double.
@@ -115,7 +116,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 
 ## Practical next implementation prompt
 
-*(Done 2026-12-25; the next batch is 1.2.)*
+*(Done 2026-12-25, as is 1.2; the next batch is 1.3.)*
 
 > In `Z:\GITHUB\_APPS\Win95 Android Launcher` (branch `main`), implement **Batch 1.1 from docs/PRODUCT_ROADMAP.md**: stop streak-based pruning from ever removing a shortcut whose package is still resolvable. Concretely: in `AppCatalog.kt`/`LauncherViewModel.kt`, before a streak prune, positively confirm the package is gone via `PackageManager.getPackageInfo` (and for work-profile ids starting with `@`, prune only on an explicit removed/unavailable package callback, never on streaks alone); treat a failed per-profile catalogue load as "profile unknown" so a partial list never counts as evidence of removal. Add unit tests to `AppCatalogTest.kt` covering: (a) three consecutive misses with the package still installed → shortcut retained; (b) confirmed uninstall → shortcut pruned; (c) work-profile id missing across refreshes with no removal callback → retained. Keep all existing behaviour otherwise, run `gradle :app:testDebugUnitTest` and the desktop suite unchanged, and commit as `fix(launcher): never prune shortcuts for packages that still exist`.
 

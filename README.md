@@ -145,7 +145,9 @@ Off by default. Turn it on in Start -> Settings -> Network..., then enter the ad
 the desktop app. All state is one JSON config (`Config.kt`) stored in SharedPreferences; the PC edits that
 same document, so what the preview shows is what the phone has. Security model: pairing code (8 random
 characters), lockout after 5 wrong tries, size/connection/idle limits before and after login. **The
-connection is not encrypted** - use it on a network you trust. The server lives in the launcher process,
+connection is not encrypted** - use it on a network you trust. It is only open on the network it was
+switched on for: elsewhere it closes, and back there it reconnects by itself (after more than 30 seconds
+away only once the paired PC has answered, signed with the pairing code). The server lives in the launcher process,
 so it stops if Android kills the launcher.
 
 ## Known gaps / ideas
