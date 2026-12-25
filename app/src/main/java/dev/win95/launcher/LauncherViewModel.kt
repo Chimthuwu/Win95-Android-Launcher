@@ -1,5 +1,7 @@
 package dev.win95.launcher
 
+import android.widget.Toast
+import android.os.Bundle
 import android.app.ActivityManager
 import android.app.Application
 import android.app.DownloadManager
@@ -2033,6 +2035,30 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun openAndroidSettings() {
         closeMenus()
         start(Intent(Settings.ACTION_SETTINGS), "Control Panel")
+    }
+
+    /**
+     * The way to Android's Wireless debugging, which lets the PC's Control Phone in; it is buried deep.
+     * Only the user can switch it on, so this opens the right page and a toast says what to press there.
+     */
+    fun openPcControlSettings() {
+        closeMenus()
+        val developer = Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
+        val wireless = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val hint: String
+        val page: Intent
+        if (developer) {
+            hint = if (wireless) "Tap the words Wireless debugging, then Pair device with QR code" else "Turn on USB debugging, then plug in the cable"
+            page = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            // Not official, but Settings scrolls to this line and lights it up; where it doesn't, the page just opens.
+            val line = if (wireless) "toggle_adb_wireless" else "enable_adb"
+            page.putExtra(":settings:fragment_args_key", line)
+            page.putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", line) })
+        } else {
+            hint = "Tap Build number 7 times (Samsung: in Software information). Then come back and press the button again"
+            page = Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
+        }
+        if (start(page, "Developer options")) Toast.makeText(ctx, hint, Toast.LENGTH_LONG).show()
     }
 
     fun openHomeSettings() {

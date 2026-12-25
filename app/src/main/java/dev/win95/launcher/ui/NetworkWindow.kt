@@ -148,6 +148,12 @@ private fun LinkedContent(vm: LauncherViewModel, pc: LauncherViewModel.LinkedPc)
         W95Button(onClick = { vm.unlinkPc() }, minWidth = 76.dp) { W95Text("Disconnect") }
         W95Button(onClick = { vm.controlPc() }, isDefault = true) { W95Text("Control PC") }
     }
+    Spacer(Modifier.height(10.dp))
+    W95Text("To control this phone from the PC, press Control Phone there, then this, and scan its code:", size = 13.sp, maxLines = 4)
+    Spacer(Modifier.height(4.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        W95Button(onClick = { vm.openPcControlSettings() }) { W95Text("Let PC control phone...") }
+    }
 }
 
 /** The PC paired earlier, reachable over the internet. */
