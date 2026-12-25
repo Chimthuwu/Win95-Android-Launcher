@@ -83,6 +83,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Network -> Art.network
     WinKind.SetHome -> Art.flag
     WinKind.Update -> Art.computer
+    WinKind.LayoutRestore -> Art.help
     WinKind.Icons -> Art.controlPanel
     WinKind.Explorer -> Art.folder
     WinKind.Briefcase -> ResArt(R.drawable.w95_folder_briefcase)
@@ -108,7 +109,7 @@ fun MsgIcon.art(): PixelArt = when (this) {
 }
 
 /** A box that is all about its one message: a screen reader starts with that, not with the title. */
-private val WinKind.startsAtText get() = this is WinKind.Message || this is WinKind.Delete || this is WinKind.FolderDelete
+private val WinKind.startsAtText get() = this is WinKind.LayoutRestore || this is WinKind.Message || this is WinKind.Delete || this is WinKind.FolderDelete
 
 /** All open windows, stacked in order (last = on top). Minimised ones are simply not drawn. */
 @Composable
@@ -155,6 +156,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Network -> NetworkContent(vm, close)
                             WinKind.SetHome -> SetHomeContent(vm, close)
                             WinKind.Update -> UpdateContent(vm, close)
+                            WinKind.LayoutRestore -> LayoutRestoreContent(vm, Layer.window(win.id), close)
                             WinKind.Icons -> IconsContent(vm, close)
                             WinKind.Explorer -> ExplorerContent(vm)
                             WinKind.Briefcase -> BriefcaseContent(vm)

@@ -1,6 +1,10 @@
 package dev.win95.launcher.ui
 
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -279,6 +283,16 @@ fun W95Radio(selected: Boolean, label: String, onSelect: () -> Unit, modifier: M
     }
 }
 
+/** The tick of a checkbox, and of a menu line that is switched on. */
+@Composable
+fun CheckMark(color: Color) {
+    Canvas(Modifier.size(10.dp)) {
+        val s = 2.dp.toPx()
+        drawLine(color, Offset(0f, size.height * 0.5f), Offset(size.width * 0.4f, size.height), s)
+        drawLine(color, Offset(size.width * 0.4f, size.height), Offset(size.width, 0f), s)
+    }
+}
+
 @Composable
 fun W95Checkbox(checked: Boolean, label: String, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     Row(
@@ -292,11 +306,7 @@ fun W95Checkbox(checked: Boolean, label: String, onChange: (Boolean) -> Unit, mo
     ) {
         Box(Modifier.size(20.dp).bevel(raised = false, fill = W95.White), contentAlignment = Alignment.Center) {
             if (checked) {
-                Canvas(Modifier.size(10.dp)) {
-                    val s = 2.dp.toPx()
-                    drawLine(W95.Black, Offset(0f, size.height * 0.5f), Offset(size.width * 0.4f, size.height), s)
-                    drawLine(W95.Black, Offset(size.width * 0.4f, size.height), Offset(size.width, 0f), s)
-                }
+                CheckMark(W95.Black)
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -424,6 +434,9 @@ fun MenuRow(
     enabled: Boolean = true,
     hasArrow: Boolean = false,
     highlighted: Boolean = false,
+    /** A tick in front, on or off; null for a line without. [tickRoom]: another line of this menu can have one. */
+    checked: Boolean? = null,
+    tickRoom: Boolean = false,
     /** What a screen reader says instead of [label], and the state it adds. */
     name: String? = null,
     state: String? = null,
@@ -449,10 +462,14 @@ fun MenuRow(
             .semantics {
                 if (name != null) contentDescription = name
                 if (state != null) stateDescription = state
+                if (checked != null) toggleableState = ToggleableState(checked)
             }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (tickRoom) {
+            Box(Modifier.width(18.dp)) { if (checked == true) CheckMark(fg) }
+        }
         if (icon != null) {
             PixelIcon(icon, iconSize)
             Spacer(Modifier.width(10.dp))
@@ -474,8 +491,13 @@ fun W95MenuList(
     rowHeight: Dp = 40.dp,
     /** The [Layer] this menu is; null for a menu inside a window. */
     layer: String? = null,
+    /** The line whose own menu is showing, and what a tap on such a line does; [subAt]: how far down it is. */
+    open: MenuItem? = null,
+    onSub: (MenuItem) -> Unit = {},
+    subAt: (Float) -> Unit = {},
 ) {
     val first = entries.firstOrNull { it is MenuItem && it.enabled }
+    val ticks = entries.any { it is MenuItem && it.checked != null }
     Column(modifier.readerPane("Menu", order = -1f).width(IntrinsicSize.Max).defaultMinSize(minWidth = 190.dp).bevel(raised = true)) {
         for (e in entries) {
             when (e) {
@@ -486,9 +508,17 @@ fun W95MenuList(
                     bold = e.bold,
                     enabled = e.enabled,
                     start = if (e === first) layer ?: START_NOW else null,
+                    checked = e.checked,
+                    tickRoom = ticks,
+                    hasArrow = e.sub != null,
+                    highlighted = e === open,
+                    state = if (e.sub == null) null else if (e === open) "Expanded" else "Submenu",
+                    modifier = if (e === open) Modifier.onGloballyPositioned { subAt(it.positionInParent().y) } else Modifier,
                     onClick = {
-                        onDismiss()
-                        e.onClick()
+                        if (e.sub != null) onSub(e) else {
+                            onDismiss()
+                            e.onClick()
+                        }
                     },
                 )
                 MenuSeparator -> MenuSeparatorLine()

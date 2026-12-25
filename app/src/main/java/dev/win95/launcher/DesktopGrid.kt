@@ -10,6 +10,67 @@ import kotlin.math.roundToInt
  */
 object DesktopGrid {
 
+    /** What Arrange Icons sorts by. */
+    enum class Order { Name, Type, Date }
+
+    /** An icon, as far as sorting goes. Built-in icons have a [system] rank and always come first. */
+    data class Info(
+        val label: String,
+        val system: Int = -1,
+        val folder: Boolean = false,
+        val work: Boolean = false,
+        /** When the program was installed; 0 if nobody knows (folders, work programs). */
+        val installed: Long = 0,
+    )
+
+    /**
+     * Arrange Icons: every icon in order, from the top left down. By Type: folders, programs, work
+     * programs. By Date: the newest program first, and after them what has no date. Ties go by name,
+     * then id, so the same desktop always comes out the same.
+     */
+    fun arrange(slots: List<DesktopSlot>, order: Order, cols: Int, rows: Int, info: (String) -> Info): List<DesktopSlot> {
+        val known = slots.associate { it.id to info(it.id) }
+        fun of(s: DesktopSlot) = known.getValue(s.id)
+        val sorted = slots.sortedWith(
+            compareBy<DesktopSlot> { of(it).system < 0 }
+                .thenBy { of(it).system }
+                .thenBy {
+                    when (order) {
+                        Order.Name -> 0L
+                        Order.Type -> if (of(it).folder) 0L else if (of(it).work) 2L else 1L
+                        Order.Date -> -of(it).installed
+                    }
+                }
+                .thenBy { of(it).label.lowercase(java.util.Locale.ROOT) }
+                .thenBy { of(it).label }
+                .thenBy { it.id }
+        )
+        return flow(sorted, cols, rows)
+    }
+
+    /** Auto Arrange: closes the gaps, keeping the order the icons are in. Without a gap nothing moves. */
+    fun compact(slots: List<DesktopSlot>, cols: Int, rows: Int): List<DesktopSlot> {
+        val at = flow(slots.filter { it.col >= 0 }.sortedWith(compareBy({ it.col }, { it.row })) + slots.filter { it.col < 0 }, cols, rows)
+            .associateBy { it.id }
+        return slots.map { at.getValue(it.id) }
+    }
+
+    /** One after the other, column by column; those without room are hidden, never dropped. */
+    private fun flow(slots: List<DesktopSlot>, cols: Int, rows: Int) = slots.mapIndexed { i, s ->
+        if (i < cols * rows) DesktopSlot(s.id, i / rows, i % rows) else DesktopSlot(s.id, -1, -1)
+    }
+
+    /** Line Up Icons: whatever is in a cell of its own stays; the rest goes to the nearest free one. */
+    fun lineUp(slots: List<DesktopSlot>, cols: Int, rows: Int): List<DesktopSlot> {
+        val taken = HashSet<Long>()
+        val stays = slots.filter { it.col in 0 until cols && it.row in 0 until rows && taken.add(cellKey(it.col, it.row)) }.mapTo(HashSet()) { it.id }
+        return slots.map { s ->
+            if (s.id in stays) return@map s
+            val cell = if (s.col < 0 || s.row < 0) firstFree(cols, rows, taken) else nearestFree(s.col, s.row, cols, rows, taken)
+            if (cell != null && taken.add(cellKey(cell.first, cell.second))) DesktopSlot(s.id, cell.first, cell.second) else DesktopSlot(s.id, -1, -1)
+        }
+    }
+
     fun cellKey(col: Int, row: Int): Long = (col.toLong() shl 32) or (row.toLong() and 0xFFFFFFFFL)
 
     /** The first free cell, filling columns top to bottom from the left, or null if the grid is full. */

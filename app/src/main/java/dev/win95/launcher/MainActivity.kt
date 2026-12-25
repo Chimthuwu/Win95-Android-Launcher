@@ -23,6 +23,10 @@ class MainActivity : ComponentActivity() {
         if (!vm.isDefaultHome()) vm.openHomeSettings()
     }
 
+    // Backing up and restoring the desktop layout: Android's own file picker.
+    private val exportLayout = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { vm.layout.exportTo(it) }
+    private val importLayout = registerForActivityResult(ActivityResultContracts.OpenDocument()) { vm.layout.importFrom(it) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
         Diag.d("MainActivity onCreate (process up ${Diag.uptime()})")
@@ -40,6 +44,9 @@ class MainActivity : ComponentActivity() {
         }
 
         vm.requestHomeRole = ::requestHomeRole
+        vm.layout.pickExport = { name -> exportLayout.launch(name) }
+        // Any kind of file: many apps don't know .json. What is in it is checked anyway.
+        vm.layout.pickImport = { importLayout.launch(arrayOf("*/*")) }
         setContent { LauncherApp(vm) }
     }
 
@@ -60,6 +67,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         Diag.d("MainActivity onDestroy (process up ${Diag.uptime()})")
         vm.requestHomeRole = null
+        vm.layout.pickExport = null
+        vm.layout.pickImport = null
         super.onDestroy()
     }
 

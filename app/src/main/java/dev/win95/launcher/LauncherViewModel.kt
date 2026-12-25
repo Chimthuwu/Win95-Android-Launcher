@@ -97,6 +97,10 @@ private const val KEY_PROGRAMS_BAR_FULL = "programs_bar_full"
 const val PROGRAMS_BAR_DP = 68f
 private const val KEY_LAST_GRID = "last_grid"
 private const val KEY_GRID_LAYOUTS = "grid_layouts"
+private const val KEY_AUTO_ARRANGE = "auto_arrange"
+/** The desktop as it was before Arrange Icons, and before a layout was restored. */
+private const val KEY_ARRANGE_UNDO = "arrange_undo"
+private const val KEY_LAYOUT_UNDO = "layout_undo"
 /** App names and components saved between runs, so the desktop never opens without its apps. */
 private const val KEY_APP_CACHE = "app_catalog_cache"
 // Active Desktop panel (see ui/ActiveDesktop.kt)
@@ -140,6 +144,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val files = FilesController(this, ctx)
     /** Windows Update (WindowsUpdate.kt). */
     val update = WindowsUpdate(this, ctx)
+    /** Backing up and restoring the desktop layout (LayoutController.kt). */
+    val layout = LayoutController(this, ctx)
     /** Minesweeper and Solitaire (GamesController.kt). */
     val games = GamesController(prefs)
     // (all properties are declared before `init` on purpose: initialisers run in order)
@@ -234,6 +240,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Size of desktop icons and their grid cells (1 = normal). Smaller fits more icons. */
     var iconScale by mutableStateOf(1f)
+        private set
+
+    /** Desktop menu > Arrange Icons > Auto Arrange: no gaps, new icons at the end. */
+    var autoArrange by mutableStateOf(prefs.getBoolean(KEY_AUTO_ARRANGE, false))
+        private set
+    var canUndoArrange by mutableStateOf(prefs.contains(KEY_ARRANGE_UNDO))
+        private set
+    var canUndoRestore by mutableStateOf(prefs.contains(KEY_LAYOUT_UNDO))
         private set
 
     var programsMenuStyle by mutableStateOf(ProgramsMenuStyle.Wide)
@@ -641,6 +655,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Save to disk and tell any connected PC. Call after every change to the config. */
     private fun persist() {
+        settleAuto()
         val cfg = currentConfig()
         prefs.edit().putString(KEY_CONFIG, cfg.toJson().toString()).apply()
         bridge?.broadcastConfig(cfg)
@@ -774,6 +789,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 originalIcon = placeholder,
                 win95Art = overrides[comp.packageName],
                 user = userForSerial(um, c.userSerial),
+                installed = c.installed,
             )
         }
         if (entries.isNotEmpty()) {
@@ -795,7 +811,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveCatalogueCache(list: List<AppEntry>) {
         // The serial comes from the id: it is right even while the profile itself can't be reached.
         val cached = list.map { a ->
-            CachedApp(a.id, a.label, a.component.flattenToString(), AppIds.serialOf(a.id))
+            CachedApp(a.id, a.label, a.component.flattenToString(), AppIds.serialOf(a.id), a.installed)
         }
         prefs.edit().putString(KEY_APP_CACHE, AppCatalog.toJson(cached)).apply()
     }
@@ -957,6 +973,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     // Work apps keep their own (badged) icon, so they can be told apart.
                     win95Art = if (own) overrides[info.componentName.packageName] else null,
                     user = if (own) null else user,
+                    // (For a work app Android may answer with the date of your own copy.)
+                    installed = if (own) info.firstInstallTime.coerceAtLeast(0) else 0,
                 )
             }
         }
@@ -1072,13 +1090,30 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             val hidden = result.count { it.col < 0 }
             Diag.d("fitToGrid(${cols}x$rows, fromScreen=$fromScreen): reflowed ${result.count { keep[it.id] == null }} icon(s), $hidden without room")
         }
-        if (changed || pinned) persist()
+        if (settleAuto() || changed || pinned) persist()
     }
 
-    private fun loadGridLayouts(): MutableMap<String, Map<String, Pair<Int, Int>>> {
+    /** With Auto Arrange on, closes the gaps. True if an icon moved. */
+    private fun settleAuto(): Boolean {
+        // (Before the desktop has been measured the grid is only a guess.)
+        if (!autoArrange || !layoutKnown || desktop.any { it.row == ROW_BOTTOM }) return false
+        return place(DesktopGrid.compact(desktop.toList(), gridCols, gridRows))
+    }
+
+    /** Puts the icons at [slots]; false if they all are there already. */
+    private fun place(slots: List<DesktopSlot>): Boolean {
+        if (slots.toSet() == desktop.toSet()) return false
+        desktop.clear()
+        desktop.addAll(slots)
+        return true
+    }
+
+    private fun loadGridLayouts() = parseGridLayouts(prefs.getString(KEY_GRID_LAYOUTS, null))
+
+    private fun parseGridLayouts(text: String?): MutableMap<String, Map<String, Pair<Int, Int>>> {
         val out = HashMap<String, Map<String, Pair<Int, Int>>>()
         try {
-            val j = JSONObject(prefs.getString(KEY_GRID_LAYOUTS, null) ?: "{}")
+            val j = JSONObject(text ?: "{}")
             for (grid in j.keys()) {
                 val g = j.getJSONObject(grid)
                 out[grid] = g.keys().asSequence().associateWith { id ->
@@ -1102,13 +1137,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         layouts[prevKey] = desktop.filter { it.col >= 0 }.associate { it.id to (it.col to it.row) }
         val moved = DesktopGrid.carry(desktop.toList(), pc, pr, cols, rows, layouts["${cols}x$rows"] ?: emptyMap())
         for (i in desktop.indices) desktop[i] = moved[i]
-        val j = JSONObject()
-        layouts.forEach { (grid, m) ->
-            val g = JSONObject()
-            m.forEach { (id, p) -> g.put(id, org.json.JSONArray().put(p.first).put(p.second)) }
-            j.put(grid, g)
-        }
-        prefs.edit().putString(KEY_GRID_LAYOUTS, j.toString()).apply()
+        prefs.edit().putString(KEY_GRID_LAYOUTS, LayoutBackup.layoutsToJson(layouts).toString()).apply()
         persist()
     }
 
@@ -1174,11 +1203,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
      * those have menu commands. Returns its new cell, or null at the edge.
      */
     fun moveIcon(id: String, dCol: Int, dRow: Int): Pair<Int, Int>? {
+        val from = desktop.firstOrNull { it.id == id }?.let { it.col to it.row }
         val moved = DesktopGrid.step(desktop.toList(), id, dCol, dRow, gridCols, gridRows) ?: return null
         desktop.clear()
         desktop.addAll(moved)
         persist()
-        return moved.first { it.id == id }.let { it.col to it.row }
+        // Auto Arrange can have sent it straight back.
+        return desktop.first { it.id == id }.let { it.col to it.row }.takeIf { it != from }
     }
 
     // ------------------------------------------------------------------ folders
@@ -1272,16 +1303,208 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         else -> kind.title
     }
 
-    fun lineUp() {
-        val ordered = desktop.filter { it.col >= 0 }.sortedWith(compareBy<DesktopSlot>({ it.col }, { it.row })) +
-            desktop.filter { it.col < 0 }
-        val out = ordered.mapIndexed { i, s ->
-            val c = i / gridRows
-            if (c < gridCols) DesktopSlot(s.id, c, i % gridRows) else DesktopSlot(s.id, -1, -1)
+    // ------------------------------------------------------------------ Arrange Icons
+
+    private fun sortInfo(id: String): DesktopGrid.Info {
+        val app = apps.firstOrNull { it.id == id }
+        return DesktopGrid.Info(
+            label = labelOf(id) ?: id,
+            system = SYSTEM_IDS.indexOf(id),
+            folder = isFolderId(id),
+            work = AppIds.serialOf(id) >= 0,
+            installed = app?.installed ?: 0,
+        )
+    }
+
+    fun arrangeIcons(order: DesktopGrid.Order) =
+        rearrange { DesktopGrid.arrange(desktop.toList(), order, gridCols, gridRows, ::sortInfo) }
+
+    fun toggleAutoArrange() {
+        if (autoArrange) {
+            autoArrange = false // everything stays where it is
+            prefs.edit().putBoolean(KEY_AUTO_ARRANGE, false).apply()
+        } else {
+            rearrange {
+                autoArrange = true
+                prefs.edit().putBoolean(KEY_AUTO_ARRANGE, true).apply()
+                DesktopGrid.compact(desktop.toList(), gridCols, gridRows)
+            }
         }
-        desktop.clear()
-        desktop.addAll(out)
+    }
+
+    fun lineUp() {
+        val out = DesktopGrid.lineUp(desktop.toList(), gridCols, gridRows)
+        if (out == desktop.toList()) {
+            message("Line Up Icons", "The icons are lined up already.\n\nTo close the gaps between them, hold the desktop and choose Arrange Icons, Auto Arrange.")
+        } else rearrange { out }
+    }
+
+    /** Moves the icons, keeping how they were for Undo Arrange. */
+    private fun rearrange(to: () -> List<DesktopSlot>) {
+        val before = arrangement()
+        val was = desktop.toList()
+        val auto = autoArrange
+        place(to())
+        if (was.toSet() == desktop.toSet() && auto == autoArrange) return
+        // Trying one order after another: Undo goes back to the desktop before the first of them.
+        val last = undoArrangement()
+        val after = positions()
+        val undo = if (last != null && last.optJSONObject("after")?.toString() == LayoutBackup.layoutsToJson(mapOf("" to was.positions())).toString()) last else before
+        prefs.edit().putString(KEY_ARRANGE_UNDO, undo.put("after", after).toString()).apply()
+        canUndoArrange = true
         persist()
+    }
+
+    private fun List<DesktopSlot>.positions() = filter { it.col >= 0 }.sortedBy { it.id }.associate { it.id to (it.col to it.row) }
+    private fun positions(): JSONObject = LayoutBackup.layoutsToJson(mapOf("" to desktop.toList().positions()))
+
+    private fun undoArrangement(): JSONObject? = try {
+        prefs.getString(KEY_ARRANGE_UNDO, null)?.let { JSONObject(it) }
+    } catch (_: org.json.JSONException) {
+        null
+    }
+
+    /** Where the icons are now, on this grid and on the others. */
+    private fun arrangement(): JSONObject = JSONObject()
+        .put("auto", autoArrange)
+        .put("grids", LayoutBackup.layoutsToJson(loadGridLayouts() + ("${gridCols}x$gridRows" to desktop.toList().positions())))
+
+    /** Undo Arrange: icons go back to their places; ones added since stay. Undoing again returns. */
+    fun undoArrange() {
+        val undo = undoArrangement() ?: return
+        val now = arrangement()
+        val grids = parseGridLayouts(undo.optJSONObject("grids")?.toString())
+        autoArrange = undo.optBoolean("auto")
+        place(DesktopGrid.carry(desktop.toList(), gridCols, gridRows, gridCols, gridRows, grids["${gridCols}x$gridRows"] ?: emptyMap()))
+        prefs.edit()
+            .putBoolean(KEY_AUTO_ARRANGE, autoArrange)
+            .putString(KEY_GRID_LAYOUTS, LayoutBackup.layoutsToJson(loadGridLayouts() + grids).toString())
+            .putString(KEY_ARRANGE_UNDO, now.toString())
+            .apply()
+        fitToGrid(gridCols, gridRows)
+        persist()
+    }
+
+    private fun arrangeMenu(): List<MenuEntry> = listOf(
+        MenuItem("By Name") { arrangeIcons(DesktopGrid.Order.Name) },
+        MenuItem("By Type") { arrangeIcons(DesktopGrid.Order.Type) },
+        MenuItem("By Date", enabled = apps.any { it.installed > 0 }) { arrangeIcons(DesktopGrid.Order.Date) },
+        MenuSeparator,
+        MenuItem("Auto Arrange", checked = autoArrange) { toggleAutoArrange() },
+        MenuItem("Line Up Icons", enabled = !autoArrange) { lineUp() },
+        MenuSeparator,
+        MenuItem("Undo Arrange", enabled = canUndoArrange) { undoArrange() },
+    )
+
+    // ------------------------------------------------------------------ layout backup
+
+    /** The desktop as it is now, for a backup file or for going back to. */
+    internal fun layoutNow(): LayoutBackup {
+        val (cols, rows) = LayoutBackup.parseGrid(prefs.getString(KEY_LAST_GRID, null) ?: "") ?: (gridCols to gridRows)
+        return LayoutBackup(
+            created = java.time.LocalDate.now().toString(),
+            cols = cols,
+            rows = rows,
+            desktop = desktop.toList(),
+            layouts = loadGridLayouts(),
+            folders = folders,
+            labels = labels,
+            icons = iconB64,
+            iconStyle = iconStyle,
+            iconStyles = appIconStyles.toMap(),
+            iconScale = iconScale,
+            autoArrange = autoArrange,
+            quickLaunch = quickLaunch,
+            names = apps.associate { it.id to it.label },
+        ).tidy()
+    }
+
+    internal fun layoutBeforeRestore(): LayoutBackup? = try {
+        prefs.getString(KEY_LAYOUT_UNDO, null)?.let { LayoutBackup.read(it) }
+    } catch (_: LayoutBackup.Unusable) {
+        null
+    }
+
+    /** For programs in [b] that this phone doesn't have (yet): icons to see, move and delete. */
+    internal fun standIns(b: LayoutBackup): List<AppEntry> {
+        val here = apps.mapTo(HashSet()) { it.id }
+        return b.ids.filter { it.startsWith("app:") && it !in here }
+            .mapNotNull { id -> standInEntry(id, null, emptyMap())?.let { it.copy(label = b.names[id] ?: it.label) } }
+    }
+
+    /**
+     * Replaces the desktop's layout with [b]. Everything is worked out and saved in one go, with the
+     * present layout beside it for Undo Restore, before anything on screen changes. False: nothing was.
+     */
+    internal fun applyLayout(b: LayoutBackup): Boolean {
+        val keys = listOf(KEY_CONFIG, KEY_GRID_LAYOUTS, KEY_LAST_GRID, KEY_ACTIVE_QUICK, KEY_ICON_STYLE, KEY_APP_ICON_STYLES, KEY_LAYOUT_UNDO)
+        val old = keys.associateWith { prefs.getString(it, null) }
+        val oldScale = iconScale
+        val oldAuto = autoArrange
+        val ids = b.ids
+        // The details of icons that aren't part of the layout stay.
+        fun <T> merged(now: Map<String, T>, new: Map<String, T>) = now.filterKeys { it !in ids && !isFolderId(it) } + new
+        val config: LauncherConfig
+        val styles: Map<String, IconStyle>
+        val missing: List<AppEntry>
+        try {
+            val before = LayoutBackup.write(layoutNow())
+            missing = standIns(b)
+            val here = b.onGrid(gridCols, gridRows)
+            config = LauncherConfig(theme, here.desktop, merged(labels, b.labels), merged(iconB64, b.icons), b.folders)
+            styles = merged(appIconStyles.toMap(), b.iconStyles)
+            val saved = prefs.edit()
+                .putString(KEY_CONFIG, config.toJson().toString())
+                .putString(KEY_GRID_LAYOUTS, LayoutBackup.layoutsToJson(here.layouts).toString())
+                .putString(KEY_LAST_GRID, here.grid)
+                .putString(KEY_ACTIVE_QUICK, ActiveDesktopConfig.idsToJson(b.quickLaunch))
+                .putString(KEY_ICON_STYLE, b.iconStyle.name)
+                .putString(KEY_APP_ICON_STYLES, JSONObject().also { j -> styles.forEach { (id, s) -> j.put(id, s.name) } }.toString())
+                .putString(KEY_LAYOUT_UNDO, before)
+                .putFloat(KEY_ICON_SCALE, b.iconScale)
+                .putBoolean(KEY_AUTO_ARRANGE, b.autoArrange)
+                .commit()
+            if (!saved) throw java.io.IOException("not saved")
+        } catch (e: Exception) {
+            Diag.w("layout not applied", e)
+            // A failed commit still changes what later reads see.
+            val back = prefs.edit().putFloat(KEY_ICON_SCALE, oldScale).putBoolean(KEY_AUTO_ARRANGE, oldAuto)
+            old.forEach { (k, v) -> back.putString(k, v) }
+            back.apply()
+            return false
+        }
+        // An uninstall seen earlier must not take the restored icons away again (AppPrune).
+        missing.forEach { removalReports.onPresent(AppIds.packageKey(it.id)) }
+        apps = (apps + missing).sortedBy { it.label.lowercase() }
+        labels = config.labels
+        setIcons(config.icons)
+        folders = config.folders
+        autoArrange = b.autoArrange
+        iconScale = b.iconScale
+        iconStyle = b.iconStyle
+        appIconStyles.clear()
+        appIconStyles.putAll(styles)
+        quickLaunch = b.quickLaunch
+        canUndoRestore = true
+        selectedId = null
+        desktop.clear()
+        desktop.addAll(config.desktop)
+        windows.removeAll { w ->
+            val id = when (val k = w.kind) {
+                is WinKind.Folder -> k.id
+                is WinKind.FolderRename -> k.id
+                is WinKind.FolderIcon -> k.id
+                is WinKind.FolderAdd -> k.id
+                is WinKind.FolderDelete -> k.id
+                else -> null
+            }
+            id != null && folderOf(id) == null
+        }
+        fitToGrid(gridCols, gridRows) // icons without a place, if there is room here
+        persist()
+        bridge?.broadcastItems(bridgeItems())
+        refreshApps("layout restored")
+        return true
     }
 
     // ------------------------------------------------------------------ PC bridge
@@ -1596,6 +1819,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         contextMenu = ContextMenu(at, entries)
     }
 
+    /** Shows the menu of one line of the context menu beside it, or puts it away again. */
+    fun openContextSub(item: MenuItem?) {
+        contextMenu = contextMenu?.let { it.copy(open = if (item === it.open) null else item) }
+    }
+
     fun closeContext() {
         contextMenu = null
     }
@@ -1621,7 +1849,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             createFolder(cell?.first, cell?.second)
         },
         MenuSeparator,
-        MenuItem("Line Up Icons") { lineUp() },
+        MenuItem("Arrange Icons", sub = arrangeMenu()) { },
         MenuItem("Refresh") { refreshApps("desktop menu") },
         MenuItem("Active Desktop") { toggleActiveDesktop() },
         MenuSeparator,
@@ -1989,6 +2217,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onBack() {
         when {
+            contextMenu?.open != null -> openContextSub(null)
             contextMenu != null -> contextMenu = null
             programsBarShown -> programsBarShown = false
             activeDesktopShown -> activeDesktopShown = false

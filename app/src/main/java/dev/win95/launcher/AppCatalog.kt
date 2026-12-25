@@ -16,6 +16,8 @@ data class CachedApp(
     val componentFlat: String,
     /** Work-profile serial, or -1 for your own apps. */
     val userSerial: Long,
+    /** When it was installed, or 0. */
+    val installed: Long = 0,
 )
 
 object AppCatalog {
@@ -31,6 +33,7 @@ object AppCatalog {
                     .put("label", a.label)
                     .put("component", a.componentFlat)
                     .put("user", a.userSerial)
+                    .put("installed", a.installed)
             )
         }
         return JSONObject().put("v", VERSION).put("apps", arr).toString()
@@ -49,7 +52,7 @@ object AppCatalog {
                 val id = o.optString("id")
                 val flat = o.optString("component")
                 if (!id.startsWith("app:") || flat.isEmpty()) continue
-                out.add(CachedApp(id, o.optString("label").ifEmpty { id }, flat, o.optLong("user", -1L)))
+                out.add(CachedApp(id, o.optString("label").ifEmpty { id }, flat, o.optLong("user", -1L), o.optLong("installed", 0L)))
             }
             out
         } catch (_: Exception) {

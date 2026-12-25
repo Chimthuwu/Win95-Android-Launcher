@@ -45,6 +45,8 @@ data class AppEntry(
     val win95Art: PixelArt?,
     /** The profile the app belongs to: null for your own apps, set for work-profile apps. */
     val user: android.os.UserHandle? = null,
+    /** When it was installed (your own apps only); 0 if not known. */
+    val installed: Long = 0,
 ) {
     val pkg: String get() = component.packageName
 }
@@ -64,7 +66,7 @@ sealed class WinKind(val title: String) {
     /** Boxes that ask or tell something: a screen reader stays in them until they are answered. */
     val isDialog: Boolean
         get() = when (this) {
-            Run, ShutDown, SetHome, Update,
+            Run, ShutDown, SetHome, Update, LayoutRestore,
             is Message, is Rename, is Delete, is FolderRename, is FolderIcon, is FolderAdd, is FolderDelete -> true
             else -> false
         }
@@ -78,6 +80,7 @@ sealed class WinKind(val title: String) {
     data object Network : WinKind("Network Neighborhood")
     data object SetHome : WinKind("Win95 Launcher Setup")
     data object Update : WinKind("Windows Update")
+    data object LayoutRestore : WinKind("Restore Desktop Layout")
     data object Icons : WinKind("Icons")
     data object Explorer : WinKind("Exploring")
     data object Briefcase : WinKind("My Briefcase")
@@ -110,11 +113,16 @@ data class MenuItem(
     val icon: PixelArt? = null,
     val bold: Boolean = false,
     val enabled: Boolean = true,
+    /** A tick in front, on or off; null for lines that are never ticked. */
+    val checked: Boolean? = null,
+    /** The menu this line opens beside it (context menus only). */
+    val sub: List<MenuEntry>? = null,
     val onClick: () -> Unit,
 ) : MenuEntry
 data object MenuSeparator : MenuEntry
 
-data class ContextMenu(val at: Offset, val entries: List<MenuEntry>)
+/** [open]: the line whose own menu is showing. */
+data class ContextMenu(val at: Offset, val entries: List<MenuEntry>, val open: MenuItem? = null)
 
 /** The colours you can pick in Display Properties. */
 val WALLPAPERS: List<Pair<String, Long>> = listOf(

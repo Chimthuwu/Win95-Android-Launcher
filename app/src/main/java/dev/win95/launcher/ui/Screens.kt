@@ -73,7 +73,7 @@ fun LauncherApp(vm: LauncherViewModel) {
     CompositionLocalProvider(LocalW95Theme provides uiTheme) {
         when (vm.screen) {
             ScreenMode.Desktop -> ProvideScreenReader(
-                Layer.top(vm.contextMenu != null, vm.startOpen, vm.startSub, vm.focusedId, vm.activeDesktopShown, vm.programsBarShown)
+                Layer.top(vm.contextMenu != null, vm.startOpen, vm.startSub, vm.focusedId, vm.activeDesktopShown, vm.programsBarShown, vm.contextMenu?.open != null)
             ) { DesktopScreen(vm) }
             ScreenMode.SafeToTurnOff -> SafeToTurnOffScreen(vm)
             ScreenMode.Booting -> BootScreen()

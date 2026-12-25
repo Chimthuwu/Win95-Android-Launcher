@@ -59,11 +59,13 @@ object Layer {
     const val ACTIVE_DESKTOP = "active desktop"
     const val START = "start"
     const val CONTEXT = "context"
+    const val CONTEXT_SUB = "context sub"
 
     fun window(id: Int) = "window $id"
     fun submenu(key: String) = "$START $key"
 
-    fun top(context: Boolean, startOpen: Boolean, startSub: String?, window: Int?, activeDesktop: Boolean, programsBar: Boolean) = when {
+    fun top(context: Boolean, startOpen: Boolean, startSub: String?, window: Int?, activeDesktop: Boolean, programsBar: Boolean, contextSub: Boolean = false) = when {
+        contextSub -> CONTEXT_SUB
         context -> CONTEXT
         startOpen -> if (startSub != null) submenu(startSub) else START
         window != null -> window(window)

@@ -91,6 +91,10 @@ class AccessTest {
         assertEquals(Layer.CONTEXT, top(context = true, start = true, sub = "programs"))
     }
 
+    @Test fun aSubmenuIsOnTopOfItsMenu() {
+        assertEquals(Layer.CONTEXT_SUB, Layer.top(true, false, null, null, false, false, contextSub = true))
+    }
+
     @Test fun closingGoesBackToWhatOpenedIt() {
         val h = LayerHistory<String>(Layer.DESKTOP)
         assertNull(h.enter(Layer.CONTEXT, "Phone icon"))

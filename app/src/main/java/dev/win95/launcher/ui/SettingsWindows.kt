@@ -1,6 +1,8 @@
 package dev.win95.launcher.ui
 
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import android.text.format.DateFormat
@@ -188,6 +190,25 @@ internal fun UpdateContent(vm: LauncherViewModel, close: () -> Unit) {
     }
 }
 
+/** Asks before a backed up layout replaces the desktop. */
+@Composable
+internal fun LayoutRestoreContent(vm: LauncherViewModel, layer: String, close: () -> Unit) {
+    val b = vm.layout.pending ?: return
+    val text = remember(b) { vm.layout.question(b) }
+    Column {
+        Row(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(8.dp), verticalAlignment = Alignment.Top) {
+            PixelIcon(Art.help, 40.dp)
+            Spacer(Modifier.width(14.dp))
+            W95Text(text, maxLines = 24, modifier = Modifier.weight(1f).readerStart(layer))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            W95Button(onClick = { close(); vm.layout.confirm() }, isDefault = true) { W95Text("Yes") }
+            W95Button(onClick = close) { W95Text("No") }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Display Properties (pick the desktop colour)
 // ---------------------------------------------------------------------------------------------
@@ -196,114 +217,132 @@ internal fun UpdateContent(vm: LauncherViewModel, close: () -> Unit) {
 internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
     var pending by remember { mutableStateOf(vm.wallpaper) }
 
-    Box(Modifier.padding(start = 6.dp).bevel(raised = true).padding(horizontal = 10.dp, vertical = 4.dp)) {
-        W95Text("Background", size = 13.sp)
-    }
-    Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        // little monitor
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.width(150.dp).height(110.dp).bevel(raised = true).padding(7.dp)) {
-                Box(Modifier.fillMaxSize().bevel(raised = false, thin = true, fill = pending))
+    // On its side the phone is too low for all of it: the buttons stay, the rest scrolls.
+    Column {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Box(Modifier.padding(start = 6.dp).bevel(raised = true).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                W95Text("Background", size = 13.sp)
             }
-            Box(Modifier.width(50.dp).height(8.dp).background(W95.Shadow))
-            Box(Modifier.width(80.dp).height(6.dp).bevel(raised = true, thin = true))
-        }
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth()) { W95Text("Desktop colour:", size = 13.sp) }
-        Spacer(Modifier.height(4.dp))
-        WALLPAPERS.chunked(4).forEach { rowItems ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                rowItems.forEach { (name, argb) ->
-                    val c = Color(argb)
-                    Column(
-                        Modifier
-                            .width(70.dp)
-                            .press(role = Role.RadioButton) {
-                                pending = c
-                            }
-                            .semantics { selected = pending == c }
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(34.dp)
-                                .bevel(raised = pending != c, thin = pending == c, fill = c)
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        W95Text(
-                            name,
-                            size = 11.sp,
-                            bold = pending == c,
-                            maxLines = 1,
-                            align = TextAlign.Center,
-                        )
+            Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                // little monitor
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.width(150.dp).height(110.dp).bevel(raised = true).padding(7.dp)) {
+                        Box(Modifier.fillMaxSize().bevel(raised = false, thin = true, fill = pending))
                     }
+                    Box(Modifier.width(50.dp).height(8.dp).background(W95.Shadow))
+                    Box(Modifier.width(80.dp).height(6.dp).bevel(raised = true, thin = true))
                 }
-            }
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    // These two apply straight away.
-    Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
-        W95Text("Desktop icon size:", size = 13.sp)
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ICON_SCALES.forEach { (name, scale) ->
-                W95Button(onClick = { vm.changeIconScale(scale) }, chosen = vm.iconScale == scale, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
-                    W95Text(name, size = 13.sp, bold = vm.iconScale == scale)
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        W95Text("Programs bar:", size = 13.sp)
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ProgramsBar.entries.forEach { side ->
-                W95Button(onClick = { vm.changeProgramsBar(side) }, chosen = vm.programsBar == side, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
-                    W95Text(side.label, size = 13.sp, bold = vm.programsBar == side, maxLines = 1)
-                }
-            }
-        }
-        if (vm.programsBar != ProgramsBar.Off) {
-            Spacer(Modifier.height(4.dp))
-            val toward = if (vm.programsBar == ProgramsBar.Right) "left" else "right"
-            W95Checkbox(!vm.programsBarSwipe, "Always show", { vm.toggleProgramsBarAlwaysShow(it) })
-            if (vm.programsBarSwipe) {
-                W95Text("Swipe $toward on the desktop to show it.", size = 12.sp, color = W95.Shadow, maxLines = 2)
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth()) { W95Text("Desktop colour:", size = 13.sp) }
                 Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    W95Text("Size:", size = 13.sp)
-                    listOf(false to "Mini", true to "Full size").forEach { (full, name) ->
-                        W95Button(onClick = { vm.changeProgramsBarFull(full) }, chosen = vm.programsBarFull == full, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
-                            W95Text(name, size = 13.sp, bold = vm.programsBarFull == full, maxLines = 1)
+                WALLPAPERS.chunked(4).forEach { rowItems ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        rowItems.forEach { (name, argb) ->
+                            val c = Color(argb)
+                            Column(
+                                Modifier
+                                    .width(70.dp)
+                                    .press(role = Role.RadioButton) {
+                                        pending = c
+                                    }
+                                    .semantics { selected = pending == c }
+                                    .padding(vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .bevel(raised = pending != c, thin = pending == c, fill = c)
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                W95Text(
+                                    name,
+                                    size = 11.sp,
+                                    bold = pending == c,
+                                    maxLines = 1,
+                                    align = TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        W95Text("Programs menu:", size = 13.sp)
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ProgramsMenuStyle.entries.forEach { style ->
-                W95Button(onClick = { vm.changeProgramsMenuStyle(style) }, chosen = vm.programsMenuStyle == style, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
-                    W95Text(style.label, size = 13.sp, bold = vm.programsMenuStyle == style, maxLines = 1)
+            Spacer(Modifier.height(8.dp))
+            // These two apply straight away.
+            Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
+                W95Text("Desktop icon size:", size = 13.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ICON_SCALES.forEach { (name, scale) ->
+                        W95Button(onClick = { vm.changeIconScale(scale) }, chosen = vm.iconScale == scale, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                            W95Text(name, size = 13.sp, bold = vm.iconScale == scale)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                W95Text("Programs bar:", size = 13.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProgramsBar.entries.forEach { side ->
+                        W95Button(onClick = { vm.changeProgramsBar(side) }, chosen = vm.programsBar == side, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                            W95Text(side.label, size = 13.sp, bold = vm.programsBar == side, maxLines = 1)
+                        }
+                    }
+                }
+                if (vm.programsBar != ProgramsBar.Off) {
+                    Spacer(Modifier.height(4.dp))
+                    val toward = if (vm.programsBar == ProgramsBar.Right) "left" else "right"
+                    W95Checkbox(!vm.programsBarSwipe, "Always show", { vm.toggleProgramsBarAlwaysShow(it) })
+                    if (vm.programsBarSwipe) {
+                        W95Text("Swipe $toward on the desktop to show it.", size = 12.sp, color = W95.Shadow, maxLines = 2)
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            W95Text("Size:", size = 13.sp)
+                            listOf(false to "Mini", true to "Full size").forEach { (full, name) ->
+                                W95Button(onClick = { vm.changeProgramsBarFull(full) }, chosen = vm.programsBarFull == full, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                                    W95Text(name, size = 13.sp, bold = vm.programsBarFull == full, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                W95Text("Programs menu:", size = 13.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProgramsMenuStyle.entries.forEach { style ->
+                        W95Button(onClick = { vm.changeProgramsMenuStyle(style) }, chosen = vm.programsMenuStyle == style, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                            W95Text(style.label, size = 13.sp, bold = vm.programsMenuStyle == style, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
+                W95Text("Desktop layout:", size = 13.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    W95Button(onClick = { vm.layout.backUp() }, minWidth = 0.dp, modifier = Modifier.weight(1f), name = "Back up the desktop layout") { W95Text("Back Up...", size = 13.sp, maxLines = 1) }
+                    W95Button(onClick = { vm.layout.restore() }, minWidth = 0.dp, modifier = Modifier.weight(1f), name = "Restore a desktop layout") { W95Text("Restore...", size = 13.sp, maxLines = 1) }
+                }
+                if (vm.canUndoRestore) {
+                    Spacer(Modifier.height(6.dp))
+                    W95Button(onClick = { vm.layout.undo() }, minWidth = 0.dp, modifier = Modifier.fillMaxWidth()) { W95Text("Undo Restore", size = 13.sp) }
                 }
             }
         }
-    }
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-        W95Button(
-            onClick = {
-                vm.setWallpaper(pending)
-                close()
-            },
-            isDefault = true,
-            minWidth = 72.dp,
-        ) { W95Text("OK") }
-        W95Button(onClick = close, minWidth = 72.dp) { W95Text("Cancel") }
-        W95Button(onClick = { vm.setWallpaper(pending) }, minWidth = 72.dp) { W95Text("Apply") }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+            W95Button(
+                onClick = {
+                    vm.setWallpaper(pending)
+                    close()
+                },
+                isDefault = true,
+                minWidth = 72.dp,
+            ) { W95Text("OK") }
+            W95Button(onClick = close, minWidth = 72.dp) { W95Text("Cancel") }
+            W95Button(onClick = { vm.setWallpaper(pending) }, minWidth = 72.dp) { W95Text("Apply") }
+        }
     }
 }

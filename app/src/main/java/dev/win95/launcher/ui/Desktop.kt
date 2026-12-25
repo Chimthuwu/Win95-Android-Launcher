@@ -42,7 +42,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
@@ -452,15 +452,41 @@ fun ContextMenuLayer(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                 detectTapGestures(onTap = { vm.closeContext() }, onLongPress = { vm.closeContext() })
             }
     ) {
-        Box(
-            Modifier.layout { measurable, c ->
-                val p = measurable.measure(c.copy(minWidth = 0, minHeight = 0))
-                val x = menu.at.x.roundToInt().coerceIn(0, (c.maxWidth - p.width).coerceAtLeast(0))
-                val y = menu.at.y.roundToInt().coerceIn(0, (c.maxHeight - p.height).coerceAtLeast(0))
-                layout(c.maxWidth, c.maxHeight) { p.place(x, y) }
+        val open = menu.open
+        // How far down the line with the open menu is.
+        var lineAt by remember { mutableStateOf(0f) }
+        Layout(content = {
+            Box {
+                W95MenuList(
+                    menu.entries,
+                    onDismiss = { vm.closeContext() },
+                    // Behind its submenu it can still be tapped, but a screen reader stays in the submenu.
+                    modifier = Modifier.unread(open != null),
+                    layer = Layer.CONTEXT,
+                    open = open,
+                    onSub = { vm.openContextSub(it) },
+                    subAt = { lineAt = it },
+                )
             }
-        ) {
-            W95MenuList(menu.entries, onDismiss = { vm.closeContext() }, layer = Layer.CONTEXT)
+            if (open?.sub != null) Box { W95MenuList(open.sub, onDismiss = { vm.closeContext() }, layer = Layer.CONTEXT_SUB) }
+        }) { measurables, c ->
+            val fit = c.copy(minWidth = 0, minHeight = 0)
+            val main = measurables[0].measure(fit)
+            val sub = measurables.getOrNull(1)?.measure(fit)
+            fun inside(at: Int, size: Int, room: Int) = at.coerceIn(0, (room - size).coerceAtLeast(0))
+            val x = inside(menu.at.x.roundToInt(), main.width, c.maxWidth)
+            val y = inside(menu.at.y.roundToInt(), main.height, c.maxHeight)
+            layout(c.maxWidth, c.maxHeight) {
+                main.place(x, y)
+                if (sub != null) {
+                    // To the right of its line, else to the left, else over the menu as far right as it goes.
+                    val lap = 3.dp.roundToPx()
+                    val right = x + main.width - lap
+                    val left = x - sub.width + lap
+                    val sx = if (right + sub.width <= c.maxWidth) right else if (left >= 0) left else inside(right, sub.width, c.maxWidth)
+                    sub.place(sx, inside(y + lineAt.roundToInt(), sub.height, c.maxHeight))
+                }
+            }
         }
     }
 }
