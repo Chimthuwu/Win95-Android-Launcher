@@ -248,7 +248,18 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
       // Folders first (shallowest), one pair at a time, then files.
       const goneDirs = [...B.keys()].filter((p) => B.get(p).dir && !changed.has(p) && other.has(p) && sameContent(other.get(p), B.get(p)));
       const newDirs = [...changed.keys()].filter((p) => changed.get(p).dir && !B.has(p) && !other.has(p));
+      // The same name with other capitals is a rename even if the file was edited too, or has twins.
+      // Taken for a new file plus a deleted one, a phone or PC that ignores capitals would write the
+      // new one over the old and then delete it.
       let paired = null;
+      const added = new Map([...changed.keys()].filter((q) => !B.has(q) && !other.has(q)).map((q) => [q.toLowerCase(), q]));
+      if (added.size) {
+        const gone = [...B.keys()].filter((p) => !changed.has(p) && other.has(p) && added.has(p.toLowerCase())).sort(byDepthAsc);
+        for (const p of gone) {
+          const q = added.get(p.toLowerCase());
+          if (other.get(p).dir === changed.get(q).dir && B.get(p).dir === changed.get(q).dir) { paired = { from: p, to: q }; break; }
+        }
+      }
       const bySig = new Map();
       for (const p of goneDirs) {
         const sig = sigOf(sigCacheB, B, p);
@@ -262,7 +273,7 @@ function planSync(baseIn, localIn, remoteIn, { now = new Date(), remoteLabel = '
         addedBySig.get(sig).push(q);
       }
       goneDirs.sort(byDepthAsc);
-      for (const p of goneDirs) {
+      for (const p of paired ? [] : goneDirs) {
         const sig = sigOf(sigCacheB, B, p);
         const froms = bySig.get(sig);
         const tos = addedBySig.get(sig) || [];

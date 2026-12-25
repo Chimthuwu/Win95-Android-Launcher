@@ -1,6 +1,7 @@
 package dev.win95.launcher.bridge
 
 import android.util.Base64
+import dev.win95.launcher.Renames
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -312,8 +313,11 @@ class FileTransfer(
             val children = d.listFiles() ?: return
             for (f in children) {
                 if (Files.isSymbolicLink(f.toPath())) continue
-                if (f.isDirectory) walk(f)
-                else if (f.name.endsWith(BACKUP_SUFFIX)) {
+                if (f.isDirectory) {
+                    // A folder gets this name only while its capitals change (see Renames).
+                    val dest = File(f.parentFile, f.name.removeSuffix(BACKUP_SUFFIX))
+                    if (dest != f && !dest.exists() && f.renameTo(dest)) walk(dest) else walk(f)
+                } else if (f.name.endsWith(BACKUP_SUFFIX)) {
                     val dest = File(f.parentFile, f.name.dropLast(BACKUP_SUFFIX.length))
                     try {
                         if (dest.exists()) f.delete() else f.renameTo(dest)
@@ -390,16 +394,23 @@ class FileTransfer(
     /** Move/rename a file or folder. With [briefcase], both ends must stay in My Briefcase. */
     internal fun rename(base: File, rel: String, to: String, briefcase: Boolean = false, expectSrc: JSONObject? = null): JSONObject {
         val src = if (briefcase) requireBriefcase(base, rel) else resolve(base, rel)
-        val dst = if (briefcase) requireBriefcase(base, to) else resolve(base, to)
+        var dst = if (briefcase) requireBriefcase(base, to) else resolve(base, to)
+        // Only the capitals change: resolving may have given the new name the old capitals back.
+        val wanted = to.replace('\\', '/').trim('/').substringAfterLast('/')
+        val capitals = dst.parentFile == src.parentFile && wanted != src.name && wanted.equals(src.name, ignoreCase = true)
+        if (capitals) dst = File(src.parentFile, wanted)
         if (briefcase && src == briefcaseRoot(base)) throw IOException("You can't rename My Briefcase itself.")
         if (!src.exists()) throw IOException("${src.name} no longer exists.")
         if (briefcase) validateExpect(src, expectSrc)
-        if (dst.exists()) throw IOException(if (briefcase) "STALE: ${dst.name} appeared while syncing" else "${dst.name} already exists.")
+        fun taken(): Nothing = throw IOException(if (briefcase) "STALE: ${dst.name} appeared while syncing" else "${dst.name} already exists.")
+        if (!capitals && dst.exists()) taken()
         if (dst.name.isEmpty() || dst.name.any { it in "/\\:*?\"<>|" }) throw IOException("Bad file name.")
         val parent = dst.parentFile ?: throw IOException("Bad file name.")
         if (!parent.isDirectory) throw IOException("The folder no longer exists.")
         if (src.isDirectory && dst.path.startsWith(src.path + File.separator)) throw IOException("A folder can't be moved into itself.")
-        if (!src.renameTo(dst)) throw IOException("Could not move ${src.name}.")
+        val moved = if (capitals) Renames.rename(src, wanted) else if (src.renameTo(dst)) Renames.Result.Done else Renames.Result.Failed
+        if (moved == Renames.Result.Taken) taken()
+        if (moved != Renames.Result.Done) throw IOException("Could not move ${src.name}.")
         if (briefcase) {
             invalidateHash(base, relOf(briefcaseRoot(base), src))
             invalidateHash(base, relOf(briefcaseRoot(base), dst))

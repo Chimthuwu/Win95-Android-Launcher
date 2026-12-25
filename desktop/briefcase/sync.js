@@ -564,6 +564,13 @@ class BriefcaseSync {
     }
   }
 
+  /** Is [to] really [from], on a disk that ignores capitals? The folder's own listing knows. */
+  _sameButCapitals(from, to) {
+    if (path.dirname(from) !== path.dirname(to) || from.toLowerCase() !== to.toLowerCase()) return false;
+    const names = fs.readdirSync(path.dirname(from));
+    return !(names.includes(path.basename(from)) && names.includes(path.basename(to)));
+  }
+
   async _rename(op) {
     if (op.side === 'remote') return this.remote.rename(op.from, op.to, op.expectSrc || null);
     const from = this._abs(op.from);
@@ -573,7 +580,7 @@ class BriefcaseSync {
       throw new Error(`“${op.from}” no longer exists.`);
     }
     await this._validateLocalDest(op.from, op.expectSrc, from);
-    if (fs.existsSync(to)) throw new Error(`STALE: ${op.to} appeared while syncing`);
+    if (fs.existsSync(to) && !this._sameButCapitals(from, to)) throw new Error(`STALE: ${op.to} appeared while syncing`);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.renameSync(from, to);
   }

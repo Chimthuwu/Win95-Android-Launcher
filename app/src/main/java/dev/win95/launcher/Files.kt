@@ -145,11 +145,13 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         if (name.isEmpty()) return "You must type a file name."
         if (name.any { it in "/\\:*?\"<>|" }) return "A file name cannot contain any of these characters:\n/ \\ : * ? \" < > |"
         if (name == f.name) return null
-        val target = File(f.parentFile, name)
-        if (target.exists()) return "Cannot rename ${f.name}: a file with the name you specified already exists."
-        if (!f.renameTo(target)) return "Cannot rename ${f.name}: access is denied."
+        val result = Renames.rename(f, name)
         explorerDir?.let { browse(it) }
-        return null
+        return when (result) {
+            Renames.Result.Done -> null
+            Renames.Result.Taken -> "Cannot rename ${f.name}: a file with the name you specified already exists."
+            Renames.Result.Failed -> "Cannot rename ${f.name}: access is denied."
+        }
     }
 
     /** Deletes for good (folders with everything in them). Returns null when done, or what went wrong. */

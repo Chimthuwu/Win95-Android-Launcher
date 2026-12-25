@@ -116,7 +116,7 @@ class RecycleBin(private val root: File) {
             // Corrupt index: quarantine it instead of silently discarding it on the
             // next save (which would orphan every binned file permanently).
             try {
-                index.renameTo(File(dir, "$INDEX.bad"))
+                Renames.replace(index, File(dir, "$INDEX.bad"))
             } catch (_: Exception) {
             }
             return emptyList()
@@ -133,8 +133,12 @@ class RecycleBin(private val root: File) {
         }
         val tmp = File(dir, "$INDEX.tmp")
         tmp.writeText(arr.toString())
-        // POSIX rename replaces atomically: no delete-index-first window.
-        if (!tmp.renameTo(index)) throw IOException("Could not update the Recycle Bin index.")
+        // Replaces in one go: no delete-index-first window.
+        try {
+            Renames.replace(tmp, index)
+        } catch (e: IOException) {
+            throw IOException("Could not update the Recycle Bin index.", e)
+        }
     }
 
     private fun relative(f: File): String =

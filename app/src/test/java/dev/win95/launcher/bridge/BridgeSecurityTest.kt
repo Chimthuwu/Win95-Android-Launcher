@@ -98,12 +98,19 @@ class BridgeSecurityTest {
         ft.scan(tmp.root, "Documents/Other")
     }
 
+    /** Windows lets only administrators and developer mode make links: then, and only there, the test is skipped. */
+    private fun symlink(link: File, to: File) {
+        try {
+            java.nio.file.Files.createSymbolicLink(link.toPath(), to.toPath())
+        } catch (e: java.nio.file.FileSystemException) {
+            if (File.separatorChar == '\\') org.junit.Assume.assumeNoException("this Windows account can't make symbolic links", e)
+            throw e
+        }
+    }
+
     @Test fun scanRefusesSymlinksAndReportsIncomplete() {
         briefcaseFile("real.txt").writeText("hello")
-        java.nio.file.Files.createSymbolicLink(
-            File(tmp.root, "Documents/My Briefcase/link").toPath(),
-            File(tmp.root, "Documents").toPath(),
-        )
+        symlink(File(tmp.root, "Documents/My Briefcase/link"), File(tmp.root, "Documents"))
         val scanned = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true)
         assertFalse(scanned.getBoolean("complete"))
         val paths = (0 until scanned.getJSONArray("entries").length())
@@ -139,6 +146,33 @@ class BridgeSecurityTest {
         ft.rename(tmp.root, "Documents/My Briefcase/a.txt", "Documents/My Briefcase/b.txt", briefcase = true, expectSrc = fileExpect(f))
         assertTrue(File(tmp.root, "Documents/My Briefcase/b.txt").exists())
         assertFalse(File(tmp.root, "Documents/My Briefcase/a.txt").exists())
+    }
+
+    @Test fun renameCanChangeOnlyTheCapitals() {
+        val dir = File(tmp.root, "Documents/My Briefcase")
+        val f = briefcaseFile("docs/notes.txt"); f.writeText("x")
+        val done = ft.rename(tmp.root, "Documents/My Briefcase/docs/notes.txt", "Documents/My Briefcase/docs/Notes.txt", briefcase = true, expectSrc = fileExpect(f))
+        assertEquals("Documents/My Briefcase/docs/Notes.txt", done.getString("path"))
+        assertEquals(listOf("Notes.txt"), File(dir, "docs").list()!!.toList())
+        ft.rename(tmp.root, "Documents/My Briefcase/docs", "Documents/My Briefcase/Docs")
+        val entries = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true).getJSONArray("entries")
+        assertEquals(listOf("Docs", "Docs/Notes.txt"), (0 until entries.length()).map { entries.getJSONObject(it).getString("path") })
+    }
+
+    @Test fun capitalsDontGetARenameOutOfTheBriefcase() {
+        val f = briefcaseFile("a.txt"); f.writeText("x")
+        for (to in listOf("Documents/A.txt", "Documents/My Briefcase/../A.txt")) {
+            org.junit.Assert.assertThrows(IOException::class.java) {
+                ft.rename(tmp.root, "Documents/My Briefcase/a.txt", to, briefcase = true, expectSrc = fileExpect(f))
+            }
+        }
+        assertEquals(listOf("a.txt"), File(tmp.root, "Documents/My Briefcase").list()!!.toList())
+    }
+
+    @Test fun scanPutsBackAnInterruptedRename() {
+        briefcaseFile("music.briefcase-backup/a.txt").writeText("a")
+        val entries = ft.scan(tmp.root, FileTransfer.BRIEFCASE_REL, briefcase = true).getJSONArray("entries")
+        assertEquals(listOf("music", "music/a.txt"), (0 until entries.length()).map { entries.getJSONObject(it).getString("path") })
     }
 
     @Test(expected = IOException::class)

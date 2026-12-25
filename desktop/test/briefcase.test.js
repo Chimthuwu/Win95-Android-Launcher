@@ -134,6 +134,42 @@ test('plan: a file rename on the PC renames it on the phone (no re-copy)', () =>
   assert.ok(plan.nextBase.has('new name.txt'));
 });
 
+test('plan: only the capitals change, also with an edit, a twin or a folder', () => {
+  const plan = (base, local, remote) => planSync(mapOf(base), mapOf(local), mapOf(remote), { now: NOW });
+  const twins = { 'a.txt': file('h'), 'copy.txt': file('h') };
+  assert.deepEqual(kinds(plan(twins, { 'A.txt': file('h'), 'copy.txt': file('h') }, twins)), ['rename:remote:a.txt->A.txt']);
+  const edited = plan({ 'a.txt': file('h') }, { 'A.txt': file('new') }, { 'a.txt': file('h') });
+  assert.deepEqual(kinds(edited), ['rename:remote:a.txt->A.txt', 'write:remote:A.txt']);
+  assert.deepEqual([...edited.nextBase.keys()], ['A.txt']);
+  const empty = { d: dir(), e: dir() };
+  assert.deepEqual(kinds(plan(empty, empty, { D: dir(), e: dir() })), ['rename:local:d->D']);
+  const tree = { d: dir(), 'd/x.txt': file('x') };
+  assert.deepEqual(kinds(plan(tree, tree, { D: dir(), 'D/X.txt': file('x') })), ['rename:local:d->D', 'rename:local:D/x.txt->D/X.txt']);
+});
+
+test('e2e: capitals changed on either side arrive on the other, nothing is lost', async (t) => {
+  const { engine, localRoot, remoteRoot } = await makeEngine(t);
+  const names = (root, d = '.') => fs.readdirSync(path.join(root, d)).filter((n) => !n.startsWith('.')).sort();
+  try {
+    for (const n of ['one.txt', 'twin.txt', 'docs/in.txt']) write(localRoot, n, 'same');
+    await engine.reconcile();
+    fs.renameSync(path.join(localRoot, 'one.txt'), path.join(localRoot, 'One.txt'));
+    write(localRoot, 'One.txt', 'same, edited');
+    fs.renameSync(path.join(remoteRoot, 'docs'), path.join(remoteRoot, 'Docs'));
+    fs.renameSync(path.join(remoteRoot, 'twin.txt'), path.join(remoteRoot, 'Twin.txt'));
+    await engine.reconcile();
+    await engine.reconcile();
+    for (const root of [localRoot, remoteRoot]) {
+      assert.deepEqual(names(root), ['Docs', 'One.txt', 'Twin.txt', 'seed.txt']);
+      assert.equal(read(root, 'One.txt'), 'same, edited');
+      assert.equal(read(root, 'Twin.txt'), 'same');
+      assert.equal(read(root, 'Docs/in.txt'), 'same');
+    }
+  } finally {
+    engine.stop();
+  }
+});
+
 test('plan: a folder rename on the phone moves the whole tree on the PC', () => {
   const base = mapOf({ 'docs': dir(), 'docs/a.txt': file('a'), 'docs/sub': dir(), 'docs/sub/b.txt': file('b') });
   const phone = mapOf({ 'papers': dir(), 'papers/a.txt': file('a'), 'papers/sub': dir(), 'papers/sub/b.txt': file('b') });
