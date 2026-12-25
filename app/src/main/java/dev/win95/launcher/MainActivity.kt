@@ -52,6 +52,11 @@ class MainActivity : ComponentActivity() {
         vm.nudgeBridge()
     }
 
+    override fun onPause() {
+        vm.saveNotepad()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         Diag.d("MainActivity onDestroy (process up ${Diag.uptime()})")
         vm.requestHomeRole = null

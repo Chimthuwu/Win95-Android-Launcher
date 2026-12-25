@@ -386,16 +386,20 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Notepad: one persistent note, saved shortly after each keystroke. */
     var notepadText by mutableStateOf("")
         private set
-    private var notesJob: Job? = null
+    private val noteSaver = NoteSaver(
+        later = { ms, run -> viewModelScope.launch { delay(ms); run() }.let { job -> { job.cancel() } } },
+        // apply(): written in this order, off the main thread, and Android finishes it before stopping us.
+        write = { prefs.edit().putString(KEY_ACTIVE_NOTES, it).apply() },
+    )
 
     fun setNotepad(text: String) {
-        notepadText = text
-        notesJob?.cancel()
-        notesJob = viewModelScope.launch {
-            delay(500)
-            prefs.edit().putString(KEY_ACTIVE_NOTES, text.take(ActiveDesktopConfig.MAX_NOTES)).apply()
-        }
+        // Cut here, not when saving, so what is on the screen is what is kept.
+        notepadText = text.take(ActiveDesktopConfig.MAX_NOTES)
+        noteSaver.edit(notepadText)
     }
+
+    /** The launcher is leaving the screen: don't wait with what was just typed. */
+    fun saveNotepad() = noteSaver.flush()
 
     /** Loads the Active Desktop bits the user had, after the panel state itself exists. */
     private fun restoreActiveDesktop() {
@@ -403,6 +407,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         quickLaunch = ActiveDesktopConfig.idsFromJson(prefs.getString(KEY_ACTIVE_QUICK, null))
         recentPrograms = ActiveDesktopConfig.idsFromJson(prefs.getString(KEY_ACTIVE_RECENT, null))
         notepadText = prefs.getString(KEY_ACTIVE_NOTES, "") ?: ""
+        noteSaver.loaded(notepadText)
     }
 
     fun changeIconScale(scale: Float) {
@@ -597,6 +602,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        saveNotepad()
         launcherApps.unregisterCallback(packageCallback)
         // Not disable(): the user's switch and the trusted network stay for the next start.
         bridgeGuard.release()
