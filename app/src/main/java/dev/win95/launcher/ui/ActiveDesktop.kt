@@ -37,18 +37,22 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -74,6 +78,8 @@ import dev.win95.launcher.WinKind
 import dev.win95.launcher.asGb
 import dev.win95.launcher.diskInfo
 import dev.win95.launcher.media.MediaSessions
+import dev.win95.launcher.media.clockText
+import dev.win95.launcher.media.sliderFraction
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.Locale
@@ -254,12 +260,6 @@ private fun MenuWord(label: String, open: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 83_000 -> "1:23", the CD Player's readout format. */
-private fun fmt(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
-}
-
 // -----------------------------------------------------------------------------------------
 // Quick Launch
 // -----------------------------------------------------------------------------------------
@@ -371,6 +371,7 @@ private fun MediaPlayerBody() {
     LaunchedEffect(Unit) {
         while (true) {
             MediaSessions.refresh(ctx)
+            MediaSessions.timeline.settle()
             delay(1000)
         }
     }
@@ -393,18 +394,20 @@ private fun MediaPlayerBody() {
         }
         return
     }
-    val title = MediaSessions.title
+    val appLabel = remember(MediaSessions.appName) {
+        MediaSessions.appName?.let { pkg ->
+            runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
+        }
+    }
+    // Some players (radio, mostly) play without saying what.
+    val title = MediaSessions.title ?: if (MediaSessions.active) "Unknown track" else null
     if (title == null) {
         Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true, fill = W95.Black).padding(horizontal = 6.dp, vertical = 5.dp)) {
             W95Text("Stopped", size = 11.sp, color = LCD_DIM)
         }
         return
     }
-    val appLabel = remember(MediaSessions.appName) {
-        MediaSessions.appName?.let { pkg ->
-            runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
-        }
-    }
+    val length = MediaSessions.timeline.playback.durationMs
     Column(Modifier.fillMaxWidth()) {
         // The display: green on black, track and artist, elapsed and total.
         Row(
@@ -425,16 +428,14 @@ private fun MediaPlayerBody() {
                     maxLines = 1,
                 )
             }
-            Column(horizontalAlignment = Alignment.End) {
-                PositionText(MediaSessions, 14.sp)
-                if (MediaSessions.durationMs > 0) W95Text("of " + fmt(MediaSessions.durationMs), size = 9.sp, color = LCD_DIM)
+            Spacer(Modifier.width(6.dp))
+            Column(Modifier.semantics(mergeDescendants = true) { }, horizontalAlignment = Alignment.End) {
+                PositionText(14.sp)
+                if (length > 0) W95Text("of " + clockText(length), size = 9.sp, color = LCD_DIM)
             }
         }
-        if (MediaSessions.durationMs > 0) {
-            Spacer(Modifier.height(3.dp))
-            SeekBar(MediaSessions)
-        }
-        Spacer(Modifier.height(4.dp))
+        // (No length, as with live radio: only the elapsed time.)
+        if (length > 0) SeekBar() else Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
             W95Button(onClick = { MediaSessions.previous() }, enabled = MediaSessions.canPrev, minWidth = 42.dp, name = "Previous track") {
                 W95Text("|<", size = 12.sp, color = if (MediaSessions.canPrev) W95.Black else W95.Shadow)
@@ -454,52 +455,80 @@ private fun MediaPlayerBody() {
     }
 }
 
-/** The elapsed time, ticking; the CD Player's big green readout. */
+/** The playhead, a few times a second and whenever it is moved. */
 @Composable
-private fun PositionText(media: MediaSessions, size: TextUnit) {
-    var nowMs by remember { mutableStateOf(media.positionNow()) }
+private fun playhead(): Long {
+    var tick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
-            nowMs = media.positionNow()
             delay(400)
+            MediaSessions.timeline.settle()
+            tick++
         }
     }
-    W95Text(fmt(nowMs), size = size, bold = true, color = LCD)
+    return key(tick) { MediaSessions.timeline.position() }
 }
 
-/** A sunken progress well on black; tapping inside seeks (when the session has a length). */
+/** The elapsed time, ticking; the CD Player's big green readout. Shows where a held playhead would go. */
 @Composable
-private fun SeekBar(media: MediaSessions) {
-    var nowMs by remember { mutableStateOf(media.positionNow()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMs = media.positionNow()
-            delay(400)
+private fun PositionText(size: TextUnit) {
+    W95Text(clockText(playhead()), size = size, bold = true, color = LCD)
+}
+
+private val SEEK_THUMB = 10.dp
+
+/**
+ * A trackbar: a sunken groove with a raised thumb to drag; a tap jumps there. For players that show a
+ * length but can't seek it is only a gauge: no thumb, dimmed.
+ */
+@Composable
+private fun SeekBar() {
+    val media = MediaSessions
+    val line = media.timeline
+    val now = playhead()
+    val length = line.playback.durationMs
+    val can = line.playback.canSeek
+    val frac = if (length > 0) (now.toFloat() / length).coerceIn(0f, 1f) else 0f
+    // The panel can close under a finger that is still down.
+    DisposableEffect(Unit) { onDispose { line.letGo() } }
+
+    val spoken = line.spoken()
+    var bar = Modifier.fillMaxWidth().height(22.dp).semantics {
+        timeline(spoken, length, line.steps, if (can) { to -> line.holdSpoken(to); media.release() } else null)
+    }
+    if (can) {
+        // Not keyed by the track: the timeline itself lets go when that changes.
+        bar = bar
+            .pointerInput(Unit) {
+                detectTapGestures { at -> line.hold(seekTarget(at.x)); media.release() }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { at -> line.hold(seekTarget(at.x)) },
+                    onDragEnd = { media.release() },
+                    onDragCancel = { line.letGo() },
+                ) { change, _ -> line.move(seekTarget(change.position.x)) }
+            }
+    }
+    Box(bar) {
+        Box(
+            Modifier.align(Alignment.Center).fillMaxWidth().height(if (can) 6.dp else 8.dp)
+                .bevel(raised = false, thin = true, fill = W95.Black).padding(1.dp),
+        ) {
+            Box(Modifier.align(AbsoluteAlignment.CenterLeft).fillMaxWidth(frac).fillMaxHeight().background(if (can) LCD else LCD_DIM))
+        }
+        if (can) {
+            Box(
+                Modifier.align(BiasAbsoluteAlignment(frac * 2 - 1, 0f)).width(SEEK_THUMB).height(16.dp)
+                    .bevel(raised = !line.dragging, fill = W95.Face),
+            )
         }
     }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(14.dp)
-            .bevel(raised = false, thin = true, fill = W95.Black)
-            .semantics {
-                val length = media.durationMs
-                slider("Position in track", nowMs.toFloat(), length.toFloat(), 20) { to -> media.seekTo(to.toLong().coerceIn(0, length)) }
-            }
-            .pointerInput(media.durationMs) {
-                detectTapGestures { at ->
-                    val w = size.width
-                    if (media.durationMs > 0 && w > 0) {
-                        media.seekTo((at.x / w * media.durationMs).toLong().coerceIn(0, media.durationMs))
-                    }
-                }
-            }
-            .padding(1.dp),
-    ) {
-        val frac = if (media.durationMs > 0) (nowMs.toFloat() / media.durationMs).coerceIn(0f, 1f) else 0f
-        Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(LCD))
-    }
 }
+
+/** The time that belongs to a finger at [x] on the trackbar. */
+private fun PointerInputScope.seekTarget(x: Float): Long =
+    (sliderFraction(x, size.width.toFloat(), SEEK_THUMB.toPx()).toDouble() * MediaSessions.timeline.playback.durationMs).toLong()
 
 /** STREAM_MUSIC volume as a slim fader, the way the CD Player offers a volume control. */
 @Composable
@@ -513,6 +542,13 @@ private fun VolumeSlider() {
         val v = (frac.coerceIn(0f, 1f) * max).roundToInt()
         am.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
         vol = v.toFloat()
+    }
+    // The phone's own volume keys and other apps move it too.
+    LaunchedEffect(Unit) {
+        while (true) {
+            vol = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()
+            delay(1000)
+        }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         W95Text("Vol", size = 10.sp, bold = true, modifier = Modifier.unread())

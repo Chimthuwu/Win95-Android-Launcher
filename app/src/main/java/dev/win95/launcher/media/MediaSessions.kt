@@ -3,9 +3,11 @@ package dev.win95.launcher.media
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,8 +34,9 @@ object MediaSessions {
         private set
     var artist by mutableStateOf<String?>(null)
         private set
-    var playing by mutableStateOf(false)
-        private set
+    val playing: Boolean get() = timeline.playback.playing
+    /** Something is loaded in the player, even if paused or without a title. */
+    val active: Boolean get() = timeline.playback.active
     var canPrev by mutableStateOf(false)
         private set
     var canNext by mutableStateOf(false)
@@ -45,22 +48,8 @@ object MediaSessions {
     var albumArt by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
         private set
 
-    /** PlaybackState state: position at [stateAtMs], and the speed to project it forward with. */
-    var positionMs by mutableStateOf(0L)
-        private set
-    var stateAtMs by mutableStateOf(0L)
-        private set
-    var speed by mutableStateOf(0f)
-        private set
-    var durationMs by mutableStateOf(0L)
-        private set
-
-    /** Where the playhead is right now, projected from the last state the session reported. */
-    fun positionNow(): Long {
-        if (!playing) return positionMs
-        val at = positionMs + ((android.os.SystemClock.elapsedRealtime() - stateAtMs) * speed).toLong()
-        return if (durationMs > 0) at.coerceIn(0, durationMs) else at.coerceAtLeast(0)
-    }
+    /** The playhead: where it is, and moving it. */
+    val timeline = Timeline(SystemClock::elapsedRealtime) { to -> tell { it.seekTo(to) } }
 
     private var controller: MediaController? = null
     private var mgr: MediaSessionManager? = null
@@ -79,20 +68,21 @@ object MediaSessions {
         val nowGranted = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
         if (nowGranted != granted) {
             granted = nowGranted
-            if (!nowGranted) clear()
+            if (!nowGranted) disconnect()
         }
         if (!granted) return
         if (mgr == null) {
-            mgr = ctx.getSystemService(MediaSessionManager::class.java)
+            val m = ctx.getSystemService(MediaSessionManager::class.java) ?: return
             // Sessions appearing/disappearing (music starting, being closed) re-pick the best one.
             val listener = MediaSessionManager.OnActiveSessionsChangedListener { _ -> pick() }
-            sessionsChanged = listener
             try {
-                mgr?.addOnActiveSessionsChangedListener(listener, listenerComponent, null)
+                m.addOnActiveSessionsChangedListener(listener, listenerComponent, null)
             } catch (_: SecurityException) {
                 granted = false
                 return
             }
+            sessionsChanged = listener
+            mgr = m
         }
         pick()
     }
@@ -103,49 +93,60 @@ object MediaSessions {
             m.getActiveSessions(listenerComponent)
         } catch (_: SecurityException) {
             granted = false
-            clear()
+            disconnect()
             return
         }
-        // Prefer a session that is actively playing; else the first one there is.
-        val best = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
-        setController(best)
+        setController(chooseSession(sessions, { it.sessionToken == controller?.sessionToken }, { it.playbackState.isPlaying }))
     }
 
+    private val PlaybackState?.isPlaying get() = this != null &&
+        (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING)
+
     private fun setController(c: MediaController?) {
-        if (controller === c) {
-            readout()
+        // Android hands out a new controller object every time, also for the same session.
+        if (c != null && controller?.sessionToken == c.sessionToken) {
+            readState()
             return
         }
-        controllerCallback?.let { cb -> controller?.unregisterCallback(cb) }
+        clear()
+        if (c == null) return
         controller = c
-        if (c == null) {
-            clear()
-            return
-        }
         val cb = object : MediaController.Callback() {
-            override fun onPlaybackStateChanged(state: PlaybackState?) = readout()
-            override fun onMetadataChanged(metadata: android.media.MediaMetadata?) = readout()
+            override fun onPlaybackStateChanged(state: PlaybackState?) = readState()
+            override fun onMetadataChanged(metadata: MediaMetadata?) = readTrack()
+            override fun onSessionDestroyed() {
+                if (controller !== c) return
+                clear()
+                pick()
+            }
         }
         controllerCallback = cb
         try {
             c.registerCallback(cb)
         } catch (_: Exception) {
         }
-        readout()
+        readTrack()
     }
 
-    private fun readout() {
+    /** Tells one track from the next, and one player from another. */
+    private data class Track(val session: Any, val id: String?, val title: String?, val artist: String?, val durationMs: Long, val queueId: Long)
+
+    private var mediaId: String? = null
+    private var durationMs = 0L
+
+    private fun readTrack() {
         val c = controller ?: return clear()
-        appName = c.packageName
         val md = c.metadata
-        title = md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
-        artist = md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
-            ?: md?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-        durationMs = md?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        mediaId = md?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        title = (md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE))
+            ?.takeIf { it.isNotBlank() }
+        artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+        durationMs = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
         albumArt = when {
             md == null -> null
-            else -> md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: md.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART)
+            else -> md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
         }?.let { art ->
             // The panel draws it at ~34dp; a full-size bitmap would only waste memory.
             val scaled = if (art.width > 256 || art.height > 256) {
@@ -154,44 +155,66 @@ object MediaSessions {
             } else art
             scaled.asImageBitmap()
         }
+        readState()
+    }
+
+    private fun readState() {
+        val c = controller ?: return clear()
+        appName = c.packageName
         val s = c.playbackState
-        playing = s?.state == PlaybackState.STATE_PLAYING
-        positionMs = s?.position ?: 0L
-        stateAtMs = s?.lastPositionUpdateTime ?: 0L
-        speed = if (playing) (s?.playbackSpeed ?: 1f) else 0f
         val actions = s?.actions ?: 0L
         canPrev = actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L
         canNext = actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L
         canStop = actions and PlaybackState.ACTION_STOP != 0L
+        timeline.update(
+            Playback.of(
+                Track(c.sessionToken, mediaId, title, artist, durationMs, s?.activeQueueItemId ?: -1L),
+                s?.state, s?.position ?: 0L, s?.lastPositionUpdateTime ?: 0L, s?.playbackSpeed ?: 0f, actions, durationMs,
+            )
+        )
+    }
+
+    /** Notification access is gone: start over when it comes back. */
+    private fun disconnect() {
+        sessionsChanged?.let { runCatching { mgr?.removeOnActiveSessionsChangedListener(it) } }
+        sessionsChanged = null
+        mgr = null
+        clear()
     }
 
     private fun clear() {
+        controllerCallback?.let { cb -> runCatching { controller?.unregisterCallback(cb) } }
+        controllerCallback = null
         controller = null
         appName = null
         title = null
         artist = null
-        playing = false
-        positionMs = 0
-        stateAtMs = 0
-        speed = 0f
+        mediaId = null
         durationMs = 0
         canPrev = false
         canNext = false
         canStop = false
         albumArt = null
+        timeline.update(Playback())
     }
 
     // ---- transport controls -------------------------------------------------------------------
 
-    fun playPause() = controller?.transportControls?.let { if (playing) it.pause() else it.play() }
-    fun previous() = controller?.transportControls?.skipToPrevious()
-    fun next() = controller?.transportControls?.skipToNext()
-    fun stop() = controller?.transportControls?.stop()
+    /** The other app may be gone by now; that must not take the launcher with it. */
+    private fun tell(what: (MediaController.TransportControls) -> Unit) {
+        controller?.let { c -> runCatching { what(c.transportControls) } }
+    }
 
-    fun seekTo(target: Long) {
-        controller?.transportControls?.seekTo(target)
-        positionMs = target
-        stateAtMs = android.os.SystemClock.elapsedRealtime()
+    fun playPause() = tell { if (playing) it.pause() else it.play() }
+    fun previous() = tell { it.skipToPrevious() }
+    fun next() = tell { it.skipToNext() }
+    fun stop() = tell { it.stop() }
+
+    /** Seeks to where the playhead is held, if that is still the track that is playing this very moment. */
+    fun release() {
+        if (!timeline.dragging) return
+        readTrack()
+        timeline.release()
     }
 
     /** Opens Android's notification-listener settings, where access is granted. */

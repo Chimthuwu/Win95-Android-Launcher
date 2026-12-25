@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
+import dev.win95.launcher.media.clockWords
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -315,6 +317,14 @@ fun SemanticsPropertyReceiver.slider(name: String, value: Float, max: Float, ste
     val at = if (max > 0f) (value / max * n).roundToInt().coerceIn(0, n) * max / n else 0f
     progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..max.coerceAtLeast(0f), n - 1)
     setProgress { to -> set(to.coerceIn(0f, max.coerceAtLeast(0f))); true }
+}
+
+/** The playhead of a track. Without [set] it can be read but not moved. */
+fun SemanticsPropertyReceiver.timeline(positionMs: Long, durationMs: Long, steps: Int, set: ((Long) -> Unit)?) {
+    contentDescription = "Position in track"
+    stateDescription = clockWords(positionMs) + " of " + clockWords(durationMs)
+    progressBarRangeInfo = ProgressBarRangeInfo(positionMs.toFloat(), 0f..durationMs.toFloat(), steps - 1)
+    if (set == null) disabled() else setProgress { to -> set(to.toLong()); true }
 }
 
 // ---------------------------------------------------------------------------------------------
