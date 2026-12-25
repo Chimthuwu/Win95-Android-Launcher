@@ -34,7 +34,8 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 | Recycle Bin | Holds deleted files. Drop an app shortcut on it to remove the shortcut from the desktop. |
 | My Computer | Window with a disk-usage readout, a floppy that errors out, and Control Panel (= Android Settings). |
 | My Documents | An Explorer for the phone's files: open, send, rename, delete to the Recycle Bin. |
-| My Briefcase | A folder shared with the PC: changes sync automatically both ways (see below). |
+| My Briefcase | A folder shared with the PC: changes sync automatically both ways (see below). **Update All** syncs now. |
+| Copying... | Flying paper, blue blocks, and how far a copy really is: My Briefcase, files sent from the PC, and Windows Update. Closing it stops nothing; Cancel does. |
 | Taskbar | Start button, a task button per open window (tap = restore / minimise), tray with battery and clock. |
 | Start menu | Programs (every installed app, work-profile apps included; hold one for *Create Shortcut*), Documents, Settings, Find, Help, Run, Shut Down. |
 | Run… | Type an app name, a URL, or `cmd`, `explorer`, `control`, `winver`. |
@@ -48,7 +49,8 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 **In the code but not released yet** (the website still has build 134): the charging bolt on the battery,
 shortcuts that survive an app being unavailable for a while, reconnecting to the PC after Wi-Fi drops,
 checked update downloads, screen reader support, Notepad saving when you leave the launcher, renaming
-files by capitals only, dragging the Media Player's timeline, Arrange Icons, and backing up the desktop layout.
+files by capitals only, dragging the Media Player's timeline, Arrange Icons, backing up the desktop layout,
+and the Copying window (the PC app's part of it needs a new PC app as well).
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.
@@ -63,6 +65,8 @@ app/src/main/java/dev/win95/launcher/
   bridge/Bridge.kt         pairing, protocol and snapshots for the PC editor
   bridge/MiniWebSocketServer.java   small dependency-free HTTP + WebSocket server (hardened, JVM-tested)
   bridge/FileTransfer.kt   PC <-> phone files over the bridge (incl. My Briefcase sync ops)
+  bridge/TransferTracker.kt  follows what each PC copies, for the Copying... window
+  Transfer.kt / TransferController.kt  copying operations and their windows (ui/CopyingWindow.kt)
   bridge/BriefcaseWatcher.kt  watches My Briefcase, invalidates hashes, nudges the PC
   Files.kt / RecycleBin.kt Explorer (My Documents/My Briefcase) and the phone's Recycle Bin
   Folders.kt / DesktopGrid.kt  desktop folders, grid placement and arranging
@@ -125,6 +129,8 @@ inside the desktop app (closing its window hides it to the tray; **Exit** stops 
 bridge connection. On the Windows desktop the folder gets a **My Suitcase** shortcut (Explorer's title bar reads
 "My Briefcase" when open, as that is the folder's real name); the Bridge can also start hidden in the tray at
 Windows sign-in (both can be turned off in its settings).
+While files are copied, My Briefcase shows a line with **Details** for the Copying window. **Cancel** there (or **Stop
+this sync** in the PC's tray) leaves unfinished files as they were and pauses syncing until **Update All** or **Sync now**.
 See [desktop/README.md](desktop/README.md#my-briefcase-automatic-two-way-sync).
 
 **From another network:** pair once on Wi-Fi, tick **Also allow from anywhere** on the PC, and Network

@@ -65,6 +65,9 @@ function trayMenu() {
     ...(update ? [{ label: `Restart to update to ${update}`, click: () => { quitting = true; restart(); } }] : []),
     { type: 'separator' },
     { label: briefcaseStatus ? `My Briefcase: ${briefcaseStatus.text}` : 'My Briefcase: starting…', enabled: false },
+    briefcaseStatus && briefcaseStatus.state === 'syncing'
+      ? { label: 'Stop this sync', click: () => { if (briefcase) briefcase.cancel(); } }
+      : { label: 'Sync now', enabled: !!(briefcaseStatus && briefcaseStatus.connected), click: () => { if (briefcase) briefcase.syncNow(); } },
     { label: 'Open My Briefcase folder', click: () => { if (briefcase) shell.openPath(briefcase.root); } },
     { label: 'My Suitcase settings…', click: openEditor },
     { type: 'separator' },

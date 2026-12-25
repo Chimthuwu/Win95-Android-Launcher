@@ -80,6 +80,8 @@ sealed class WinKind(val title: String) {
     data object Network : WinKind("Network Neighborhood")
     data object SetHome : WinKind("Win95 Launcher Setup")
     data object Update : WinKind("Windows Update")
+    /** How a copying operation (Transfer) is going. Closing it doesn't stop the copying. */
+    data class Copying(val id: String) : WinKind("Copying...")
     data object LayoutRestore : WinKind("Restore Desktop Layout")
     data object Icons : WinKind("Icons")
     data object Explorer : WinKind("Exploring")

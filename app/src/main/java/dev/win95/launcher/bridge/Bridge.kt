@@ -30,6 +30,9 @@ interface BridgeHost {
     fun applyRemote(config: LauncherConfig)
     fun launch(id: String)
     fun onClientCount(count: Int)
+    /** The PC app's My Briefcase is connected; sync [id] is its. */
+    fun onBriefcaseConnected(id: String, reports: Boolean)
+    fun onBriefcasePaused(paused: Boolean)
 }
 
 /**
@@ -52,6 +55,7 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
         override fun onText(c: MiniWebSocketServer.Connection, text: String) = handleText(c, text)
         override fun onClose(c: MiniWebSocketServer.Connection) {
             if (authed.remove(c)) notifyCount()
+            files?.closed(c)
         }
     })
 
@@ -102,6 +106,18 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
 
     /** Tells every connected PC its My Briefcase folder changed on the phone. */
     fun broadcastBriefcaseChanged() = broadcast("{\"type\":\"briefcase.changed\"}")
+
+    /** Asks the PC behind sync [id] to synchronize now. An older PC app takes it for an ordinary change. */
+    fun askSync(id: String) = tell(id, "{\"type\":\"briefcase.changed\",\"user\":true}")
+
+    /** Asks that PC to stop sync [run]; it answers with a last "briefcase.progress". */
+    fun cancelSync(id: String, run: String) =
+        tell(id, JSONObject().put("type", "briefcase.cancel").put("id", run).toString())
+
+    private fun tell(id: String, text: String) {
+        val c = files?.tracker?.ownerOf(id) as? MiniWebSocketServer.Connection ?: return
+        submit { sendNow(c, text) }
+    }
 
     fun stop() {
         briefcase?.stop()
@@ -213,6 +229,11 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
                 val id = msg.optString("id")
                 if (id.isNotEmpty() && id.length <= 300) main.post { host.launch(id) }
             }
+            "briefcase.progress" -> {
+                files?.report(c, msg)
+                val paused = msg.optString("phase").let { it == "paused" || it == "cancelled" }
+                main.post { host.onBriefcasePaused(paused) }
+            }
             "ping" -> submit { sendNow(c, "{\"type\":\"pong\"}") }
         }
     }
@@ -245,6 +266,11 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
         c.setAuthenticated()
         authed.add(c)
         notifyCount()
+        val peer = files?.tracker?.peer(c)
+        if (peer != null && msg.optString("client") == "win95-briefcase") {
+            peer.briefcase = true
+            peer.reports = msg.optBoolean("progress")
+        }
 
         // Build the snapshot on the main thread, send it from the background one.
         main.post {
@@ -257,6 +283,8 @@ class Bridge(private val host: BridgeHost, private val assets: AssetManager, pri
                 if (layout != null) sendNow(c, layout)
                 sendNow(c, encodeItems(items))
                 sendNow(c, config)
+                // Only now: the PC doesn't listen before its welcome.
+                if (peer?.briefcase == true) main.post { host.onBriefcaseConnected(peer.syncId, peer.reports) }
             }
         }
     }

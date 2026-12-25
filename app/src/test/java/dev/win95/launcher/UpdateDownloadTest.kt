@@ -65,11 +65,11 @@ class UpdateDownloadTest {
     }
 
     @Test fun aCompleteDownloadArrives() {
-        val seen = ArrayList<Int>()
+        val seen = ArrayList<Long>()
         val apk = serving(bytes, bytes.size.toLong()).apk(APK_URL, info, tmp.root) { seen += it }
         assertArrayEquals(bytes, apk.readBytes())
         assertEquals(listOf(apk.name), leftovers())
-        assertEquals(100, seen.last())
+        assertEquals(bytes.size.toLong(), seen.last())
         assertEquals(seen.sorted(), seen)
     }
 

@@ -43,9 +43,13 @@ object Updater {
 
     /**
      * Blocking: downloads the newest APK from [site], checks it and hands it to Android's installer.
-     * False if another update is being done already. [progress]: 0..100, then 101 while installing.
+     * False if another update is being done already. [progress]: what it is doing, with the bytes that
+     * are in and those there will be. [commit] is asked right before installing: false stops it.
      */
-    fun update(ctx: Context, site: String, cancelled: () -> Boolean, progress: (Int) -> Unit): Boolean {
+    fun update(
+        ctx: Context, site: String, cancelled: () -> Boolean,
+        progress: (TransferPhase, Long, Long) -> Unit, commit: () -> Boolean,
+    ): Boolean {
         val dir = File(ctx.cacheDir, "updates")
         return one.run(
             cancelled,
@@ -57,11 +61,14 @@ object Updater {
                 // Asked again right before downloading, so the two belong together.
                 val info = http.info("$site/version.json")
                 if (info.versionCode <= BuildConfig.VERSION_CODE) throw UpdateDownload.Refused("There is no newer version.")
-                http.apk("$site/win95-launcher.apk", info, dir, cancelled, progress) to info
+                http.apk("$site/win95-launcher.apk", info, dir, cancelled) { progress(TransferPhase.Transferring, it, info.size) } to info
             },
-            check = { (apk, info) -> check(ctx, apk, info) },
+            check = { (apk, info) ->
+                progress(TransferPhase.Verifying, info.size, info.size)
+                check(ctx, apk, info)
+            },
             install = { (apk, _) ->
-                progress(101)
+                if (!commit()) throw UpdateDownload.Refused("The download was stopped.")
                 install(ctx, apk)
             },
             cleanUp = { dir.deleteRecursively() }, // the installer has its own copy by now

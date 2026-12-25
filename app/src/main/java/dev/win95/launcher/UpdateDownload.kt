@@ -94,7 +94,7 @@ class UpdateDownload(
      * Downloads the APK that [info] describes into [dir] and returns it, complete and checked. Until
      * then it has another name of its own, and nothing is left behind if it doesn't get that far.
      */
-    fun apk(url: String, info: UpdateInfo, dir: File, cancelled: () -> Boolean = { false }, progress: (Int) -> Unit = {}): File {
+    fun apk(url: String, info: UpdateInfo, dir: File, cancelled: () -> Boolean = { false }, progress: (Long) -> Unit = {}): File {
         if (!SHA256.matches(info.sha256) || info.size <= 0) {
             throw Refused("The update server didn't say how to check the download. Try again later.")
         }
@@ -107,7 +107,6 @@ class UpdateDownload(
                 val announced = conn.contentLengthLong
                 if (announced >= 0 && announced != info.size) throw Refused(MIXED_UP)
                 val digest = MessageDigest.getInstance("SHA-256")
-                var last = -1
                 val done = conn.inputStream.use { input ->
                     part.outputStream().use { output ->
                         var soFar = 0L
@@ -115,11 +114,7 @@ class UpdateDownload(
                             output.write(buf, 0, n)
                             digest.update(buf, 0, n)
                             soFar += n
-                            val pct = (soFar * 100 / info.size).toInt()
-                            if (pct != last) {
-                                last = pct
-                                progress(pct)
-                            }
+                            progress(soFar)
                         }.also { output.fd.sync() }
                     }
                 }

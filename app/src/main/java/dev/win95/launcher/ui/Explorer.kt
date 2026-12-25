@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.win95.launcher.LauncherViewModel
 import dev.win95.launcher.R
+import dev.win95.launcher.TransferKind
+import dev.win95.launcher.Transfers
 import dev.win95.launcher.asGb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -69,6 +71,7 @@ fun ExplorerContent(vm: LauncherViewModel) {
         }
     }
     Spacer(Modifier.height(6.dp))
+    CopyingStrip(vm) { it.id.startsWith(Transfers.FILES) }
 
     LazyColumn(Modifier.fillMaxWidth().height(380.dp).bevel(raised = false, fill = W95.White)) {
         items(vm.files.explorerEntries, key = { it.absolutePath }) { f -> FileRow(vm, f) }
@@ -168,7 +171,10 @@ fun BriefcaseContent(vm: LauncherViewModel) {
             maxLines = 4,
             modifier = Modifier.weight(1f),
         )
+        Spacer(Modifier.width(8.dp))
+        W95Button(onClick = { vm.copying.updateAll() }, minWidth = 0.dp) { W95Text("Update All", size = 13.sp, maxLines = 1) }
     }
+    CopyingStrip(vm, if (vm.copying.paused) "Paused. Press Update All to go on." else null) { it.kind == TransferKind.Sync }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         W95Button(
             onClick = { rel = rel.substringBeforeLast('/', "") },

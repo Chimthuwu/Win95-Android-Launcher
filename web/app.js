@@ -949,14 +949,17 @@ async function fsUpload(files) {
   let sent = 0;
   const total = files.reduce((n, f) => n + f.size, 0) || 1;
   let done = 0;
+  // Tells the phone what is coming, for its Copying... window.
+  const batch = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), files: files.length, bytes: files.reduce((n, f) => n + f.size, 0) };
   try {
     const renamed = [];
     for (const file of files) {
       let offset = 0;
+      const before = sent;
       do {
         const slice = new Uint8Array(await file.slice(offset, offset + FS_CHUNK).arrayBuffer());
         const last = offset + slice.length >= file.size;
-        const rep = await fsRequest({ type: 'fs.write', path: fsJoin(dir, file.name), offset, data: bytesToB64(slice), last });
+        const rep = await fsRequest({ type: 'fs.write', path: fsJoin(dir, file.name), offset, data: bytesToB64(slice), last, size: file.size, batch: { ...batch, done: before } });
         if (last && rep.path && rep.path !== fsJoin(dir, file.name)) {
           renamed.push(`${file.name} → ${rep.path.split('/').pop()}`);
         }

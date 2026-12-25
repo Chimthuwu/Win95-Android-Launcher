@@ -61,6 +61,7 @@ import dev.win95.launcher.ICON_SCALES
 import dev.win95.launcher.MenuItem
 import dev.win95.launcher.MsgIcon
 import dev.win95.launcher.WALLPAPERS
+import dev.win95.launcher.Transfers
 import dev.win95.launcher.WinKind
 import dev.win95.launcher.asBytes
 import dev.win95.launcher.asGb
@@ -84,6 +85,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.SetHome -> Art.flag
     WinKind.Update -> Art.computer
     WinKind.LayoutRestore -> Art.help
+    is WinKind.Copying -> if (id == Transfers.UPDATE) Art.fileApk else if (id.startsWith(Transfers.SYNC)) ResArt(R.drawable.w95_folder_briefcase) else Art.folder
     WinKind.Icons -> Art.controlPanel
     WinKind.Explorer -> Art.folder
     WinKind.Briefcase -> ResArt(R.drawable.w95_folder_briefcase)
@@ -166,6 +168,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Solitaire -> SolitaireContent(vm)
                             WinKind.Notepad -> NotepadWindowContent(vm, close)
                             WinKind.ActiveDesktopProps -> ActiveDesktopPropsContent(vm, close)
+                            is WinKind.Copying -> CopyingContent(vm, k.id, close)
                             is WinKind.Message -> MessageContent(k, Layer.window(win.id), close)
                             is WinKind.Rename -> RenameContent(vm, File(k.path), close)
                             is WinKind.Delete -> DeleteContent(vm, File(k.path), Layer.window(win.id), close)

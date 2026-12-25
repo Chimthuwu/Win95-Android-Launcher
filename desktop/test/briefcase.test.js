@@ -1035,8 +1035,18 @@ test('plan: destructive ops carry expected destination state', () => {
   assert.equal(rop.expectSrc.hash, 'hr');
 });
 
+/**
+ * No passes but the ones the test runs. One that start() or the folder watcher had set going would be
+ * queued behind the test's own, and have the race sorted out before the test can look at it.
+ */
+function onlyMyPasses(engine) {
+  clearTimeout(engine.debounceTimer);
+  engine.schedule = () => {};
+}
+
 test('race: PC destination edited after scan is not overwritten; rescan then conflicts safely', async (t) => {
   const { engine, localRoot, remoteRoot, stateFile } = await makeEngine(t);
+  onlyMyPasses(engine);
   try {
     write(localRoot, 'doc.txt', 'version-1');
     await engine.reconcile();
@@ -1065,6 +1075,7 @@ test('race: PC destination edited after scan is not overwritten; rescan then con
 
 test('race: PC destination edited after scan is not deleted; rescan resurrects it', async (t) => {
   const { engine, localRoot, remoteRoot, stateFile } = await makeEngine(t);
+  onlyMyPasses(engine);
   try {
     write(localRoot, 'victim.txt', 'original');
     await engine.reconcile();
@@ -1094,6 +1105,7 @@ test('race: phone destination edited after scan is not overwritten (strict phone
   const remote = new StrictPhoneRemote(remoteRoot);
   const engine = new BriefcaseSync({ root: localRoot, remote, stateFile, pollMs: 60000, debounceMs: 10 });
   await engine.start();
+  onlyMyPasses(engine);
   try {
     write(localRoot, 'doc.txt', 'version-1');
     await engine.reconcile();
@@ -1125,6 +1137,7 @@ test('race: phone destination edited after scan is not deleted (strict phone val
   const remote = new StrictPhoneRemote(remoteRoot);
   const engine = new BriefcaseSync({ root: localRoot, remote, stateFile, pollMs: 60000, debounceMs: 10 });
   await engine.start();
+  onlyMyPasses(engine);
   try {
     write(localRoot, 'victim.txt', 'original');
     await engine.reconcile();
@@ -1148,6 +1161,7 @@ test('race: phone destination edited after scan is not deleted (strict phone val
 
 test('race: destination changing type after scan is refused and preserved', async (t) => {
   const { engine, localRoot, remoteRoot } = await makeEngine(t);
+  onlyMyPasses(engine);
   try {
     write(localRoot, 'doc.txt', 'version-1');
     await engine.reconcile();
@@ -1214,4 +1228,222 @@ test('engine: startup recovery restores a stranded commit backup and sweeps stal
   } finally {
     engine.stop();
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Progress, cancelling and Update All
+// ---------------------------------------------------------------------------------------------
+
+/** A phone folder that copies in chunks and hears the reports; [onChunk] runs after each one. */
+class ReportingRemote extends StrictPhoneRemote {
+  constructor(root) { super(root); this.reports = []; this.onChunk = () => {}; }
+  report(m) { this.reports.push(m); }
+  _chunks(size, onProgress) {
+    for (let done = Math.min(4, size); ; done = Math.min(done + 4, size)) {
+      this.onChunk(done);
+      onProgress(done, size);
+      if (done >= size) return;
+    }
+  }
+  async downloadTo(rel, tmp, onProgress = () => {}) {
+    const got = await super.downloadTo(rel, tmp);
+    this._chunks(got.size, onProgress);
+    return got;
+  }
+  async uploadFrom(rel, src, onProgress = () => {}, ...rest) {
+    const size = fs.statSync(src).size;
+    if (size > 4) this._chunks(size - 4, (done) => onProgress(done, size));
+    const reply = await super.uploadFrom(rel, src, () => {}, ...rest);
+    onProgress(size, size);
+    return reply;
+  }
+  get phases() { return this.reports.map((r) => r.phase).filter((p, i, a) => p !== a[i - 1]); }
+}
+
+function reporting(t) {
+  const pc = tmpdir(t);
+  const phone = tmpdir(t);
+  const remote = new ReportingRemote(phone);
+  const stateFile = path.join(tmpdir(t), 'state.json');
+  const engine = new BriefcaseSync({ root: pc, remote, stateFile });
+  return { pc, phone, remote, engine, stateFile };
+}
+
+test('progress: totals come from the plan, never go back or over, and end with done', async (t) => {
+  const { pc, phone, remote, engine } = reporting(t);
+  write(pc, 'a.txt', 'x'.repeat(100));
+  write(pc, 'empty.txt', '');
+  write(phone, 'sub/b.txt', 'y'.repeat(50));
+  engine._report = function (phase, o = {}) { BriefcaseSync.prototype._report.call(this, phase, { ...o, now: true }); };
+  await engine.reconcile();
+  const { reports } = remote;
+  assert.equal(new Set(reports.map((r) => r.id)).size, 1);
+  assert.equal(remote.phases.at(-1), 'done');
+  const last = reports.at(-1);
+  assert.deepEqual([last.bytes, last.totalBytes, last.files, last.totalFiles], [150, 150, 3, 3]);
+  for (let i = 1; i < reports.length; i++) {
+    assert.ok(reports[i].bytes >= reports[i - 1].bytes && reports[i].bytes <= 150);
+    assert.ok(reports[i].files >= reports[i - 1].files);
+  }
+  assert.deepEqual(new Set(reports.filter((r) => r.name.endsWith('b.txt') && r.phase === 'copy').map((r) => r.to)), new Set(['pc']));
+  assert.ok(reports.some((r) => r.phase === 'verify'));
+});
+
+test('progress: a check that finds nothing says nothing, unless it was asked for', async (t) => {
+  const { pc, remote, engine } = reporting(t);
+  write(pc, 'a.txt', 'hello');
+  await engine.reconcile();
+  remote.reports.length = 0;
+  await engine.reconcile();
+  assert.deepEqual(remote.reports, []);
+  engine.syncNow();
+  await engine.reconcile();
+  assert.deepEqual(remote.phases, ['scan', 'done']);
+});
+
+test('progress: reports are held back while bytes stream, and a failing report harms nothing', async (t) => {
+  const { pc, phone, remote, engine } = reporting(t);
+  write(pc, 'a.txt', 'x'.repeat(40000));
+  await engine.reconcile();
+  assert.ok(remote.reports.length < 60, `${remote.reports.length} reports for 10000 chunks`);
+  write(pc, 'b.txt', 'b');
+  remote.report = () => { throw new Error('gone'); };
+  await engine.reconcile();
+  assert.equal(read(phone, 'b.txt'), 'b');
+  assert.equal(engine.state, 'synced');
+});
+
+for (const side of ['upload', 'download']) {
+  test(`cancel during ${side}: no half file, old version and base kept, paused until asked`, async (t) => {
+    const { pc, phone, remote, engine, stateFile } = reporting(t);
+    write(pc, 'a.txt', 'first');
+    await engine.reconcile();
+    const base = JSON.stringify([...engine.base]);
+    const [from, to] = side === 'upload' ? [pc, phone] : [phone, pc];
+    write(from, 'a.txt', 'second, and longer');
+    remote.onChunk = (done) => { if (done >= 8) engine.cancel(engine.pass.id); };
+    remote.reports.length = 0;
+    await engine.reconcile();
+    assert.equal(read(to, 'a.txt'), 'first');
+    assert.equal(remote.phases.at(-1), 'cancelled');
+    assert.equal(engine.state, 'paused');
+    assert.equal(JSON.stringify([...engine.base]), base);
+    assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).base['a.txt'].size, 5);
+    assert.deepEqual([...fs.readdirSync(pc), ...fs.readdirSync(phone)], ['a.txt', 'a.txt'], 'nothing left behind');
+
+    remote.onChunk = () => {};
+    await engine.reconcile(); // the 20-second check, or the phone coming back
+    assert.equal(read(to, 'a.txt'), 'first');
+    assert.equal(remote.reports.at(-1).phase, 'paused');
+
+    engine.syncNow();
+    await engine.reconcile();
+    assert.equal(read(to, 'a.txt'), 'second, and longer');
+    assert.equal(engine.state, 'synced');
+    assert.deepEqual(engine.conflicts, []);
+  });
+}
+
+test('cancel between files keeps what is done, deletes nothing, and the next sync finishes it', async (t) => {
+  const { pc, phone, remote, engine } = reporting(t);
+  for (const n of ['a', 'b', 'gone']) write(pc, `${n}.txt`, n);
+  await engine.reconcile();
+  write(pc, 'a.txt', 'new a');
+  write(pc, 'b.txt', 'new b');
+  fs.rmSync(path.join(pc, 'gone.txt'));
+  const upload = remote.uploadFrom;
+  remote.uploadFrom = async function (...args) { const r = await upload.apply(this, args); engine.cancel(); return r; };
+  await engine.reconcile();
+  assert.deepEqual([read(phone, 'a.txt'), read(phone, 'b.txt'), read(phone, 'gone.txt')], ['new a', 'b', 'gone']);
+  remote.uploadFrom = upload;
+  engine.syncNow();
+  await engine.reconcile();
+  assert.deepEqual([read(phone, 'a.txt'), read(phone, 'b.txt')], ['new a', 'new b']);
+  assert.equal(fs.existsSync(path.join(phone, 'gone.txt')), false);
+  assert.deepEqual(engine.conflicts, []);
+  assert.equal(read(pc, 'a.txt'), 'new a');
+});
+
+test('cancel: a capitals-only rename with an edit survives being stopped halfway', async (t) => {
+  const { pc, phone, remote, engine } = reporting(t);
+  write(pc, 'notes.txt', 'one');
+  await engine.reconcile();
+  fs.renameSync(path.join(pc, 'notes.txt'), path.join(pc, 'Notes.txt'));
+  write(pc, 'Notes.txt', 'one, edited since');
+  remote.onChunk = () => engine.cancel();
+  await engine.reconcile();
+  assert.equal(engine.state, 'paused');
+  remote.onChunk = () => {};
+  engine.syncNow();
+  await engine.reconcile();
+  // The rename had arrived and the edit had not: as after a lost connection, the phone's old text may
+  // stay beside it as a conflict copy, but the newest text is in place and both sides are the same.
+  assert.deepEqual(fs.readdirSync(pc).sort(), fs.readdirSync(phone).sort());
+  for (const root of [pc, phone]) {
+    assert.ok(!fs.readdirSync(root).includes('notes.txt'));
+    assert.equal(read(root, 'Notes.txt'), 'one, edited since');
+    for (const extra of fs.readdirSync(root).filter((n) => n !== 'Notes.txt')) assert.equal(read(root, extra), 'one');
+  }
+});
+
+test('cancel before an asked-for sync has begun is answered, and it does not begin', async (t) => {
+  const { pc, phone, remote, engine } = reporting(t);
+  write(pc, 'a.txt', 'hello');
+  engine.syncNow();
+  clearTimeout(engine.debounceTimer);
+  assert.equal(engine.cancel(''), true);
+  assert.equal(remote.reports.at(-1).phase, 'cancelled');
+  await engine.reconcile();
+  assert.deepEqual(fs.readdirSync(phone), []);
+});
+
+test('cancel for another pass, or with none going on, does nothing', async (t) => {
+  const { pc, phone, remote, engine } = reporting(t);
+  assert.equal(engine.cancel(), false);
+  write(pc, 'a.txt', 'hello there');
+  remote.onChunk = () => assert.equal(engine.cancel('some other pass'), false);
+  await engine.reconcile();
+  assert.equal(read(phone, 'a.txt'), 'hello there');
+  assert.equal(engine.paused, false);
+});
+
+test('a connection that breaks halfway fails the pass, and the next one finishes it', async (t) => {
+  const { pc, phone, remote, engine } = reporting(t);
+  write(phone, 'a.txt', 'from the phone, in pieces');
+  remote.onChunk = (done) => { if (done >= 8) throw new Error('The connection to the phone was lost.'); };
+  await engine.reconcile();
+  assert.equal(remote.phases.at(-1), 'failed');
+  assert.equal(engine.base.size, 0);
+  assert.deepEqual(fs.readdirSync(pc), []);
+  remote.onChunk = () => {};
+  await engine.reconcile(); // not cancelled, so it goes on by itself
+  assert.equal(read(pc, 'a.txt'), 'from the phone, in pieces');
+});
+
+test('transport: says it reports, and passes on Update All and cancel', async (t) => {
+  const wss = new WebSocketServer({ port: 0 });
+  t.after(() => wss.close());
+  const heard = [];
+  wss.on('connection', (ws) => ws.on('message', (d) => {
+    const m = JSON.parse(d.toString());
+    heard.push(m);
+    if (m.type === 'hello') {
+      ws.send('{"type":"welcome"}');
+      ws.send('{"type":"briefcase.changed"}');
+      ws.send('{"type":"briefcase.changed","user":true}');
+      ws.send('{"type":"briefcase.cancel","id":"p1"}');
+    }
+  }));
+  const transport = new WsBriefcaseTransport();
+  t.after(() => transport.close());
+  const got = [];
+  await new Promise((resolve) => {
+    transport.bind({ onChanged: () => got.push('changed'), onSyncNow: () => got.push('now'), onCancel: (id) => { got.push(id); resolve(); } });
+    transport.setTarget(`127.0.0.1:${wss.address().port}`, 'T');
+  });
+  assert.deepEqual(got, ['changed', 'now', 'p1']);
+  transport.report({ phase: 'copy', id: 'p1' });
+  while (heard.length < 2) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(heard[0].progress, true);
+  assert.deepEqual(heard[1], { phase: 'copy', id: 'p1', type: 'briefcase.progress' });
 });

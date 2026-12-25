@@ -169,11 +169,15 @@ and drops silent clients after 60 s.
 | PC -> phone | `fs.list {req,path}` | list a folder of the phone's shared storage (`""` = root, shown as `C:\`) |
 | PC -> phone | `fs.read {req,path,offset}` | read up to 256 KB of a file -> `fs.data {req,offset,size,mtime,data(base64),eof}` |
 | PC -> phone | `fs.write {req,path,offset,data,last}` | append to `<name>.part`; on `last` it is renamed (to `name (2).ext` if taken) -> `fs.ok` |
+| PC -> phone | `fs.write {..., size, batch:{id,files,bytes,done}}` | optional: the file's size and the group it is copied with, for the phone's Copying window. With `size` the phone also refuses a file that arrives short or doesn't fit |
 | PC -> phone | `fs.write {req,path,offset,data,last,replace:true,briefcase:true}` | My Briefcase sync: stages to `<name>.briefcase-part` and replaces the target on `last` -> `fs.ok {path,size,mtime,hash}` |
 | PC -> phone | `fs.scan {req,path,briefcase:true,verify}` | recursive listing for sync -> `fs.scan {req,path,entries:[{path,dir,size,mtime,hash}],complete,errors}` (`verify:true` re-hashes ignoring caches; `complete:false` means "do not trust this listing") |
 | PC -> phone | `fs.rename {req,path,to,briefcase:true}` | move/rename inside My Briefcase (refused outside it, and onto an existing name) -> `fs.ok` |
 | PC -> phone | `fs.mkdir {req,path}`, `fs.delete {req,path}` | new folder / delete (to the phone's Recycle Bin) -> `fs.ok` (sync adds `briefcase:true` to both, and to `fs.read`) |
-| phone -> PC | `briefcase.changed` | My Briefcase changed on the phone; reconcile now |
+| phone -> PC | `briefcase.changed {user}` | My Briefcase changed on the phone; reconcile now. `user:true`: Update All was pressed, which also ends a pause |
+| PC -> phone | `hello {..., client:"win95-briefcase", progress:true}` | this connection is My Briefcase, and reports its progress |
+| PC -> phone | `briefcase.progress {id,phase,name,to,conflict,bytes,totalBytes,files,totalFiles,conflicts,text}` | how pass `id` is going. `phase`: `scan`, `copy`, `verify`, `apply`, then `done`, `failed` or `cancelled`; or `paused`. At most 5 a second, no answer. Quiet checks that find nothing send none |
+| phone -> PC | `briefcase.cancel {id}` | stop that pass. The agreed state stays as it was, and syncing waits for `user:true` or **Sync now** |
 | phone -> PC | `fs.error {req,message}` | a file request failed; paths outside shared storage are always refused |
 | phone -> PC | `welcome {protocol, app, version, device}` | login OK |
 | phone -> PC | `layout {desktopW, desktopH, top, nav, padX, cellW, cellH, taskbar, cols, rows, barW, barSide}` | grid geometry in dp (`barW`/`barSide` describe a docked Programs bar) |

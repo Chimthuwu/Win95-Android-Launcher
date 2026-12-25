@@ -161,32 +161,18 @@ internal fun UpdateContent(vm: LauncherViewModel, close: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
         PixelIcon(Art.computer, 40.dp)
         Spacer(Modifier.width(14.dp))
-        val p = vm.update.updateProgress
         W95Text(
-            when {
-                p == null -> "A newer version of Win95 Launcher is available (0.1.${vm.update.latestVersionCode})." +
-                    "\n\nInstall it now? Your desktop stays as it is." +
-                    "\n\nThe first time, Android asks you to allow updates; after that they install by themselves."
-                p <= 100 -> "Downloading 0.1.${vm.update.latestVersionCode}...  $p%"
-                else -> "Installing... Windows will restart in a moment."
-            },
+            "A newer version of Win95 Launcher is available (0.1.${vm.update.latestVersionCode})." +
+                "\n\nInstall it now? Your desktop stays as it is." +
+                "\n\nThe first time, Android asks you to allow updates; after that they install by themselves.",
             maxLines = 14,
             modifier = Modifier.weight(1f),
         )
     }
-    val p = vm.update.updateProgress
-    if (p != null && p <= 100) {
-        Spacer(Modifier.height(6.dp))
-        Box(Modifier.fillMaxWidth().height(20.dp).bevel(raised = false, thin = true).padding(2.dp)) {
-            Box(Modifier.fillMaxWidth(p / 100f).fillMaxHeight().background(LocalW95Theme.current.highlight))
-        }
-    }
     Spacer(Modifier.height(8.dp))
-    if (p == null) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-            W95Button(onClick = { vm.update.installUpdate() }, isDefault = true) { W95Text("Update") }
-            W95Button(onClick = { vm.update.declineUpdate() }) { W95Text("Later") }
-        }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        W95Button(onClick = { vm.update.installUpdate() }, isDefault = true) { W95Text("Update") }
+        W95Button(onClick = { vm.update.declineUpdate() }) { W95Text("Later") }
     }
 }
 

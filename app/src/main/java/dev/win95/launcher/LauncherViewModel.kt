@@ -144,6 +144,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val files = FilesController(this, ctx)
     /** Windows Update (WindowsUpdate.kt). */
     val update = WindowsUpdate(this, ctx)
+    /** What is being copied, and the Copying... windows (TransferController.kt). */
+    val copying = TransferController(this) { bridge }
     /** Backing up and restoring the desktop layout (LayoutController.kt). */
     val layout = LayoutController(this, ctx)
     /** Minesweeper and Solitaire (GamesController.kt). */
@@ -546,6 +548,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         override fun onClientCount(count: Int) {
             bridgeClients = count
             bridgeGuard.recovery.clientsChanged(count)
+        }
+
+        override fun onBriefcaseConnected(id: String, reports: Boolean) = copying.briefcaseConnected(id, reports)
+        override fun onBriefcasePaused(paused: Boolean) {
+            copying.paused = paused
         }
     }
 
@@ -1300,6 +1307,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** What a window is called: a folder's window carries the folder's name. */
     fun titleOf(kind: WinKind): String = when (kind) {
         is WinKind.Folder -> labelOf(kind.id) ?: kind.title
+        is WinKind.Copying -> copying[kind.id]?.title ?: kind.title
         else -> kind.title
     }
 
@@ -1597,6 +1605,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         b.files = dev.win95.launcher.bridge.FileTransfer(
             root = { if (files.hasFileAccess()) files.storageRoot else null },
             onChanged = { viewModelScope.launch { files.explorerDir?.let { files.browse(it) }; files.refreshRecycleBin() } },
+            transfers = copying.log,
         )
         b.briefcase = dev.win95.launcher.bridge.BriefcaseWatcher(
             root = { if (files.hasFileAccess()) files.briefcaseDir else null },

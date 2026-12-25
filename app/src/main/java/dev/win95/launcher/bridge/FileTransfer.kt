@@ -1,7 +1,7 @@
 package dev.win95.launcher.bridge
 
-import android.util.Base64
 import dev.win95.launcher.Renames
+import dev.win95.launcher.Transfers
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -10,6 +10,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -28,6 +29,8 @@ import java.util.concurrent.RejectedExecutionException
  *   fs.scan   {path}                         -> fs.scan  {path, entries:[{path,dir,size,mtime,hash}]}
  *   fs.rename {path, to, briefcase}          -> fs.ok    {path}
  * Failures answer fs.error {message}.
+ * fs.write may add {size, batch:{id,files,bytes,done}}: the file's size, and the group it is copied with
+ * (bytes of the whole group, and of the files before this one). It is only for showing progress.
  *
  * Uploads go to "<name>.part" and are renamed when the last chunk lands, to "<name> (2).ext" etc.
  * if the name is taken, so a broken transfer never leaves a half file under the real name.
@@ -50,7 +53,14 @@ class FileTransfer(
     private val root: () -> File?,
     /** Called (on this class's thread) after files change, so the phone's Explorer can refresh. */
     private val onChanged: () -> Unit,
+    transfers: Transfers = Transfers(),
 ) {
+    /** What is being copied, for the Copying... window. */
+    val tracker = TransferTracker(transfers)
+
+    /** Unfinished uploads and the connection each belongs to. Only touched on this class's thread. */
+    private val parts = HashMap<File, Any>()
+
     companion object {
         /** Raw bytes per chunk; base64 makes it ~350 KB, well under the socket's message cap. */
         const val CHUNK = 256 * 1024
@@ -63,6 +73,7 @@ class FileTransfer(
         /** Scan caps: beyond these the scan reports incomplete instead of growing without bound. */
         const val MAX_SCAN_ENTRIES = 50000
         const val MAX_SCAN_DEPTH = 64
+        private const val NO_ROOM = "There is not enough free space on the phone."
         private const val NO_ACCESS =
             "The launcher can't see the phone's files yet. On the phone, open My Documents and press Allow."
     }
@@ -191,6 +202,7 @@ class FileTransfer(
             io.shutdownNow()
             Thread.currentThread().interrupt()
         }
+        tracker.closeAll()
     }
 
     /** True if [type] is a file message (handled here, off the socket thread). */
@@ -208,32 +220,98 @@ class FileTransfer(
         // Queued work for a client that has gone away must not execute later:
         // a delete/write landing after the PC gave up (and possibly retried) is a hazard.
         if (c.isClosed) return
-        val req = msg.opt("req")
+        val (reply, sent) = answer(c, type, msg)
+        try {
+            c.send(reply.toString())
+            sent()
+        } catch (e: IOException) {
+            c.close()
+        }
+    }
+
+    /** Carries out one request of [who]. The second part is to be called once the reply has gone out. */
+    internal fun answer(who: Any, type: String, msg: JSONObject): Pair<JSONObject, () -> Unit> {
+        var copy: String? = null
+        var sent = {}
         val reply = try {
+            copy = tracker.before(who, type, msg)
             val base = root() ?: throw IOException(NO_ACCESS)
             val rel = msg.optString("path")
             when (type) {
                 "fs.list" -> list(base, rel, briefcase = msg.optBoolean("briefcase"))
                 "fs.read" -> read(base, rel, msg.optLong("offset"), briefcase = msg.optBoolean("briefcase"))
-                "fs.write" -> write(
-                    base, rel, msg.optLong("offset"), msg.optString("data"), msg.optBoolean("last"),
-                    replace = msg.optBoolean("replace"), briefcase = msg.optBoolean("briefcase"),
-                    expect = msg.optJSONObject("expect"),
-                )
+                "fs.write" -> upload(who, base, rel, msg)
                 "fs.mkdir" -> mkdir(base, rel, briefcase = msg.optBoolean("briefcase"))
                 "fs.delete" -> delete(base, rel, briefcase = msg.optBoolean("briefcase"), expect = msg.optJSONObject("expect"))
                 "fs.scan" -> scan(base, rel, briefcase = msg.optBoolean("briefcase"), verify = msg.optBoolean("verify"))
                 "fs.rename" -> rename(base, rel, msg.optString("to"), briefcase = msg.optBoolean("briefcase"), expectSrc = msg.optJSONObject("expect"))
                 else -> throw IOException("Unknown request.")
-            }
+            }.also { done -> copy?.let { id -> sent = { tracker.after(id, who, type, msg, done) } } }
         } catch (e: Exception) {
-            JSONObject().put("type", "fs.error").put("message", e.message ?: e.javaClass.simpleName)
+            val why = e.message ?: e.javaClass.simpleName
+            copy?.let { tracker.failed(it, who, why) }
+            JSONObject().put("type", "fs.error").put("message", why)
         }
-        reply.put("req", req)
+        reply.put("req", msg.opt("req"))
+        return reply to sent
+    }
+
+    /** [write], keeping track of the unfinished file so it doesn't stay behind when this goes wrong. */
+    private fun upload(who: Any, base: File, rel: String, msg: JSONObject): JSONObject {
+        val briefcase = msg.optBoolean("briefcase")
+        val part = partOf(if (briefcase) requireBriefcase(base, rel) else resolve(base, rel), briefcase)
+        val offset = msg.optLong("offset")
+        // Someone else's upload of the same name: starting over takes it, going on with it is out of step.
+        if (offset == 0L || part !in parts) parts[part] = who
         try {
-            c.send(reply.toString())
-        } catch (e: IOException) {
-            c.close()
+            val size = msg.optLong("size", -1)
+            if (offset == 0L && size > 0 && (part.parentFile?.usableSpace ?: 0) < size) throw IOException(NO_ROOM)
+            val out = write(
+                base, rel, offset, msg.optString("data"), msg.optBoolean("last"),
+                replace = msg.optBoolean("replace"), briefcase = briefcase, expect = msg.optJSONObject("expect"),
+                size = size,
+            )
+            if (msg.optBoolean("last")) parts.remove(part)
+            return out
+        } catch (e: Exception) {
+            dropParts { file, owner -> file == part && owner === who }
+            throw e
+        }
+    }
+
+    private fun partOf(target: File, briefcase: Boolean) =
+        File(target.parentFile, target.name + if (briefcase) PART_SUFFIX else ".part")
+
+    private fun dropParts(which: (File, Any) -> Boolean) {
+        parts.entries.filter { which(it.key, it.value) }.forEach {
+            it.key.delete()
+            parts.remove(it.key)
+        }
+    }
+
+    /** Stops a copy made in the PC's Explorer. In line with its pieces, so it is either whole or gone. */
+    fun cancel(id: String) = later {
+        val who = tracker.ownerOf(id)
+        tracker.cancelled(id)
+        if (who != null) dropParts { file, owner -> owner === who && !file.name.endsWith(PART_SUFFIX) }
+    }
+
+    /** "briefcase.progress" from the PC's sync. */
+    fun report(who: Any, msg: JSONObject) {
+        if (tracker.report(who, msg)) later { dropParts { file, owner -> owner === who && file.name.endsWith(PART_SUFFIX) } }
+    }
+
+    /** The connection of [who] has closed: its copies have failed, and their unfinished files go. */
+    fun closed(who: Any) {
+        tracker.closed(who)
+        later { dropParts { _, owner -> owner === who } }
+    }
+
+    private fun later(work: () -> Unit) {
+        try {
+            io.execute(work)
+        } catch (e: RejectedExecutionException) {
+            // Stopping; an unfinished upload is overwritten by the next one of that name.
         }
     }
 
@@ -286,7 +364,8 @@ class FileTransfer(
             .put("offset", offset)
             .put("size", size)
             .put("mtime", f.lastModified())
-            .put("data", Base64.encodeToString(buf, Base64.NO_WRAP))
+            .put("bytes", buf.size)
+            .put("data", Base64.getEncoder().encodeToString(buf))
             .put("eof", offset + buf.size >= size)
     }
 
@@ -422,6 +501,8 @@ class FileTransfer(
     internal fun write(
         base: File, rel: String, offset: Long, data: String, last: Boolean,
         replace: Boolean = false, briefcase: Boolean = false, expect: JSONObject? = null,
+        /** How big the PC says the file is, or -1. */
+        size: Long = -1,
     ): JSONObject {
         // Overwrite-in-place semantics exist only for briefcase sync; the manual
         // Explorer upload keeps its never-clobber "(2)" behaviour.
@@ -430,10 +511,15 @@ class FileTransfer(
         val dir = target.parentFile ?: throw IOException("Bad file name.")
         if (!dir.isDirectory) throw IOException("The folder no longer exists.")
         if (target.name.isEmpty() || target.name.any { it in "/\\:*?\"<>|" }) throw IOException("Bad file name.")
-        val part = File(dir, target.name + if (briefcase) PART_SUFFIX else ".part")
-        val bytes = Base64.decode(data, Base64.DEFAULT)
+        val part = partOf(target, briefcase)
+        val bytes = Base64.getMimeDecoder().decode(data)
         if (offset == 0L) part.delete() else if (part.length() != offset) throw IOException("The upload got out of step. Try again.")
-        FileOutputStream(part, true).use { it.write(bytes) }
+        try {
+            FileOutputStream(part, true).use { it.write(bytes) }
+        } catch (e: IOException) {
+            throw if (dir.usableSpace < bytes.size) IOException(NO_ROOM) else e
+        }
+        if (last && size >= 0 && part.length() != size) throw IOException("${target.name} did not arrive complete. Try again.")
         val out = JSONObject().put("type", "fs.ok").put("offset", offset + bytes.size)
         if (last) {
             val final: File

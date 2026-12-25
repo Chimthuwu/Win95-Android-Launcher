@@ -15,12 +15,18 @@
  * mkdir(), delete(), rename(), copyWithin() — transport.js on the real phone,
  * a folder-backed fake in tests. Local writes land via a temp file in the same
  * folder then rename over, so nobody ever sees a half file.
+ *
+ * While it copies it tells the phone how far it is (remote.report), for the Copying...
+ * window there. Someone can stop a pass (cancel): it ends between two chunks like any
+ * failed pass, with the base untouched, and nothing starts again until syncNow().
  */
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { scanLocal, planSync, hashFile, validateRelPath, fingerprintEntries, fingerprintFromScan, isExcludedName } = require('./manifest');
+
+const PAUSED = 'Paused: a sync was cancelled. Choose Sync now (or Update All on the phone) to go on.';
 
 class BriefcaseSync {
   constructor({
@@ -51,12 +57,16 @@ class BriefcaseSync {
     this.cache = new Map();
     this.running = false; // reconciling right now
     this.queued = false;
+    this.pass = null; // what the pass going on now is copying, see _reconcileOnce
+    this.asked = false; // someone pressed Update All
+    this.paused = false; // someone cancelled: wait to be asked
+    this.lastReportAt = 0;
     this.stopped = false;
     this.watcher = null;
     this.debounceTimer = null;
     this.pollTimer = null;
     this.lastProgressAt = 0;
-    this.state = 'waiting'; // waiting | syncing | synced | error
+    this.state = 'waiting'; // waiting | syncing | synced | error | paused
     this.detail = 'Waiting for your phone…';
     this.conflicts = [];
     this.lastSyncAt = null;
@@ -68,6 +78,7 @@ class BriefcaseSync {
       state: this.state,
       text: this.detail,
       root: this.root,
+      paused: this.paused,
       connected: !!(this.remote.isConnected && this.remote.isConnected()),
       conflicts: this.conflicts.map((c) => ({ path: c.path, conflictPath: c.conflictPath, kind: c.kind })),
       lastSyncAt: this.lastSyncAt,
@@ -102,6 +113,8 @@ class BriefcaseSync {
           if (!this.stopped) this._setStatus('waiting', 'Waiting for your phone…');
         },
         onChanged: () => this.schedule('phone folder changed'),
+        onSyncNow: () => this.syncNow(),
+        onCancel: (id) => this.cancel(id),
       });
     }
     try {
@@ -153,6 +166,7 @@ class BriefcaseSync {
         this.base = new Map();
         this.cache = new Map();
         this.conflicts = [];
+        this.paused = false;
         this._lastSavedJson = null;
       }
       this.identity = id;
@@ -219,6 +233,48 @@ class BriefcaseSync {
     }
   }
 
+  /** Update All: also goes on after a cancel. */
+  syncNow() {
+    this.paused = false;
+    this.asked = true;
+    if (this.running) this.queued = true;
+    this.schedule('asked');
+  }
+
+  /** Stop the pass that is copying now ([id]: only if it is that one). False if there is none. */
+  cancel(id = '') {
+    if (!this.pass && this.asked && !id) { // asked for, not begun yet
+      this.paused = true;
+      this.asked = false;
+      this._setStatus('paused', PAUSED);
+      if (this.remote.report) try { this.remote.report({ id: '', phase: 'cancelled' }); } catch { /* best effort */ }
+      return true;
+    }
+    if (!this.pass || (id && id !== this.pass.id)) return false;
+    this.pass.cancelled = true;
+    this.pass.visible = true; // whoever cancelled wants to hear that it stopped
+    this.paused = true;
+    this.asked = false;
+    return true;
+  }
+
+  /** Tells the phone how the pass is going. Best effort: it never holds up or fails a sync. */
+  _report(phase, { now = false, ...more } = {}) {
+    const p = this.pass;
+    if (!p || !p.visible || !this.remote.report) return;
+    const t = Date.now();
+    if (!now && t - this.lastReportAt < 200) return;
+    this.lastReportAt = t;
+    const msg = { id: p.id, phase, name: p.name, to: p.to, conflict: p.conflict, bytes: p.bytes + p.current, files: p.files, ...more };
+    if (p.totalFiles != null) Object.assign(msg, { totalBytes: p.totalBytes, totalFiles: p.totalFiles });
+    try { this.remote.report(msg); } catch { /* the sync matters, not the window */ }
+  }
+
+  /** Between two chunks and two operations: the only places where a pass can be cut short. */
+  _checkCancelled() {
+    if (this.pass && this.pass.cancelled) throw new Error('Stopped by the user.');
+  }
+
   /** Serialize reconciliations; a schedule during one queues exactly one more pass.
    *  Callers that arrive mid-pass wait for the queued pass too, so awaiting
    *  reconcile() means "everything scheduled so far has been applied". */
@@ -247,6 +303,38 @@ class BriefcaseSync {
       this._setStatus('waiting', 'Waiting for your phone…');
       return;
     }
+    if (this.paused) {
+      this._setStatus('paused', PAUSED);
+      if (this.remote.report) try { this.remote.report({ phase: 'paused' }); } catch { /* best effort */ }
+      return;
+    }
+    const pass = this.pass = {
+      id: crypto.randomBytes(8).toString('hex'),
+      visible: this.asked, // a check that finds nothing to do isn't worth mentioning
+      cancelled: false,
+      name: '', to: 'phone', conflict: false,
+      bytes: 0, current: 0, totalBytes: null, files: 0, totalFiles: null,
+    };
+    this.asked = false;
+    try {
+      this._report('scan', { now: true });
+      await this._onePass(pass);
+      if (this.stopped) return;
+      if (pass.cancelled) {
+        this._setStatus('paused', PAUSED);
+        this._report('cancelled', { now: true });
+      } else if (this.state === 'synced') {
+        this._report('done', { now: true, conflicts: this.conflicts.length });
+      } else {
+        this._report('failed', { now: true, text: this.state === 'waiting' ? this.lastError : this.detail });
+      }
+    } finally {
+      this.pass = null;
+    }
+  }
+
+  /** Scans, plans and carries out. How it went is in this.state; a cancelled pass just returns. */
+  async _onePass(pass) {
     this._setStatus('syncing', 'Syncing My Briefcase…');
     let local;
     let remoteScan;
@@ -268,6 +356,7 @@ class BriefcaseSync {
       }
       return;
     }
+    if (pass.cancelled) return;
     // The phone's paths will become local paths: validate every one before planning.
     for (const p of [...local.entries.keys(), ...remoteScan.entries.keys()]) {
       if (!validateRelPath(p)) {
@@ -300,15 +389,23 @@ class BriefcaseSync {
       this._setStatus('error', `Sync hit a problem (${e.message}). Nothing was changed; retrying…`);
       return;
     }
+    if (plan.ops.length) {
+      const writes = plan.ops.filter((op) => op.kind === 'write');
+      pass.visible = true;
+      pass.totalFiles = writes.length;
+      pass.totalBytes = writes.reduce((n, op) => n + ((op.entry && op.entry.size) || 0), 0);
+      this._report(writes.length ? 'copy' : 'apply', { now: true });
+    }
     const errors = [];
     let aborted = false;
     const deletes = [];
     for (const op of plan.ops) {
-      if (this.stopped) return;
+      if (this.stopped || pass.cancelled) return;
       if (op.kind === 'delete') { deletes.push(op); continue; }
       try {
         await this._exec(op);
       } catch (e) {
+        if (pass.cancelled) return;
         // Folder→file on the phone: the destination is still a folder. Run its
         // pending deletions now, recycle the folder itself, and retry once —
         // otherwise write and delete wait on each other forever.
@@ -344,7 +441,7 @@ class BriefcaseSync {
     // Deletions run last, and only when everything they depend on succeeded.
     if (!aborted && errors.length === 0) {
       for (const op of deletes) {
-        if (this.stopped) return;
+        if (this.stopped || pass.cancelled) return;
         try {
           await this._exec(op);
         } catch (e) {
@@ -352,6 +449,8 @@ class BriefcaseSync {
         }
       }
     }
+    // The base only moves on after a pass that was let finish.
+    if (pass.cancelled) return;
     this.conflicts = plan.conflicts;
     if (errors.length === 0) {
       this.base = plan.nextBase;
@@ -521,6 +620,21 @@ class BriefcaseSync {
     if (expected !== undefined && (!expected || !expected.kind)) {
       throw new Error(`STALE: missing expected state for ${op.path || op.from}`);
     }
+    this._checkCancelled();
+    const pass = this.pass;
+    if (pass) {
+      const writing = op.kind === 'write';
+      Object.assign(pass, { name: op.path || op.to || op.from, to: op.side === 'remote' ? 'phone' : 'pc', conflict: !!op.conflict, current: 0 });
+      this._report(writing ? 'copy' : 'apply');
+      if (writing) {
+        await this._write(op);
+        pass.files++;
+        pass.bytes += (op.entry && op.entry.size) || 0;
+        pass.current = 0;
+        this._report('copy');
+        return;
+      }
+    }
     if (op.kind === 'mkdir') return this._mkdir(op);
     if (op.kind === 'delete') return this._delete(op);
     if (op.kind === 'rename') return this._rename(op);
@@ -585,6 +699,14 @@ class BriefcaseSync {
     fs.renameSync(from, to);
   }
 
+  /** A chunk has arrived: [done] of [total] bytes of [rel]. Throws when the pass was cancelled. */
+  _chunk(rel, done, total) {
+    this._progress(total ? `Copying ${rel}… ${Math.round((done / total) * 100)}%` : `Copying ${rel}…`);
+    if (this.pass) this.pass.current = done;
+    this._report('copy');
+    this._checkCancelled();
+  }
+
   async _write(op) {
     const { side, path: rel, srcSide, srcPath, entry } = op;
     this._progress(`Copying ${rel}…`);
@@ -614,10 +736,10 @@ class BriefcaseSync {
       const tmp = path.join(path.dirname(to), `.win95-bc-${crypto.randomBytes(6).toString('hex')}.part`);
       let mtime = entry ? entry.mtime : 0;
       try {
-        const got = await this.remote.downloadTo(srcPath, tmp, (done, total) => {
-          this._progress(total ? `Copying ${rel}… ${Math.round((done / total) * 100)}%` : `Copying ${rel}…`);
-        });
+        const got = await this.remote.downloadTo(srcPath, tmp, (done, total) => this._chunk(rel, done, total));
         if (got && got.mtime) mtime = got.mtime;
+        // Checking something big takes a while: say so.
+        this._report('verify', { now: !!entry && entry.size > 8 * 1024 * 1024 });
         // Verified before the old file is touched: a short/corrupt transfer
         // leaves the previous version exactly where it was.
         await this._verifyStaged(tmp, entry, rel);
@@ -651,9 +773,7 @@ class BriefcaseSync {
       const now = await hashFile(src);
       if (now !== entry.hash) throw new Error(`STALE: ${rel} changed while syncing`);
     }
-    await this.remote.uploadFrom(rel, src, (done, total) => {
-      this._progress(total ? `Copying ${rel}… ${Math.round((done / total) * 100)}%` : `Copying ${rel}…`);
-    }, entry ? entry.hash : null, op.expectDest || null);
+    await this.remote.uploadFrom(rel, src, (done, total) => this._chunk(rel, done, total), entry ? entry.hash : null, op.expectDest || null);
   }
 
   _loadState() {

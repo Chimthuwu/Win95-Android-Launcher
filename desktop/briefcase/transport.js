@@ -31,7 +31,7 @@ class WsBriefcaseTransport {
     this.stopped = false;
     this.pending = new Map(); // req -> {resolve, reject, timer}
     this.nextReq = 1;
-    this.handlers = { onConnect: () => {}, onDisconnect: () => {}, onChanged: () => {} };
+    this.handlers = { onConnect: () => {}, onDisconnect: () => {}, onChanged: () => {}, onSyncNow: () => {}, onCancel: () => {} };
     this.reconnectTimer = null;
     this.backoffMs = 1000;
     this.requestTimeoutMs = requestTimeoutMs;
@@ -39,7 +39,7 @@ class WsBriefcaseTransport {
 
   bind(handlers) {
     // Compose rather than replace, so an earlier listener is not lost.
-    for (const key of ['onConnect', 'onDisconnect', 'onChanged']) {
+    for (const key of ['onConnect', 'onDisconnect', 'onChanged', 'onSyncNow', 'onCancel']) {
       if (typeof handlers[key] === 'function') {
         const prev = this.handlers[key];
         this.handlers[key] = (...args) => { prev(...args); handlers[key](...args); };
@@ -115,7 +115,7 @@ class WsBriefcaseTransport {
     }
     this.ws = ws;
     ws.on('open', () => {
-      ws.send(JSON.stringify({ type: 'hello', token: this.target.token, client: 'win95-briefcase' }));
+      ws.send(JSON.stringify({ type: 'hello', token: this.target.token, client: 'win95-briefcase', progress: true }));
     });
     ws.on('message', (data) => {
       let msg;
@@ -128,7 +128,12 @@ class WsBriefcaseTransport {
         return;
       }
       if (msg.type === 'briefcase.changed') {
-        this.handlers.onChanged();
+        if (msg.user === true) this.handlers.onSyncNow(); // Update All on the phone
+        else this.handlers.onChanged();
+        return;
+      }
+      if (msg.type === 'briefcase.cancel') {
+        this.handlers.onCancel(typeof msg.id === 'string' ? msg.id : '');
         return;
       }
       if (msg.req != null && this.pending.has(msg.req)) {
@@ -171,6 +176,11 @@ class WsBriefcaseTransport {
       this.pending.set(req, { resolve, reject, timer });
       this.ws.send(JSON.stringify({ ...obj, req }));
     });
+  }
+
+  /** How the sync is going, for the phone's Copying... window. No answer; older phones ignore it. */
+  report(progress) {
+    if (this.isConnected()) this.ws.send(JSON.stringify({ ...progress, type: 'briefcase.progress' }));
   }
 
   _phonePath(rel) {
