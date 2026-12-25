@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld('win95Desktop', {
   /** "Control Phone" (phone.js): the phone's screen in a window on this PC. */
   phone: {
     start: (address) => ipcRenderer.invoke('phone-start', String(address || '')),
+    /** A QR code for Android's "Pair device with QR code", and what came of it once it is scanned. */
+    qrCode: () => ipcRenderer.invoke('phone-qr'),
+    qrScanned: () => ipcRenderer.invoke('phone-qr-scanned'),
+    qrGone: () => ipcRenderer.invoke('phone-qr-gone'),
     pair: (address, code) => ipcRenderer.invoke('phone-pair', String(address || ''), String(code || '')),
     onProgress: (fn) => ipcRenderer.on('phone-progress', (_e, text) => fn(text)),
   },

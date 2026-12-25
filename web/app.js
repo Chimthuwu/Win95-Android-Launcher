@@ -1196,14 +1196,26 @@ function setupControlPhone() {
     $('#controlStatus').textContent = text;
     $('#controlStatus').classList.toggle('ok', !err);
   };
-  const close = () => modal.classList.add('hidden');
+  const close = () => { modal.classList.add('hidden'); phone.qrGone(); };
+  // A QR code for as long as this is open and there is no phone; a new one after each try.
+  let showing = 0;
+  const showQr = async () => {
+    const mine = ++showing;
+    try {
+      const text = await phone.qrCode();
+      if (mine !== showing) return;
+      $('#controlQr').src = qrImage(text, 5);
+      const r = await phone.qrScanned();
+      if (r && mine === showing) await run(async () => r);
+    } catch (e) { say(e.message, true); }
+  };
   const run = async (work) => {
     actions.forEach((b) => { b.disabled = true; });
     const r = await work().catch((e) => ({ ok: false, message: e.message }));
     actions.forEach((b) => { b.disabled = false; });
     say(r.message, !r.ok);
-    if (r.setup) setup.classList.remove('hidden');
-    else if (r.ok) setup.classList.add('hidden');
+    if (r.setup) { setup.classList.remove('hidden'); if (!modal.classList.contains('hidden')) showQr(); }
+    else if (r.ok) { setup.classList.add('hidden'); phone.qrGone(); }
   };
   const start = () => run(() => phone.start($('#controlAddr').value));
   phone.onProgress(say);

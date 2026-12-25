@@ -260,6 +260,9 @@ app.whenReady().then(async () => {
   ipcMain.handle('update-restart', () => { quitting = true; if (restart) restart(); });
   phone = createPhoneControl(path.join(app.getPath('userData'), 'scrcpy'), (text) => editor && editor.webContents.send('phone-progress', text));
   ipcMain.handle('phone-start', (_e, address) => phone.start(address));
+  ipcMain.handle('phone-qr', () => phone.qrCode());
+  ipcMain.handle('phone-qr-scanned', () => phone.qrScanned());
+  ipcMain.handle('phone-qr-gone', () => phone.qrGone());
   ipcMain.handle('phone-pair', (_e, address, code) => phone.pair(address, code));
   createTray();
   if (app.isPackaged) restart = startUpdates(updateChanged);

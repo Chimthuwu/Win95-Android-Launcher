@@ -44,9 +44,24 @@ function parseServices(out, kind = 'connect') {
     .map(homeAddress).filter(Boolean);
 }
 
+/** What Android's "Pair device with QR code" reads. The phone then announces itself under [name], with [secret] as its code. */
+function newQr() {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const random = (n) => Array.from({ length: n }, () => letters[crypto.randomInt(letters.length)]).join('');
+  const name = `win95-${random(10)}`;
+  const secret = random(12);
+  return { name, secret, text: `WIFI:T:ADB;S:${name};P:${secret};;` };
+}
+
+/** Where the phone that scanned the QR code [name] waits to be paired, or ''. */
+function scannedBy(out, name) {
+  const line = out.split(/\r?\n/).filter((l) => l.split(/\s/)[0] === name);
+  return parseServices(line.join('\n'), 'pairing')[0] || '';
+}
+
 const NOT_PAIRED = (at) => `Your phone is there (${at.split(':')[0]}), but it doesn't let this PC in yet. ` +
-  'On the phone: Wireless debugging > Pair device with pairing code. Type the 6 digits below and press Pair.';
-const NEED_SETUP = 'No phone found. Plug it in with a USB cable (USB debugging on), or set up Wireless debugging below.';
+  'Scan the QR code below, once.';
+const NEED_SETUP = 'No phone found. Plug it in with a USB cable (USB debugging on), or scan the QR code below.';
 
 /** dir: where scrcpy is kept. progress(text): what's happening, while it takes a moment. */
 function createPhoneControl(dir, progress = () => {}) {
@@ -55,6 +70,7 @@ function createPhoneControl(dir, progress = () => {}) {
   let child = null;
   let startedAdb = false;
   let busy = null;
+  let qr = null; // the QR code on the screen now
 
   async function install() {
     // Re-verify the executables we are about to run, every time: a tampered copy
@@ -178,6 +194,18 @@ function createPhoneControl(dir, progress = () => {}) {
     return show(serial);
   }
 
+  async function pairWith(at, code) {
+    progress('Pairing with your phone...');
+    const out = await adb('pair', at, code);
+    if (!/Successfully paired/i.test(out)) throw new Error('Pairing failed. Try it once more.');
+    // Give the phone a moment to announce itself.
+    for (let i = 0; i < 5; i++) {
+      if (await findPhone('').catch(() => '')) return open('');
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return { ok: false, setup: true, message: 'Paired, but the phone didn\'t answer yet. Press Start.' };
+  }
+
   // One thing at a time: a second press gets the first one's answer.
   function once(work) {
     if (!busy) {
@@ -207,16 +235,32 @@ function createPhoneControl(dir, progress = () => {}) {
         throw new Error(found.length ? 'More than one phone is waiting to pair: type the pairing address too.'
           : 'No phone is showing a pairing code. Keep that screen open on the phone, or type the pairing address too.');
       }
-      const out = await adb('pair', found[0], digits);
-      if (!/Successfully paired/i.test(out)) throw new Error('Pairing failed: check the address and code on the phone.');
-      // Give the phone a moment to announce itself.
-      for (let i = 0; i < 5; i++) {
-        if (await findPhone('').catch(() => '')) return open('');
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-      return { ok: false, setup: true, message: 'Paired. Now type the "IP address & port" from the Wireless debugging screen and press Start.' };
+      return pairWith(found[0], digits);
     }),
+    /** A new QR code to show: its text. It replaces the one before. */
+    async qrCode() {
+      const mine = qr = newQr();
+      await install();
+      await startAdb();
+      return mine.text;
+    },
+    /** Waits until the QR code is scanned, then pairs and opens the phone. null when it was taken away. */
+    async qrScanned() {
+      const mine = qr;
+      while (mine && qr === mine) {
+        const at = scannedBy(await adb('mdns', 'services').catch(() => ''), mine.name);
+        if (at) {
+          qr = null; // good for one phone, once
+          while (busy) await busy;
+          return once(() => pairWith(at, mine.secret));
+        }
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      return null;
+    },
+    qrGone() { qr = null; },
     stop() {
+      qr = null;
       if (child) child.kill();
       if (startedAdb) spawn(exe('adb.exe'), ['kill-server'], { stdio: 'ignore', windowsHide: true, detached: true }).unref();
       startedAdb = false;
@@ -224,4 +268,4 @@ function createPhoneControl(dir, progress = () => {}) {
   };
 }
 
-module.exports = { createPhoneControl, homeAddress, parseDevices, parseServices };
+module.exports = { createPhoneControl, homeAddress, newQr, parseDevices, parseServices, scannedBy };

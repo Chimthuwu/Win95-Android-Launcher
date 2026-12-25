@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { homeAddress, parseDevices, parseServices } = require('../phone');
+const { homeAddress, newQr, parseDevices, parseServices, scannedBy } = require('../phone');
 
 test('only home-network addresses reach adb', () => {
   for (const ok of ['192.168.1.23:37000', '10.0.0.5:5555', '172.20.1.2:40000', '100.101.1.2:5555']) {
@@ -24,4 +24,19 @@ test('finds phones announcing Wireless debugging, not ones waiting to pair', () 
     'adb-ABC-x\t_adb-tls-connect._tcp\t192.168.1.5:41234\n';
   assert.deepStrictEqual(parseServices(out), ['192.168.1.5:41234']);
   assert.deepStrictEqual(parseServices(out, 'pairing'), ['192.168.1.5:33333']);
+});
+
+test('a QR code is in the form Android reads, and never the same twice', () => {
+  const qr = newQr();
+  assert.match(qr.text, /^WIFI:T:ADB;S:win95-\w{10};P:\w{12};;$/);
+  assert.notStrictEqual(newQr().secret, qr.secret);
+});
+
+test('only the phone that scanned this QR code is paired', () => {
+  const out = 'List of discovered mdns services\n' +
+    'win95-other\t_adb-tls-pairing._tcp\t192.168.1.9:1111\n' +
+    'win95-mine\t_adb-tls-connect._tcp\t192.168.1.5:2222\n' +
+    'win95-mine\t_adb-tls-pairing._tcp\t192.168.1.5:3333\n';
+  assert.strictEqual(scannedBy(out, 'win95-mine'), '192.168.1.5:3333');
+  assert.strictEqual(scannedBy(out, 'win95-min'), '');
 });
