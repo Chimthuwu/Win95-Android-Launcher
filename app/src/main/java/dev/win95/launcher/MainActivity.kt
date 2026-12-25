@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
         vm.update.checkForUpdate()
         vm.files.refreshFileAccess()
         vm.refreshLockScreen()
+        vm.nudgeBridge()
     }
 
     override fun onDestroy() {

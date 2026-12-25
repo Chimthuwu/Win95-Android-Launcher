@@ -10,21 +10,17 @@ import android.os.Looper
 import java.net.Inet4Address
 
 /**
- * Switches the PC connection off by itself when it's no longer safe or needed. The connection isn't
- * encrypted, which is fine on your own Wi-Fi but not on someone else's, so it turns off:
- *  - when the phone moves to a different network (another Wi-Fi, or mobile data), and
- *  - after [IDLE_MS] with no PC connected.
- * A brief drop and reconnect to the same Wi-Fi doesn't count as a different network.
- * [onTrip] runs on the main thread with the reason, for the Network window.
+ * Watches which network the phone is on and tells [recovery], which closes and reopens the PC
+ * connection. All callbacks arrive on the main thread; there is one registration at a time.
  */
-class BridgeGuard(private val ctx: Context, private val onTrip: (String) -> Unit) {
+class BridgeGuard(ctx: Context, env: BridgeRecovery.Env) {
 
     companion object {
-        const val IDLE_MS = 30 * 60 * 1000L
-
         /**
          * What identifies "this network" well enough to notice a different one: the router address,
-         * the subnet and the DNS servers. Null when the network isn't Wi-Fi or Ethernet.
+         * the subnet and the DNS servers. Null when the network isn't Wi-Fi or Ethernet, or has no
+         * IPv4 address to tell it by. Two routers with the same settings look the same here: a
+         * match alone is not proof of being home (see [BridgeRecovery]).
          */
         fun identity(lp: LinkProperties?, caps: NetworkCapabilities?): String? {
             if (lp == null || caps == null) return null
@@ -34,6 +30,7 @@ class BridgeGuard(private val ctx: Context, private val onTrip: (String) -> Unit
             val gateway = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress
             val subnets = lp.linkAddresses.filter { it.address is Inet4Address }
                 .map { subnetOf(it.address.address, it.prefixLength) }.sorted()
+            if (gateway == null && subnets.isEmpty()) return null
             val dns = lp.dnsServers.filterIsInstance<Inet4Address>().map { it.hostAddress }.sorted()
             return listOf(gateway.orEmpty(), subnets.joinToString(","), dns.joinToString(",")).joinToString("|")
         }
@@ -51,73 +48,91 @@ class BridgeGuard(private val ctx: Context, private val onTrip: (String) -> Unit
 
     private val main = Handler(Looper.getMainLooper())
     private val cm = ctx.getSystemService(ConnectivityManager::class.java)
-    private var home: String? = null
-    private var running = false
+    val recovery = BridgeRecovery(env)
+    private var watching: Watcher? = null
 
-    private val idle = Runnable { trip("Turned off after 30 minutes with no PC connected.") }
+    /** Puts one network's two halves together; it's only judged once both are known. */
+    private inner class Watcher : ConnectivityManager.NetworkCallback() {
+        private var lp: LinkProperties? = null
+        private var caps: NetworkCapabilities? = null
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) = check(network, lp)
+        override fun onAvailable(network: Network) {
+            lp = null
+            caps = null
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+            this.lp = lp
+            report()
+        }
+
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            val lp = try {
-                cm.getLinkProperties(network)
-            } catch (e: RuntimeException) {
-                return
-            }
-            check(network, lp)
+            this.caps = caps
+            report()
+        }
+
+        override fun onLost(network: Network) {
+            lp = null
+            caps = null
+            if (watching === this) recovery.network(null)
+        }
+
+        private fun report() {
+            // (An unregistered watcher can still have a callback in the queue.)
+            if (watching === this && lp != null && caps != null) recovery.network(identity(lp, caps))
         }
     }
 
-    private fun check(network: Network, lp: LinkProperties?) {
-        val id = try {
-            identity(lp, cm.getNetworkCapabilities(network))
-        } catch (e: RuntimeException) {
-            return
-        }
-        main.post {
-            if (!running) return@post
-            when {
-                // (Switched on while not on Wi-Fi: nothing to leave yet.)
-                id == null -> if (home != null) trip("Turned off because the phone left the Wi-Fi network.")
-                home == null -> home = id
-                id != home -> trip("Turned off because the phone joined a different network.")
-            }
-        }
+    /** The user switched the connection on: trust the network the phone is on. False if no port is free. */
+    fun enableHere(): Boolean {
+        val ok = recovery.enableHere(currentNetwork())
+        if (ok) watch() else unwatch()
+        return ok
     }
 
-    private fun trip(why: String) {
-        if (!running) return
-        stop()
-        onTrip(why)
+    /** Picks up a connection that was on when the launcher last ran. */
+    fun resume(trusted: String, wasAway: Boolean) {
+        recovery.resume(trusted, wasAway, currentNetwork())
+        watch()
     }
 
-    fun start() {
-        if (running) return
-        running = true
-        // Watching the network is a safety extra: if Android refuses, the idle timer still applies.
+    fun disable() {
+        unwatch()
+        recovery.disable()
+    }
+
+    /** The launcher is closing: drops everything without switching the connection off. */
+    fun release() {
+        unwatch()
+        recovery.release()
+    }
+
+    /** Stops listening; call when the connection has gone off by itself. */
+    fun unwatch() {
+        val old = watching ?: return
+        watching = null
         try {
-            home = cm.activeNetwork?.let { identity(cm.getLinkProperties(it), cm.getNetworkCapabilities(it)) }
-            cm.registerDefaultNetworkCallback(callback)
-        } catch (e: RuntimeException) {
-            home = null
-        }
-        clientsChanged(0)
-    }
-
-    fun stop() {
-        if (!running) return
-        running = false
-        main.removeCallbacks(idle)
-        try {
-            cm.unregisterNetworkCallback(callback)
+            cm.unregisterNetworkCallback(old)
         } catch (e: IllegalArgumentException) {
             // not registered
         }
     }
 
-    /** Restarts the idle clock whenever the last PC disconnects; stops it while one is connected. */
-    fun clientsChanged(count: Int) {
-        main.removeCallbacks(idle)
-        if (running && count == 0) main.postDelayed(idle, IDLE_MS)
+    private fun watch() {
+        if (watching != null) return
+        val w = Watcher()
+        watching = w
+        // Watching the network is a safety extra: if Android refuses, the idle timer still applies.
+        try {
+            cm.registerDefaultNetworkCallback(w, main)
+        } catch (e: RuntimeException) {
+            watching = null
+        }
+    }
+
+    private fun currentNetwork(): String? = try {
+        cm.activeNetwork?.let { identity(cm.getLinkProperties(it), cm.getNetworkCapabilities(it)) }
+    } catch (e: RuntimeException) {
+        null
     }
 }

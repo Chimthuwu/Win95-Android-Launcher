@@ -40,8 +40,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.win95.launcher.bridge.Bridge
+import dev.win95.launcher.bridge.BridgeGuard
 import dev.win95.launcher.bridge.BridgeHost
 import dev.win95.launcher.bridge.BridgeItem
+import dev.win95.launcher.bridge.BridgeRecovery
+import dev.win95.launcher.bridge.BridgeState
 import dev.win95.launcher.bridge.MdnsResponder
 import dev.win95.launcher.bridge.MiniWebSocketServer
 import dev.win95.launcher.remote.RemoteActivity
@@ -74,6 +77,9 @@ private const val KEY_PC_CLOUD = "pc_cloud"
 private const val KEY_PC_MACS = "pc_macs"
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
+/** The network the PC connection was switched on for, and whether it was closed when last seen (secrets). */
+private const val KEY_BRIDGE_HOME = "bridge_home"
+private const val KEY_BRIDGE_AWAY = "bridge_away"
 /** Settings file for the pairing code; excluded from backups (res/xml/backup_rules*.xml). */
 private const val SECRET_PREFS = "win95_secret"
 private const val KEY_BRIDGE_ALIAS = "bridge_alias"
@@ -177,6 +183,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val gridKnown: Boolean get() = layoutKnown
 
     // PC bridge
+    /** OFF, or how a switched-on connection is doing. [bridgeEnabled]: open right now. */
+    var bridgeState by mutableStateOf(BridgeState.OFF)
+        private set
     var bridgeEnabled by mutableStateOf(false)
         private set
     var bridgeClients by mutableStateOf(0)
@@ -199,11 +208,29 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var linkError by mutableStateOf<String?>(null)
         private set
 
-    /** Turns the PC connection off on a different network or after a long idle spell. */
-    private val bridgeGuard = dev.win95.launcher.bridge.BridgeGuard(ctx) { why ->
-        toggleBridge(false)
-        bridgeError = why
-    }
+    /** Closes the PC connection away from its own network, and opens it again there. */
+    private val bridgeGuard = BridgeGuard(ctx, object : BridgeRecovery.Env {
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+        override fun open(): Boolean = openBridge()
+        override fun close() = closeBridge()
+        override fun canProve(): Boolean = savedPc() != null
+        override fun prove(done: (BridgeRecovery.Proof) -> Unit) = askSavedPc(Bridge.DEFAULT_PORT) { done(it) }
+
+        override fun after(ms: Long, run: () -> Unit): () -> Unit {
+            val r = Runnable { run() }
+            main.postDelayed(r, ms)
+            return { main.removeCallbacks(r) }
+        }
+
+        override fun now(): Long = SystemClock.elapsedRealtime()
+
+        override fun onState(state: BridgeState) = bridgeStateChanged(state)
+
+        override fun onSwitchedOff(why: String) {
+            bridgeError = why
+        }
+    })
 
     /** Size of desktop icons and their grid cells (1 = normal). Smaller fits more icons. */
     var iconScale by mutableStateOf(1f)
@@ -499,7 +526,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         override fun launch(id: String) = openShortcut(id)
         override fun onClientCount(count: Int) {
             bridgeClients = count
-            bridgeGuard.clientsChanged(count)
+            bridgeGuard.recovery.clientsChanged(count)
         }
     }
 
@@ -557,7 +584,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         refreshApps("startup")
         launcherApps.registerCallback(packageCallback)
         // After a crash while starting, leave the extras off this once so the launcher always opens.
-        if (prefs.getBoolean(KEY_BRIDGE_ON, false) && !CrashLog.safeMode) startBridge()
+        if (prefs.getBoolean(KEY_BRIDGE_ON, false) && !CrashLog.safeMode) resumeBridge()
         CrashLog.take(ctx)?.let { report ->
             message(
                 "Win95 Launcher",
@@ -571,7 +598,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         launcherApps.unregisterCallback(packageCallback)
-        bridgeGuard.stop()
+        // Not disable(): the user's switch and the trusted network stay for the next start.
+        bridgeGuard.release()
         bridge?.stop()
         bridge = null
         mdns?.stop()
@@ -1241,12 +1269,84 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ PC bridge
 
     fun toggleBridge(on: Boolean) {
-        prefs.edit().putBoolean(KEY_BRIDGE_ON, on).apply()
-        if (on) startBridge() else stopBridge()
+        bridgeError = null
+        if (!on) return bridgeGuard.disable()
+        if (bridgeGuard.enableHere()) {
+            // Trusted from now on, also after a restart; null when the phone isn't on Wi-Fi.
+            secrets.edit().putString(KEY_BRIDGE_HOME, bridgeGuard.recovery.home).apply()
+        } else {
+            bridgeError = "Couldn't open a network port."
+        }
     }
 
-    private fun startBridge() {
-        if (bridge != null) return
+    /** Tries again after the launcher gave up on the PC. */
+    fun retryBridge() = bridgeGuard.recovery.tryAgain()
+
+    /** The launcher came to the front. */
+    fun nudgeBridge() = bridgeGuard.recovery.nudge()
+
+    /** At start: only ever opens again on the network it was switched on for. */
+    private fun resumeBridge() {
+        val home = secrets.getString(KEY_BRIDGE_HOME, null)
+        if (home == null) {
+            prefs.edit().putBoolean(KEY_BRIDGE_ON, false).apply()
+            bridgeError = "The PC connection is off: it doesn't know which Wi-Fi to trust. Turn it on again at home."
+            return
+        }
+        bridgeGuard.resume(home, wasAway = secrets.getBoolean(KEY_BRIDGE_AWAY, false))
+    }
+
+    private fun bridgeStateChanged(state: BridgeState) {
+        Diag.d("PC connection: $state")
+        bridgeState = state
+        prefs.edit().putBoolean(KEY_BRIDGE_ON, state != BridgeState.OFF).apply()
+        secrets.edit().putBoolean(KEY_BRIDGE_AWAY, state != BridgeState.ON).apply()
+        if (state == BridgeState.OFF) {
+            bridgeGuard.unwatch()
+            secrets.edit().remove(KEY_BRIDGE_HOME).apply()
+        }
+    }
+
+    /** The PC paired earlier, or null (the name is only saved once pairing has worked). */
+    private fun savedPc(): LinkedPc? {
+        val name = secrets.getString(KEY_PC_NAME, null) ?: return null
+        val (host, port) = dev.win95.launcher.remote.PcLink.parseAddress(pcAddress) ?: return null
+        return if (pcCode.isEmpty()) null else LinkedPc(name, host, port, pcCode)
+    }
+
+    /**
+     * Links with the PC paired earlier. Its answer is signed with the pairing code, so it proves
+     * this is the PC's network, and the PC learns this phone's address again.
+     */
+    private fun askSavedPc(bridgePort: Int, done: (BridgeRecovery.Proof) -> Unit) {
+        val pc = savedPc() ?: return done(BridgeRecovery.Proof.NO_ANSWER)
+        val token = bridgeToken
+        viewModelScope.launch {
+            val proof = withContext(Dispatchers.IO) {
+                try {
+                    val key = runCatching { dev.win95.launcher.remote.DeviceKey.publicKey }.getOrNull()
+                    dev.win95.launcher.remote.PcLink.link(pc.host, pc.port, pc.code, bridgePort, token, key, Build.MODEL)
+                    BridgeRecovery.Proof.CONFIRMED
+                } catch (e: dev.win95.launcher.remote.PcLink.Refused) {
+                    BridgeRecovery.Proof.REFUSED
+                } catch (e: Exception) {
+                    BridgeRecovery.Proof.NO_ANSWER
+                }
+            }
+            done(proof)
+        }
+    }
+
+    /** After reopening by itself: tells the paired PC where the phone is now, so it connects again. */
+    private fun announceBridge() {
+        val b = bridge ?: return
+        val pc = savedPc() ?: return
+        askSavedPc(b.port) { if (it == BridgeRecovery.Proof.CONFIRMED && bridge === b) linkedPc = pc }
+    }
+
+    private fun openBridge(): Boolean {
+        if (bridge != null) return true
+        val reopening = bridgeState != BridgeState.OFF
         val b = Bridge(bridgeHost, ctx.assets) { tokenRaw }
         b.files = dev.win95.launcher.bridge.FileTransfer(
             root = { if (files.hasFileAccess()) files.storageRoot else null },
@@ -1260,18 +1360,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 b.broadcastBriefcaseChanged()
             },
         )
-        if (b.start(Bridge.DEFAULT_PORT)) {
-            bridge = b
-            startAlias()
-            bridgeEnabled = true
-            bridgeError = null
-            bridgeGuard.start()
-            refreshBridgeAddress()
-        } else {
-            bridgeEnabled = false
-            bridgeError = "Couldn't open a network port."
-            prefs.edit().putBoolean(KEY_BRIDGE_ON, false).apply()
+        if (!b.start(Bridge.DEFAULT_PORT)) {
+            b.stop()
+            return false
         }
+        bridge = b
+        startAlias()
+        bridgeEnabled = true
+        bridgeError = null
+        refreshBridgeAddress()
+        if (reopening) announceBridge()
+        return true
     }
 
     /** (Re)starts the briefcase watcher — e.g. after file access is granted mid-session. */
@@ -1279,8 +1378,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bridge?.briefcase?.start()
     }
 
-    private fun stopBridge() {
-        bridgeGuard.stop()
+    /** Closes the server and everything on it. Pairing, code and the user's switch are untouched. */
+    private fun closeBridge() {
         bridge?.stop()
         bridge = null
         stopAlias()
@@ -1446,7 +1545,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     .apply()
                 loadAwayPc()
                 loadWake()
-                linkedPc = LinkedPc(name, host, port, code)
+                if (bridge === b) linkedPc = LinkedPc(name, host, port, code)
             } catch (e: Exception) {
                 linkError = if (e is dev.win95.launcher.remote.PcLink.Refused) e.message else
                     "Can't reach the PC. Check it's on the same Wi-Fi and allows your phone to connect."

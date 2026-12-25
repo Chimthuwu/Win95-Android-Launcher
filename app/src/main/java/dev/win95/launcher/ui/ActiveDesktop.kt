@@ -64,6 +64,7 @@ import dev.win95.launcher.ActiveModule
 import dev.win95.launcher.ActiveModuleState
 import dev.win95.launcher.AppEntry
 import dev.win95.launcher.LauncherViewModel
+import dev.win95.launcher.bridge.BridgeState
 import dev.win95.launcher.MenuItem
 import dev.win95.launcher.SYS_BRIEFCASE
 import dev.win95.launcher.Visual
@@ -711,6 +712,8 @@ private fun PcLinkBody(vm: LauncherViewModel, onPicked: () -> Unit) {
             "Status",
             when {
                 pc != null && vm.bridgeClients > 0 -> "PC is browsing this phone"
+                vm.bridgeState == BridgeState.RECONNECTING -> "Reconnecting..."
+                vm.bridgeState != BridgeState.OFF && vm.bridgeState != BridgeState.ON -> "Disconnected"
                 pc != null -> "Paired"
                 vm.awayOnline == true -> "Online (away)"
                 vm.awayOnline == false -> "Offline (away)"

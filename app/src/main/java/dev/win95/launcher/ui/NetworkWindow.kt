@@ -39,6 +39,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dev.win95.launcher.LauncherViewModel
+import dev.win95.launcher.bridge.BridgeState
 import dev.win95.launcher.remote.PcLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,6 +69,7 @@ internal fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
     val maxHeight = (LocalConfiguration.current.screenHeightDp - 210).coerceAtLeast(130).dp
 
     Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
+        BridgeStatus(vm)
         val linked = vm.linkedPc
         LaunchedEffect(linked) { if (linked == null) { vm.loadAwayPc(); vm.checkAwayPc() } }
         LaunchedEffect(Unit) { vm.loadWake() }
@@ -91,6 +93,34 @@ internal fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         W95Button(onClick = close, minWidth = 76.dp) { W95Text("Close") }
     }
+}
+
+/** Why a switched-on PC connection isn't open right now, or why it went off. Nothing while all is well. */
+@Composable
+private fun BridgeStatus(vm: LauncherViewModel) {
+    val state = vm.bridgeState
+    val text = when (state) {
+        BridgeState.ON -> return
+        BridgeState.OFF -> vm.bridgeError?.takeIf { it != vm.linkError } ?: return
+        BridgeState.WAITING -> "Disconnected. Reconnects when the phone is back on your Wi-Fi."
+        BridgeState.OTHER_NETWORK -> "Disconnected: this is a different network. Reconnects when the phone is back on your own."
+        BridgeState.RECONNECTING -> "Reconnecting..."
+        BridgeState.STOPPED -> "Disconnected: couldn't reconnect to your PC. Check that Win95 Launcher Bridge is running on it."
+        BridgeState.UNSURE -> "Disconnected. This looks like your Wi-Fi, but the phone can't be sure. Use the PC connection here?"
+    }
+    W95Text(text, size = 13.sp, color = if (state == BridgeState.OFF) Color(0xFFB00000) else W95.Black, maxLines = 4)
+    if (state != BridgeState.OFF) {
+        Spacer(Modifier.height(6.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+            W95Button(onClick = { vm.toggleBridge(false) }, minWidth = 76.dp) { W95Text("Turn off") }
+            when (state) {
+                BridgeState.STOPPED -> W95Button(onClick = { vm.retryBridge() }, minWidth = 76.dp) { W95Text("Try again") }
+                BridgeState.UNSURE -> W95Button(onClick = { vm.toggleBridge(true) }, minWidth = 76.dp) { W95Text("Use here") }
+                else -> {}
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 @Composable
@@ -289,7 +319,7 @@ private fun PickPc(vm: LauncherViewModel) {
 @Composable
 private fun BrowserBridge(vm: LauncherViewModel) {
     LaunchedEffect(vm.bridgeEnabled) { vm.refreshBridgeAddress() }
-    W95Checkbox(vm.bridgeEnabled, "Allow", { vm.toggleBridge(it) })
+    W95Checkbox(vm.bridgeState != BridgeState.OFF, "Allow", { vm.toggleBridge(it) })
 
     if (vm.bridgeEnabled) {
         Spacer(Modifier.height(6.dp))
@@ -330,14 +360,10 @@ private fun BrowserBridge(vm: LauncherViewModel) {
         }
         Spacer(Modifier.height(8.dp))
         W95Text(
-            "Only use this on a network you trust. The connection is not encrypted, so it turns " +
-                "itself off if the phone changes network or no PC connects for 30 minutes.",
+            "Only use this on a network you trust. The connection is not encrypted, so it closes " +
+                "when the phone leaves this network, and turns off if no PC connects for 30 minutes.",
             size = 12.sp,
             maxLines = 5,
         )
-    }
-    vm.bridgeError?.let {
-        Spacer(Modifier.height(6.dp))
-        W95Text(it, size = 13.sp, color = Color(0xFFB00000), maxLines = 3)
     }
 }
