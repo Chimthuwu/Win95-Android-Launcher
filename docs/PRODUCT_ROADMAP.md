@@ -58,13 +58,21 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 - Reuse: `FileTransfer` op queue, `WinKind` window stack, `Art` pixel assets.
 - Benefit: the current sync is silent; users can't tell progress from a hang. Effort: medium.
 
-**Batch 3.3 — Find Files (new)** — *implemented 2026-12-26; still to be tried on a phone (steps 8 and 18 in `todo.md`). Pinning a result to the desktop was left out: there are no file shortcuts yet. Next: Batch 3.4.*
+**Batch 3.3 — Find Files (new)** — *implemented 2026-12-26; still to be tried on a phone (steps 8 and 18 in `todo.md`). Pinning a result to the desktop was left out: there are no file shortcuts yet (Batch 3.6).*
 - Index-free search over the storage root (name + date + size filters), presented as the classic Find window; results can be opened, pinned, or shown in folder.
 - Reuse: `Files.kt` browse, `Explorer.kt` list UI. Effort: small-medium. No background service (Android restrictions respected).
 
-**Batch 3.4 — Calculator + Character Map (new)**
+**Batch 3.4 — Calculator + Character Map (new)** — *implemented 2026-12-26; still to be tried on a phone (after step 9 and in step 21 in `todo.md`, which also lists what was left out of the originals). Next: Batch 4.1.*
 - Two tiny utilities in the WinKind window system, matching the aesthetic; zero permissions. Character Map inserts into Notepad via clipboard.
 - Effort: small each; high nostalgia-per-line ratio.
+
+**Batch 3.5 — Copy, Cut and Paste in Explorer (deferred from 3.3)**
+- For files and folders in My Documents and in Find's results. Pasting must never overwrite silently, must survive being interrupted (staged writes as in `FileTransfer`), show the Copying window, and refuse a folder into itself.
+- Effort: medium. Not started.
+
+**Batch 3.6 — Shortcuts to files on the desktop (deferred from 3.3)**
+- Needs a new kind of desktop item, also in folders, layout backup and Auto Arrange. A file that is gone must keep its shortcut with a clear message, as D1 does for programs.
+- Effort: small-medium. Not started.
 
 ## Phase 4 — Expanded PC integration
 

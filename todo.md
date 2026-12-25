@@ -194,6 +194,22 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
   or Cut, as My Documents doesn't have them either; they would need a batch of their own, with Paste.
 - Checked in simulation (not in the repo): menus, tabs, search, sort, Stop, open, containing folder, both orientations.
 
+## Done (2026-12-26): Batch 3.4 (Calculator and Character Map)
+- Start > Programs > Accessories (a submenu within Programs), and `calc` / `charmap` in Run.
+- `Calculator.kt` (the machine, no Android in it), `Characters.kt` (groups, codes, names), `Accessories.kt` (what the
+  windows keep, the clipboard), `ui/CalculatorWindow.kt`, `ui/CharMapWindow.kt`, `ui/Fonts.kt`, `ui/Controls.kt`.
+- Calculator: Standard goes strictly from left to right; Scientific puts * / Mod before + - and x^y before those, as the
+  original did. Decimal: 40 digits kept, 16 shown; sines, logarithms and other powers are good for 15. Up to 1e+308,
+  170!, 25 parentheses. An error stays until C or CE.
+- Left out of the original Calculator: Hex/Oct/Bin with And, Or, Xor, Not, Lsh, and the statistics box (Sta).
+- Character Map: 38 groups, any other code by Go to; at most 1,024 cells, drawn as they come into sight; 1,000
+  characters to copy. Only the kinds of letters Android has; no Windows fonts (Symbol, Wingdings) and no Alt+number
+  codes. Which font a character really comes from is only known since Android 12.
+- Both keep what is in them while open or minimized, but not when Android ends the launcher. The clipboard is only read
+  by Edit > Paste. Accents cover the letter before them in what is copied, and sit on a dotted circle in the grid.
+- Checked in simulation (not in the repo): menus, both modes, sums, an error, keyboard, copy and paste, minimize and
+  restore, groups, fonts, both orientations. Not covered: turning the phone while they are open, TalkBack.
+
 ## Acceptance run before the first release
 Every device check still open, in one order that needs each thing set up once. About an hour. Nothing of it has been
 done on a phone yet.
@@ -215,6 +231,8 @@ done on a phone yet.
    coming in, Stop, *.jpg of the last month, a word in a .txt; hold a result > Open Containing Folder, Rename, Delete.
 9. Media Player: local music (drag, tap, both ends, paused, after locking), a streaming app and a podcast at 1.5x,
    skipping while holding the thumb, live radio (no thumb), two players at once, notification access off and on.
+   Accessories: Calculator 2 + 3 * 4 = in both modes (20, 14), 1 / 0, C, Copy; turn the phone, minimize, restore.
+   Character Map: another font and group, U+20AC, a face; Select, Copy, paste into Notepad and into another app.
 
 **C. With the PC (new PC app)**
 10. PC's Explorer to My Documents: one big file, twenty small ones, an empty one, an .apk. My Documents shows the line,
@@ -240,6 +258,7 @@ done on a phone yet.
 20. Copying window: says what starts, ends and fails, not every file; the bar has a percentage; the paper is silent.
 21. Network Neighborhood: fields say their caption and text, the code is spelled, Wi-Fi off says "Disconnected".
     Shut Down > Yes, double-tap to turn on.
+    Accessories: Calculator says the result once, and errors; Character Map says names, the selected one, "copied".
 22. TalkBack off: tap, hold, drag, swipe and typing are as before.
 
 ### Releases still to be made (each needs its own go-ahead)

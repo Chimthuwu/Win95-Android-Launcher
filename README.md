@@ -38,7 +38,9 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 | Copying... | Flying paper, blue blocks, and how far a copy really is: My Briefcase, files sent from the PC, and Windows Update. Closing it stops nothing; Cancel does. |
 | Taskbar | Start button, a task button per open window (tap = restore / minimise), tray with battery and clock. |
 | Start menu | Programs (every installed app, work-profile apps included; hold one for *Create Shortcut*), Documents, Settings, Find, Help, Run, Shut Down. |
-| Run… | Type an app name, a URL, or `cmd`, `explorer`, `control`, `winver`. |
+| Run… | Type an app name, a URL, or `cmd`, `explorer`, `control`, `calc`, `charmap`, `winver`. |
+| Calculator | Start > Programs > Accessories. Standard works from left to right, Scientific does * and / first, as they did. Memory, Copy and Paste, and a real keyboard works too. Not there: Hex/Oct/Bin with And/Or/Xor, and the statistics box. |
+| Character Map | Start > Programs > Accessories. Unicode by group or by code (`U+20AC`), in the kinds of letters Android has; it says when a character is borrowed from another font or missing. There are no Windows fonts and no Alt+number codes. |
 | Find | **Files or Folders...**: by name (part of it, `*.jpg`, or an exact name in quotes), date, type, size, or words in plain text files, with results as they are found. Also in the menu of a folder in My Documents. **Programs...**: live-filtered app search. |
 | Display Properties | Pick the desktop colour (desktop long-press → Properties), icon size and bars, and back up or restore the desktop layout. |
 | Date/Time | Tap the clock for a calendar. |
@@ -50,7 +52,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 shortcuts that survive an app being unavailable for a while, reconnecting to the PC after Wi-Fi drops,
 checked update downloads, screen reader support, Notepad saving when you leave the launcher, renaming
 files by capitals only, dragging the Media Player's timeline, Arrange Icons, backing up the desktop layout,
-Find > Files or Folders, and the Copying window (the PC app's part of it needs a new PC app as well).
+Find > Files or Folders, Calculator, Character Map, and the Copying window (the PC app's part of it needs a new PC app as well).
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.
@@ -73,6 +75,7 @@ app/src/main/java/dev/win95/launcher/
   Folders.kt / DesktopGrid.kt  desktop folders, grid placement and arranging
   LayoutBackup.kt / LayoutController.kt  the layout backup file, and saving/restoring it
   GamesController.kt       Minesweeper/Solitaire state
+  Calculator.kt / Characters.kt / Accessories.kt  Calculator and Character Map (ui/CalculatorWindow.kt, ui/CharMapWindow.kt)
   remote/                  phone side of remote-controlling a PC (pairing key, PcLink)
   Model.kt / Data.kt       data classes, app-icon rasterising, disk info
   ui/Access.kt             what screen readers are told, and where their focus goes
