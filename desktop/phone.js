@@ -37,12 +37,15 @@ function parseDevices(out) {
     .sort((x, y) => wireless(x) - wireless(y));
 }
 
-/** `adb mdns services` -> the addresses phones announce for Wireless debugging. */
-function parseServices(out) {
-  return out.split(/\r?\n/).map((l) => (/_adb-tls-connect\._tcp\S*\s+(\S+)/.exec(l) || [])[1])
+/** `adb mdns services` -> the addresses phones announce to 'connect' to, or while they show a code, for 'pairing'. */
+function parseServices(out, kind = 'connect') {
+  const line = new RegExp(`_adb-tls-${kind}\\._tcp\\S*\\s+(\\S+)`);
+  return out.split(/\r?\n/).map((l) => (line.exec(l) || [])[1])
     .map(homeAddress).filter(Boolean);
 }
 
+const NOT_PAIRED = (at) => `Your phone is there (${at.split(':')[0]}), but it doesn't let this PC in yet. ` +
+  'On the phone: Wireless debugging > Pair device with pairing code. Type the 6 digits below and press Pair.';
 const NEED_SETUP = 'No phone found. Plug it in with a USB cable (USB debugging on), or set up Wireless debugging below.';
 
 /** dir: where scrcpy is kept. progress(text): what's happening, while it takes a moment. */
@@ -116,12 +119,23 @@ function createPhoneControl(dir, progress = () => {}) {
 
   const devices = async () => parseDevices(await adb('devices'));
 
+  /** What phones announce. Just started, adb takes a moment to hear them, so an empty answer is asked again. */
+  async function announced(kind, tries = 6) {
+    for (let i = 0; ; i++) {
+      const found = parseServices(await adb('mdns', 'services').catch(() => ''), kind);
+      if (found.length || i >= tries) return found;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+
   /** The phone to show: one already attached, else the address typed, else one that announces itself. */
   async function findPhone(address) {
     let list = await devices();
+    let refused = '';
     if (!list.some((d) => d.state === 'device')) {
-      const targets = address ? [address] : parseServices(await adb('mdns', 'services').catch(() => ''));
+      const targets = address ? [address] : await announced('connect', list.length ? 0 : 6);
       for (const t of targets) await adb('connect', t).catch(() => {});
+      if (!address) refused = targets[0] || '';
       if (targets.length) list = await devices();
     }
     const ready = list.find((d) => d.state === 'device');
@@ -129,6 +143,7 @@ function createPhoneControl(dir, progress = () => {}) {
     if (list.some((d) => d.state === 'unauthorized')) {
       throw new Error('Unlock your phone and tap Allow on the USB debugging question, then press Start again.');
     }
+    if (refused) throw new Error(NOT_PAIRED(refused));
     return '';
   }
 
@@ -178,19 +193,25 @@ function createPhoneControl(dir, progress = () => {}) {
       if (typed && !homeAddress(typed)) throw new Error('That address should look like 192.168.1.23:37000.');
       return open(homeAddress(typed));
     }),
-    /** The one-time pairing: the address and 6 digits from "Pair device with pairing code". */
+    /** The one-time pairing: the 6 digits (and the address, if it isn't found by itself) from "Pair device with pairing code". */
     pair: (address, code) => once(async () => {
-      const to = homeAddress(address);
+      const typed = String(address || '').trim();
       const digits = String(code || '').trim();
-      if (!to) throw new Error('The pairing address should look like 192.168.1.23:37000.');
+      if (typed && !homeAddress(typed)) throw new Error('The pairing address should look like 192.168.1.23:37000.');
       if (!/^\d{6}$/.test(digits)) throw new Error('The pairing code is 6 digits.');
       await install();
       await startAdb();
-      const out = await adb('pair', to, digits);
+      // The phone announces the address too, as long as it shows the code.
+      const found = typed ? [homeAddress(typed)] : await announced('pairing');
+      if (found.length !== 1) {
+        throw new Error(found.length ? 'More than one phone is waiting to pair: type the pairing address too.'
+          : 'No phone is showing a pairing code. Keep that screen open on the phone, or type the pairing address too.');
+      }
+      const out = await adb('pair', found[0], digits);
       if (!/Successfully paired/i.test(out)) throw new Error('Pairing failed: check the address and code on the phone.');
       // Give the phone a moment to announce itself.
       for (let i = 0; i < 5; i++) {
-        if (await findPhone('')) return open('');
+        if (await findPhone('').catch(() => '')) return open('');
         await new Promise((r) => setTimeout(r, 1000));
       }
       return { ok: false, setup: true, message: 'Paired. Now type the "IP address & port" from the Wireless debugging screen and press Start.' };

@@ -23,4 +23,5 @@ test('finds phones announcing Wireless debugging, not ones waiting to pair', () 
     'adb-ABC-x\t_adb-tls-pairing._tcp\t192.168.1.5:33333\n' +
     'adb-ABC-x\t_adb-tls-connect._tcp\t192.168.1.5:41234\n';
   assert.deepStrictEqual(parseServices(out), ['192.168.1.5:41234']);
+  assert.deepStrictEqual(parseServices(out, 'pairing'), ['192.168.1.5:33333']);
 });
