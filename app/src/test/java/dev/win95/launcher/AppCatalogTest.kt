@@ -77,6 +77,7 @@ class AppCatalogTest {
     }
 
     @Test fun aConfirmedUninstallLeavesAtOnce() {
+        reports.onRemoved("com.example")
         assertEquals(AppPresence.CONFIRMED_REMOVED, presence(main, PackageProbe.NOT_INSTALLED))
         assertTrue(pruned(main, PackageProbe.NOT_INSTALLED))
     }
@@ -85,6 +86,22 @@ class AppCatalogTest {
         // Also what a disabled or hidden app looks like: installed, but without launcher activities.
         repeat(50) { assertFalse(pruned(main, PackageProbe.INSTALLED)) }
         repeat(50) { assertFalse(pruned(work, PackageProbe.INSTALLED)) }
+    }
+
+    @Test fun anUpdateThatDropsTheLauncherIconKeepsTheShortcut() {
+        // The updated app still exists, but Android no longer lets this launcher see it.
+        reports.onUnavailable("com.example")
+        reports.onPresent("com.example")
+        for (id in listOf(main, work)) repeat(50) {
+            assertEquals(AppPresence.UNKNOWN, presence(id, PackageProbe.NOT_INSTALLED))
+            assertFalse(pruned(id, PackageProbe.NOT_INSTALLED))
+        }
+    }
+
+    @Test fun aRenamedLauncherActivityKeepsTheOldShortcut() {
+        val renamed = "app:com.example/.NewMain"
+        assertFalse(pruned(main, PackageProbe.INSTALLED))
+        assertEquals(setOf(main), carried(listOf(main), fresh = setOf(renamed), placed = setOf(main), presence = AppPresence.PRESENT))
     }
 
     @Test fun aHiddenAppReportedAsRemovedStays() {

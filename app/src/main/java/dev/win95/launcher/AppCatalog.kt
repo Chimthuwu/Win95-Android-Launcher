@@ -132,10 +132,10 @@ class RemovalReports {
  */
 object AppPrune {
     /**
-     * [probe] is only asked when the answer can matter. For your own apps "not installed" is
-     * proof: the manifest's launcher <queries> makes every app with a launcher icon visible. In a
-     * work profile the same answer also means "can't look in there", so it counts only together
-     * with a removal report for that very profile.
+     * [probe] is only asked when the answer can matter. "Not installed" is not proof by itself:
+     * Android gives the same answer for an installed app this launcher can't see, such as one whose
+     * update took its launcher icon away, and for a work profile it can't look into. It counts only
+     * together with a removal report for the package in that very profile.
      */
     fun presence(
         id: String,
@@ -150,7 +150,7 @@ object AppPrune {
             PackageProbe.INSTALLED -> AppPresence.PRESENT
             PackageProbe.FAILED -> AppPresence.UNKNOWN
             PackageProbe.NOT_INSTALLED ->
-                if (AppIds.serialOf(id) < 0 || key in removed) AppPresence.CONFIRMED_REMOVED else AppPresence.UNKNOWN
+                if (key in removed) AppPresence.CONFIRMED_REMOVED else AppPresence.UNKNOWN
         }
     }
 
