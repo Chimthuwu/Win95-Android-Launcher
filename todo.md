@@ -124,3 +124,37 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
   (7) IMPORTANT, the updater reads certificates in ways that differ per Android version, and a mistake
   there stops all later updates: install the CI build, then try an update from a test site or a next
   release on one phone first, on Android 8, 9 and 13+ if possible.
+
+## Done (2026-12-25): D8 (README), Batch 2.1 (TalkBack)
+- `ui/Access.kt` is the shared layer. New controls: `Modifier.press` instead of `clickable`; `readerItem` beside
+  a `pointerInput`; `name =` on a `W95Button` without words; `label =` on a `W95TextField`; `unread()` for decoration.
+  A control may have only one focus place: pass `start =`, don't add `readerStart` to it.
+- `Layer.top` + `LayerHistory` decide where the focus goes; input focus is only moved while touch exploration is on.
+- Checked: `AccessTest` (12), and once with a throwaway Robolectric harness on the real launcher (not in the repo):
+  every control named, nothing behind menus/dialogs, focus there and back, and with no screen reader tap, hold,
+  drag and swipe on the desktop as before. That is NOT a check of what TalkBack says.
+- Windows tests: 169 run, 165 pass, the same 4 Windows-only failures.
+- NOT RELEASED: the site is still on build 134.
+
+### TalkBack walkthrough (phone, about 10 minutes)
+1. Desktop: swipe through. "Desktop" first, then each icon once, Start, the clock with battery and charging.
+2. An icon: double-tap opens it. Double-tap and hold: menu, focus on Open; Back returns to the icon.
+   Actions > Move right: says the new column and row. At the edge it says so.
+3. "Desktop" > Actions: Active Desktop, notifications (and Programs bar if on).
+4. Start > Programs: focus in the list; open an app. Start > Settings > Display: focus on the title; the choices
+   say which is selected. Minimize, then its taskbar button; Close goes back to Start.
+5. My Documents: into a folder (the path is said), Up one folder, a file's menu > Rename, then Delete > No.
+   Nothing behind the box may be reachable, and focus must return to the file.
+6. My Computer > File: focus in the menu; choose desktop icons, tick one.
+7. Active Desktop: headings jump between modules; fold one; volume and track position with volume keys/swipes;
+   nothing may keep talking while music plays. Properties: tick a module, move it up.
+8. Network Neighborhood: both fields say their caption AND what is typed; the pairing code is spelled; turn
+   Wi-Fi off: "Disconnected" is said.
+9. Shut Down > Yes, then double-tap to turn it back on.
+10. TalkBack off: tap, hold, drag, swipe and typing are as before, also with a keyboard window (Run) open.
+
+### Still to check before the first release (all from the lists above)
+- Phone: battery bolt, shortcuts (work profile, disabled/updated/uninstalled app), Wi-Fi reconnecting.
+- Phone: the updater reading a real APK's certificate and installing it, one phone first.
+- The lock that allows one update at a time (`Updater.update`) has no test of its own.
+- `release.yml` has never run; follow its first run closely.

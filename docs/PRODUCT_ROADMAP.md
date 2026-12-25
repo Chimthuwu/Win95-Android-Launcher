@@ -20,19 +20,19 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 - Reuse: `BridgeGuard.kt` callback plumbing; add a capability-flap test double.
 - Done when: a Wi-Fi blip neither kills a running edit session nor requires manual re-enable, and switching to a foreign network still shuts the bridge down.
 
-**Batch 1.3 — Update download integrity (D4, P2)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`). Next: what is left of Batch 1.4.*
+**Batch 1.3 — Update download integrity (D4, P2)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`).*
 - Cap download size (abort above ~512 MB), verify a SHA-256 published in `version.json` before staging, delete partial files on failure.
 - Reuse: `Updater.kt` `download()`, `WindowsUpdate.kt` single-flight; `tools/release.mjs` writes `version.json` already — extend its schema.
 - Done when: an interrupted/oversized download cleans up and the next attempt succeeds; tampered bytes are refused before any install session is created.
 
-**Batch 1.4 — Guard honesty + docs (D3, D8, P2/P3)** — *D3 done 2026-12-25; D8 (README) is left.*
+**Batch 1.4 — Guard honesty + docs (D3, D8, P2/P3)** — *done 2026-12-25 (D3's on-device check pending).*
 - Document the identity-equivalence limitation of `BridgeGuard.identity()` next to the toggle; add a cheap paired-PC reachability re-check on identity match (no new permissions).
 - Fix README line 159 (grid shrink claim) to describe per-orientation layouts.
 - Done when: docs match behaviour; a second network with the same L3 config triggers a reachability re-check before the bridge keeps running.
 
 ## Phase 2 — Existing feature completion and visual polish
 
-**Batch 2.1 — TalkBack support (A1, P2)**
+**Batch 2.1 — TalkBack support (A1, P2)** — *implemented 2026-12-25; "done when" needs TalkBack on a phone (steps in `todo.md`). Next: Batch 2.2.*
 - Add `semantics`/`contentDescription` to desktop icons, taskbar buttons, Start Menu entries (Start Menu already has one — extend the pattern), window chrome, Active Desktop controls.
 - Done when: every actionable element has a label and TalkBack can launch an app, close a window, and toggle an Active Desktop module.
 

@@ -18,8 +18,8 @@ Electron wrapper around the same files. See `desktop/README.md`.
 Settings → Apps → Default apps → Home app.
 
 **No Android Studio:** push this folder to GitHub. `.github/workflows/build.yml` runs the tests and builds
-a release APK on every push; download it from the run's *Artifacts* and sideload it. On `main` it also
-publishes the website.
+a release APK on every push; download it from the run's *Artifacts* and sideload it. It publishes
+nothing (see [Checking and releasing](#checking-and-releasing)).
 
 **Command line:** `gradle assembleDebug` (Gradle 8.9+, JDK 17, Android SDK with platform 35).
 
@@ -27,13 +27,15 @@ publishes the website.
 
 | Windows 95 thing | What it does here |
 |---|---|
-| Desktop icons | Tap to open. Press-and-hold then drag to move (snaps to a grid). Hold without dragging for a menu (Open / Delete / Uninstall / Properties). |
-| Recycle Bin | Drop an app shortcut on it to remove the shortcut from the desktop. |
+| Desktop icons | Tap to open. Press-and-hold then drag to move (snaps to a grid). Hold without dragging for a menu (Open / Delete / Uninstall / Properties). Portrait and landscape each keep their own arrangement; an icon that doesn't fit a smaller grid is hidden until it does. |
+| Folders | Hold the desktop > New Folder, then drop programs on it or use Add Programs. |
+| Active Desktop | Swipe sideways on the desktop for a panel of small tools: Quick Launch, Recent Programs, Media Player (play, skip, volume, and seeking when the player reports a length), Notepad, System Monitor, and optionally the PC, a calendar, Control Panel and games. |
+| Recycle Bin | Holds deleted files. Drop an app shortcut on it to remove the shortcut from the desktop. |
 | My Computer | Window with a disk-usage readout, a floppy that errors out, and Control Panel (= Android Settings). |
-| My Documents | Opens Downloads. |
+| My Documents | An Explorer for the phone's files: open, send, rename, delete to the Recycle Bin. |
 | My Briefcase | A folder shared with the PC: changes sync automatically both ways (see below). |
 | Taskbar | Start button, a task button per open window (tap = restore / minimise), tray with battery and clock. |
-| Start menu | Programs (every installed app; hold one for *Create Shortcut*), Documents, Settings, Find, Help, Run, Shut Down. |
+| Start menu | Programs (every installed app, work-profile apps included; hold one for *Create Shortcut*), Documents, Settings, Find, Help, Run, Shut Down. |
 | Run… | Type an app name, a URL, or `cmd`, `explorer`, `control`, `winver`. |
 | Find | Live-filtered app search. |
 | Display Properties | Pick the desktop colour (desktop long-press → Properties). |
@@ -41,6 +43,10 @@ publishes the website.
 | Shut Down | "It's now safe to turn off your computer", restart (boot screen), or restart in MS-DOS mode. |
 | MS-DOS Prompt | Tiny fake shell: `dir`, `start <app>`, `ver`, `cls`, `exit`. |
 | Network | Start -> Settings -> Network...: opt-in switch for the PC bridge, shows the address and pairing code. |
+
+**In the code but not released yet** (the website still has build 134): the charging bolt on the battery,
+shortcuts that survive an app being unavailable for a while, reconnecting to the PC after Wi-Fi drops,
+checked update downloads, and screen reader support.
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.
@@ -61,6 +67,7 @@ app/src/main/java/dev/win95/launcher/
   GamesController.kt       Minesweeper/Solitaire state
   remote/                  phone side of remote-controlling a PC (pairing key, PcLink)
   Model.kt / Data.kt       data classes, app-icon rasterising, disk info
+  ui/Access.kt             what screen readers are told, and where their focus goes
   ui/Win95.kt              bevels, buttons, window frame, menu rows  <- the theme lives here
   ui/PixelArt.kt           16x16 icons drawn as text grids + nearest-neighbour renderer
   ui/Desktop.kt            icon grid, tap / long-press / drag gesture, context menu layer
@@ -127,6 +134,18 @@ small Cloudflare service yourself and handed its setup file to the PC app — se
 **Minesweeper** (tap to uncover, hold to flag; three levels, best times) and **Solitaire** (Klondike, draw
 1 or 3, undo; tap a card to send it where it fits, or drag it). Both are in Start > Programs, work offline, and keep the game in progress.
 
+## Screen readers (TalkBack)
+
+Built on Android's own accessibility information; there is no separate mode. **Not yet tried with TalkBack on
+a phone**: the steps are in `todo.md`.
+
+* Double-tap opens; double-tap and hold shows the menu that pressing and holding does.
+* What takes a drag or a swipe is under TalkBack's **Actions**: moving an icon a cell at a time, and on
+  "Desktop" opening Active Desktop, the Programs bar and Android's notifications. A program goes into a
+  folder with the folder's **Add Programs**, and off the desktop with **Delete** in its menu.
+* Menus and dialog boxes keep what's behind them out of reach; closing one goes back to what opened it.
+* Not covered: playing Minesweeper and Solitaire, dragging windows, and the PC's screen in **Control PC**.
+
 ## Easy things to change
 
 * **Font:** `W95.Font` in `ui/Win95.kt` is the system sans. Drop a bitmap-style TTF (e.g. W95FA) in
@@ -169,10 +188,9 @@ so it stops if Android kills the launcher.
 
 ## Known gaps / ideas
 
-* Work-profile apps aren't listed (only the main user).
-* No notification badges, widgets, folders, or multiple pages.
+* No notification badges, widgets, or multiple pages.
 * Windows can't be resized; there's no maximise.
 * Custom labels apply to desktop shortcuts only (not the Start menu list).
 * The browser route has no QR pairing: type the address shown on the phone.
 * Not built yet: notification/media mirroring.
-* Desktop positions reset to a fresh packing if the grid shrinks (e.g. rotating to landscape).
+* The games can't be played with a screen reader.

@@ -103,6 +103,7 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 - **Confidence:** high.
 
 ### D8 — README contradicts the implemented grid behaviour — **P3 (docs)**
+- **Status (2026-12-25): fixed.** Also corrected: folders, work-profile apps, Active Desktop, My Documents, and which changes aren't released yet.
 - **File:** `README.md` line 159 ("Desktop positions reset to a fresh packing if the grid shrinks") vs `LauncherViewModel.kt` (`carryLayout` + `KEY_GRID_LAYOUTS` per-grid-size saved arrangements, `DesktopGridTest` coverage).
 - **Consequence:** Documentation undersells a fixed issue; users may avoid rotation thinking icons will scatter.
 - **Recommended correction:** Update the README to describe per-orientation layouts and hidden-until-they-fit icons.
@@ -156,6 +157,7 @@ Findings carried into §3: D2, D3 (guard robustness), D4 (download integrity), D
 
 The Win95 identity is consistently executed (bevels, navy gradient title bars, sunken wells, pixel icons, LCD-green media readouts); no Material/modern leakage found. Specific items:
 
+- **A1 — status (2026-12-25): implemented; not yet tried with TalkBack on a device.** Names, roles, states, actions for every hold/drag/swipe, modal menus and dialogs, and focus that follows and returns (`ui/Access.kt`, `AccessTest`). Left out: playing the games, dragging windows, the remote PC screen. The original finding:
 - **A1 (P2): Accessibility is nearly absent.** Exactly one `contentDescription` in the whole app (`StartMenu.kt` line 312). Desktop icons, taskbar buttons, window controls and Active Desktop modules are pointer-only. Touch targets are generous (grid cells ~84×100 dp), so this is purely a semantics gap for TalkBack/switch access.
 - **A2 (P3): Media Player seek needs duration-reporting sessions** (e.g. some apps never expose it) — the progress well is correctly hidden, but users get no scrubbing for those apps.
 - **A3 (P3): README's stale grid claim (D8)** misleads users about rotation behaviour.
@@ -216,11 +218,11 @@ Summarised here; full benefit/effort/priority analysis in `docs/PRODUCT_ROADMAP.
 
 **Batch 2 — security hardening & docs (1 session)**
 4. D3: document the identity-equivalence limitation; add a paired-PC reachability re-check (cheap, no new permissions).
-5. D8: fix README grid claim; document bridge network-change behaviour precisely.
+5. **Done 2026-12-25** — D8: fix README grid claim; document bridge network-change behaviour precisely.
 6. D9: commit the Gradle wrapper.
 
 **Batch 3 — quality (1 session)**
-7. A1: add semantics/contentDescriptions to desktop icons, taskbar, window chrome, Active Desktop controls.
+7. **Done 2026-12-25 (TalkBack check pending)** — A1: add semantics/contentDescriptions to desktop icons, taskbar, window chrome, Active Desktop controls.
 8. D5: Notepad flush-on-clear. 9. D6: case-only rename support. 10. D7: worker rate-map pruning.
 
 **Batch 4 — hygiene (half session, needs user consent for deletions)**
