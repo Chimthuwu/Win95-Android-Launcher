@@ -27,6 +27,9 @@ class MainActivity : ComponentActivity() {
     private val exportLayout = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { vm.layout.exportTo(it) }
     private val importLayout = registerForActivityResult(ActivityResultContracts.OpenDocument()) { vm.layout.importFrom(it) }
 
+    // Add Files... in My Briefcase.
+    private val addFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.files.addPicked(it) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
         Diag.d("MainActivity onCreate (process up ${Diag.uptime()})")
@@ -47,6 +50,7 @@ class MainActivity : ComponentActivity() {
         vm.layout.pickExport = { name -> exportLayout.launch(name) }
         // Any kind of file: many apps don't know .json. What is in it is checked anyway.
         vm.layout.pickImport = { importLayout.launch(arrayOf("*/*")) }
+        vm.files.pickFiles = { addFiles.launch(arrayOf("*/*")) }
         setContent { LauncherApp(vm) }
     }
 
@@ -69,6 +73,7 @@ class MainActivity : ComponentActivity() {
         vm.requestHomeRole = null
         vm.layout.pickExport = null
         vm.layout.pickImport = null
+        vm.files.pickFiles = null
         super.onDestroy()
     }
 

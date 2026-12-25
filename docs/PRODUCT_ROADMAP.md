@@ -68,7 +68,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 - Two tiny utilities in the WinKind window system, matching the aesthetic; zero permissions. Character Map inserts into Notepad via clipboard.
 - Effort: small each; high nostalgia-per-line ratio.
 
-**Batch 3.5 — Copy, Cut and Paste in Explorer (deferred from 3.3)** — *deferred*
+**Batch 3.5 — Copy, Cut and Paste in Explorer** — *done 2026-12-26, at the user's request: one file or folder at a time, also in My Briefcase, with Add Files...; not in Find Files*
 - For files and folders in My Documents and in Find's results. Pasting must never overwrite silently, must survive being interrupted (staged writes as in `FileTransfer`), show the Copying window, and refuse a folder into itself.
 - Effort: medium. Not started.
 

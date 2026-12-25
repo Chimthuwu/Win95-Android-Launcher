@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
@@ -147,10 +148,115 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
 
     fun openFile(f: File) {
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(fileUri(f), mimeOf(f))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        start(Intent.createChooser(intent, "Open With"), f.name)
+        start(viewing(f), f.name)
+    }
+
+    /** Asks which app every time; [openFile] uses the one chosen as "Always". */
+    private fun openWith(f: File) {
+        start(Intent.createChooser(viewing(f), "Open With"), f.name)
+    }
+
+    private fun viewing(f: File) = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(fileUri(f), mimeOf(f))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    // ------------------------------------------------------------------ Cut, Copy and Paste
+
+    /** What Cut or Copy was pressed on. */
+    data class Clip(val file: File, val cut: Boolean)
+
+    var clip by mutableStateOf<Clip?>(null)
+        private set
+
+    /** What is being copied right now, for the windows to say; one thing at a time. */
+    var pasting by mutableStateOf<String?>(null)
+        private set
+
+    /** Goes up when files were added or moved, so My Briefcase looks again at once. */
+    var changes by mutableStateOf(0)
+        private set
+
+    /** Android's file picker for My Briefcase; the activity sets it and it answers through [addPicked]. */
+    var pickFiles: (() -> Unit)? = null
+    private var pickedFor: File? = null
+
+    fun select(f: File) { explorerSelected = f }
+
+    fun cut(f: File) {
+        closeMenus()
+        if (briefcaseDir.startsWith(f)) return message(f.name, "Cannot move ${f.name}: My Briefcase has to stay where it is.", MsgIcon.Error)
+        clip = Clip(f, cut = true)
+    }
+
+    fun copy(f: File) {
+        closeMenus()
+        clip = Clip(f, cut = false)
+    }
+
+    fun paste(dir: File) {
+        val c = clip ?: return
+        work(if (c.cut) "Moving ${c.file.name}..." else "Copying ${c.file.name}...") {
+            val to = if (c.cut) FileMoves.move(c.file, dir) else FileMoves.copy(c.file, dir)
+            withContext(Dispatchers.Main) {
+                if (c.cut) {
+                    if (clip == c) clip = null
+                    vm.find.session.gone(c.file)
+                }
+                if (explorerDir == dir) explorerSelected = to
+            }
+        }
+    }
+
+    fun sendToBriefcase(f: File) = work("Copying ${f.name}...") {
+        briefcaseDir.mkdirs()
+        FileMoves.copy(f, briefcaseDir)
+    }
+
+    /** Add Files...: into [dir]. */
+    fun addFiles(dir: File) {
+        closeMenus()
+        pickedFor = dir
+        try {
+            pickFiles?.invoke()
+        } catch (e: Exception) {
+            message("My Briefcase", "This phone has no app for choosing files.", MsgIcon.Error)
+        }
+    }
+
+    fun addPicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return // cancelled
+        val dir = pickedFor?.takeIf { it.isDirectory } ?: briefcaseDir
+        work(if (uris.size == 1) "Adding 1 file..." else "Adding ${uris.size} files...") {
+            dir.mkdirs()
+            for (uri in uris) {
+                val name = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "File"
+                val input = ctx.contentResolver.openInputStream(uri) ?: throw IOException("$name can't be opened.")
+                input.use { FileMoves.save(it, name, dir) }
+            }
+        }
+    }
+
+    private fun work(what: String, block: suspend () -> Unit) {
+        closeMenus()
+        if (pasting != null) return message("My Computer", "Still busy: $pasting\n\nTry again when that is done.", MsgIcon.Info)
+        pasting = what
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                try {
+                    block()
+                    null
+                } catch (e: IOException) {
+                    if ("ENOSPC" in e.message.orEmpty()) "There is not enough free space on this phone." else e.message ?: "Something went wrong."
+                } catch (e: RuntimeException) { // another app's files: anything can come back
+                    "That file can't be opened."
+                }
+            }
+            pasting = null
+            changes++
+            explorerDir?.let { browse(it) }
+            if (error != null) message("Error Copying File", error, MsgIcon.Error)
+        }
     }
 
     fun shareFile(f: File) {
@@ -168,6 +274,7 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         if (name.any { it in "/\\:*?\"<>|" }) return "A file name cannot contain any of these characters:\n/ \\ : * ? \" < > |"
         if (name == f.name) return null
         val result = Renames.rename(f, name)
+        changes++
         explorerDir?.let { browse(it) }
         return when (result) {
             Renames.Result.Done -> {
@@ -183,6 +290,7 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
     /** Deletes [f] for good. Returns an error message, or null. */
     fun deleteFile(f: File): String? {
         val ok = if (f.isDirectory) f.deleteRecursively() else f.delete()
+        changes++
         explorerDir?.let { browse(it) }
         if (ok) vm.find.session.gone(f)
         return if (ok) null else "Cannot delete ${f.name}: access is denied, or it is in use."
@@ -212,6 +320,7 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         } catch (e: IOException) {
             e.message ?: "${f.name} can't be moved to the Recycle Bin."
         }
+        changes++
         explorerDir?.let { browse(it) }
         refreshRecycleBin()
         if (error == null) vm.find.session.gone(f)
@@ -270,7 +379,13 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         MenuItem("Open", bold = true) { closeMenus(); open(f) },
         if (containing) MenuItem("Open Containing Folder") { closeMenus(); showInExplorer(f) } else null,
         if (f.isDirectory) MenuItem("Find...") { vm.find.open(f) } else null,
-        MenuItem("Send To...") { closeMenus(); shareFile(f) },
+        if (f.isDirectory) null else MenuItem("Open With...") { closeMenus(); openWith(f) },
+        if (f.isDirectory) null else MenuItem("Send To...") { closeMenus(); shareFile(f) },
+        if (f.startsWith(briefcaseDir) || briefcaseDir.startsWith(f)) null else MenuItem("Send To My Briefcase") { sendToBriefcase(f) },
+        MenuSeparator,
+        MenuItem("Cut") { cut(f) },
+        MenuItem("Copy") { copy(f) },
+        if (f.isDirectory && clip != null) MenuItem("Paste") { paste(f) } else null,
         MenuSeparator,
         MenuItem("Delete") { closeMenus(); openWindow(WinKind.Delete(f.absolutePath)) },
         MenuItem("Rename") { closeMenus(); openWindow(WinKind.Rename(f.absolutePath)) },
