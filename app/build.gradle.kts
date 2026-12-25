@@ -80,6 +80,9 @@ android {
     }
 }
 
+// So the CI log shows what couldn't be tested there.
+tasks.withType<Test>().configureEach { testLogging { events("skipped", "failed") } }
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)

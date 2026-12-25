@@ -66,7 +66,7 @@ sealed class WinKind(val title: String) {
     /** Boxes that ask or tell something: a screen reader stays in them until they are answered. */
     val isDialog: Boolean
         get() = when (this) {
-            Run, ShutDown, SetHome, Update, LayoutRestore,
+            Run, ShutDown, SetHome, Update, LayoutRestore, FindBrowse,
             is Message, is Rename, is Delete, is FolderRename, is FolderIcon, is FolderAdd, is FolderDelete -> true
             else -> false
         }
@@ -75,6 +75,9 @@ sealed class WinKind(val title: String) {
     data object Display : WinKind("Display Properties")
     data object Run : WinKind("Run")
     data object Find : WinKind("Find: Programs")
+    data object FindFiles : WinKind("Find: All Files")
+    /** Chooses the folder to look in. */
+    data object FindBrowse : WinKind("Browse for Folder")
     data object ShutDown : WinKind("Shut Down Windows")
     data object DateTime : WinKind("Date/Time Properties")
     data object Network : WinKind("Network Neighborhood")

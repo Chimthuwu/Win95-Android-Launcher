@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +28,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.win95.launcher.FileType
 import dev.win95.launcher.LauncherViewModel
 import dev.win95.launcher.R
 import dev.win95.launcher.TransferKind
@@ -35,24 +39,30 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Instead of files, as long as Android doesn't let us see them. */
+@Composable
+fun AllowFiles(vm: LauncherViewModel, art: PixelArt, who: String) {
+    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
+        PixelIcon(art, 40.dp)
+        Spacer(Modifier.width(14.dp))
+        W95Text(
+            "$who needs permission to show the files on this phone.\n\n" +
+                "Press Allow, switch on \"Allow access to manage all files\", then come back.",
+            maxLines = 10,
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(Modifier.height(8.dp))
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        W95Button(onClick = { vm.files.requestFileAccess() }, isDefault = true) { W95Text("Allow") }
+    }
+}
+
 /** The Windows 95 Explorer, browsing the phone's shared storage as drive C:. */
 @Composable
 fun ExplorerContent(vm: LauncherViewModel) {
     if (!vm.files.fileAccess) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
-            PixelIcon(Art.folder, 40.dp)
-            Spacer(Modifier.width(14.dp))
-            W95Text(
-                "Explorer needs permission to show the files on this phone.\n\n" +
-                    "Press Allow, switch on \"Allow access to manage all files\", then come back.",
-                maxLines = 10,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            W95Button(onClick = { vm.files.requestFileAccess() }, isDefault = true) { W95Text("Allow") }
-        }
+        AllowFiles(vm, Art.folder, "Explorer")
         return
     }
 
@@ -73,8 +83,12 @@ fun ExplorerContent(vm: LauncherViewModel) {
     Spacer(Modifier.height(6.dp))
     CopyingStrip(vm) { it.id.startsWith(Transfers.FILES) }
 
-    LazyColumn(Modifier.fillMaxWidth().height(380.dp).bevel(raised = false, fill = W95.White)) {
-        items(vm.files.explorerEntries, key = { it.absolutePath }) { f -> FileRow(vm, f) }
+    val list = rememberLazyListState()
+    val selected = vm.files.explorerSelected
+    val at = vm.files.explorerEntries.indexOfFirst { it == selected }
+    LaunchedEffect(selected, at >= 0) { if (at >= 0) list.scrollToItem((at - 2).coerceAtLeast(0)) }
+    LazyColumn(Modifier.fillMaxWidth().height(380.dp).bevel(raised = false, fill = W95.White), state = list) {
+        items(vm.files.explorerEntries, key = { it.absolutePath }) { f -> FileRow(vm, f, f == selected) }
     }
     Spacer(Modifier.height(6.dp))
     Box(Modifier.fillMaxWidth().bevel(raised = false, thin = true).padding(horizontal = 4.dp, vertical = 2.dp)) {
@@ -83,16 +97,18 @@ fun ExplorerContent(vm: LauncherViewModel) {
 }
 
 @Composable
-private fun FileRow(vm: LauncherViewModel, f: File) {
+private fun FileRow(vm: LauncherViewModel, f: File, selected: Boolean) {
     val origin = remember { arrayOf(Offset.Zero) }
     Row(
         Modifier
             .fillMaxWidth()
             .height(40.dp)
+            .background(if (selected) LocalW95Theme.current.highlight else Color.Transparent)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
             .readerItem(
                 ReaderItem(
                     state = if (f.isDirectory) "Folder" else null,
+                    selected = if (selected) true else null,
                     clickLabel = "Open",
                     onClick = { if (f.isDirectory) vm.files.browse(f) else vm.files.openFile(f) },
                     onMenu = { vm.showContext(origin[0] + Offset(40f, 40f), vm.files.fileMenu(f)) },
@@ -110,10 +126,10 @@ private fun FileRow(vm: LauncherViewModel, f: File) {
     ) {
         PixelIcon(fileArt(f), 26.dp)
         Spacer(Modifier.width(8.dp))
-        W95Text(f.name, size = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
+        W95Text(f.name, size = 14.sp, color = if (selected) W95.White else W95.Black, maxLines = 1, modifier = Modifier.weight(1f))
         if (!f.isDirectory) {
             Spacer(Modifier.width(6.dp))
-            W95Text(sizeText(f.length()), size = 12.sp, color = W95.Shadow, maxLines = 1)
+            W95Text(sizeText(f.length()), size = 12.sp, color = if (selected) W95.White else W95.Shadow, maxLines = 1)
         }
     }
 }
@@ -127,20 +143,7 @@ private fun FileRow(vm: LauncherViewModel, f: File) {
 @Composable
 fun BriefcaseContent(vm: LauncherViewModel) {
     if (!vm.files.fileAccess) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
-            PixelIcon(ResArt(R.drawable.w95_folder_briefcase), 40.dp)
-            Spacer(Modifier.width(14.dp))
-            W95Text(
-                "My Briefcase needs permission to show the files on this phone.\n\n" +
-                    "Press Allow, switch on \"Allow access to manage all files\", then come back.",
-                maxLines = 10,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            W95Button(onClick = { vm.files.requestFileAccess() }, isDefault = true) { W95Text("Allow") }
-        }
+        AllowFiles(vm, ResArt(R.drawable.w95_folder_briefcase), "My Briefcase")
         return
     }
 
@@ -324,15 +327,18 @@ internal fun sizeText(bytes: Long): String = when {
 }
 
 /** A Windows 95 icon for a file, by its extension. */
-fun fileArt(f: File): PixelArt {
-    if (f.isDirectory) return Art.folder
-    return when (f.extension.lowercase()) {
-        "jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif" -> Art.fileImage
-        "mp4", "mkv", "mov", "avi", "webm", "3gp" -> Art.fileVideo
-        "mp3", "wav", "ogg", "flac", "m4a", "aac", "opus", "mid", "midi" -> Art.fileAudio
-        "txt", "md", "log", "csv", "json", "xml", "html", "htm", "pdf", "doc", "docx" -> Art.fileText
-        "zip", "rar", "7z", "tar", "gz" -> Art.fileZip
-        "apk", "apks", "xapk" -> Art.fileApk
+fun fileArt(f: File): PixelArt = fileArt(f.name, f.isDirectory)
+
+fun fileArt(name: String, isFolder: Boolean): PixelArt {
+    if (isFolder) return Art.folder
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return when (FileType.entries.firstOrNull { ext in it.extensions }) {
+        FileType.Pictures -> Art.fileImage
+        FileType.Video -> Art.fileVideo
+        FileType.Music -> Art.fileAudio
+        FileType.Documents -> Art.fileText
+        FileType.Compressed -> Art.fileZip
+        FileType.Programs -> Art.fileApk
         else -> Art.fileBlank
     }
 }

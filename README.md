@@ -39,7 +39,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 | Taskbar | Start button, a task button per open window (tap = restore / minimise), tray with battery and clock. |
 | Start menu | Programs (every installed app, work-profile apps included; hold one for *Create Shortcut*), Documents, Settings, Find, Help, Run, Shut Down. |
 | Run… | Type an app name, a URL, or `cmd`, `explorer`, `control`, `winver`. |
-| Find | Live-filtered app search. |
+| Find | **Files or Folders...**: by name (part of it, `*.jpg`, or an exact name in quotes), date, type, size, or words in plain text files, with results as they are found. Also in the menu of a folder in My Documents. **Programs...**: live-filtered app search. |
 | Display Properties | Pick the desktop colour (desktop long-press → Properties), icon size and bars, and back up or restore the desktop layout. |
 | Date/Time | Tap the clock for a calendar. |
 | Shut Down | "It's now safe to turn off your computer", restart (boot screen), or restart in MS-DOS mode. |
@@ -50,7 +50,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 shortcuts that survive an app being unavailable for a while, reconnecting to the PC after Wi-Fi drops,
 checked update downloads, screen reader support, Notepad saving when you leave the launcher, renaming
 files by capitals only, dragging the Media Player's timeline, Arrange Icons, backing up the desktop layout,
-and the Copying window (the PC app's part of it needs a new PC app as well).
+Find > Files or Folders, and the Copying window (the PC app's part of it needs a new PC app as well).
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.
@@ -69,6 +69,7 @@ app/src/main/java/dev/win95/launcher/
   Transfer.kt / TransferController.kt  copying operations and their windows (ui/CopyingWindow.kt)
   bridge/BriefcaseWatcher.kt  watches My Briefcase, invalidates hashes, nudges the PC
   Files.kt / RecycleBin.kt Explorer (My Documents/My Briefcase) and the phone's Recycle Bin
+  FileFind.kt / FindSession.kt / FindController.kt  Find > Files or Folders (ui/FindFilesWindow.kt)
   Folders.kt / DesktopGrid.kt  desktop folders, grid placement and arranging
   LayoutBackup.kt / LayoutController.kt  the layout backup file, and saving/restoring it
   GamesController.kt       Minesweeper/Solitaire state

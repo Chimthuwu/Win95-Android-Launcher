@@ -100,7 +100,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
                 StartRow(vm, itemTops, "programs", "Programs", Art.programs, hasSub = true)
                 StartRow(vm, itemTops, "settings", "Settings", Art.controlPanel, hasSub = true)
                 StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false) { vm.files.openExplorer() }
-                StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = false) { vm.openWindow(WinKind.Find) }
+                StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = true)
                 StartRow(vm, itemTops, "help", "Help", Art.help, hasSub = false) {
                     vm.message("Windows Help", HELP_TEXT, MsgIcon.Question)
                 }
@@ -205,6 +205,15 @@ private fun StartBanner(modifier: Modifier) {
 private fun SubMenu(vm: LauncherViewModel, key: String) {
     when (key) {
         "programs" -> ProgramsMenu(vm)
+        "find" -> W95MenuList(
+            listOf(
+                MenuItem("Files or Folders...", Art.find) { vm.find.open() },
+                MenuItem("Programs...", Art.programs) { vm.openWindow(WinKind.Find) },
+            ),
+            onDismiss = {},
+            rowHeight = SUB_ROW,
+            layer = Layer.submenu(key),
+        )
         "settings" -> W95MenuList(
             listOf(
                 MenuItem("Control Panel", Art.controlPanel) { vm.openAndroidSettings() },

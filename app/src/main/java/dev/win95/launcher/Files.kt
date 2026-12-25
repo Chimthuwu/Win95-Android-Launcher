@@ -97,14 +97,29 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         }
     }
 
-    fun browse(dir: File) {
+    /** The file Explorer was opened to show. */
+    var explorerSelected by mutableStateOf<File?>(null)
+        private set
+
+    /** Opens Explorer on [dir]. */
+    fun showFolder(dir: File, selected: File? = null) {
+        openWindow(WinKind.Explorer)
+        browse(dir, selected)
+    }
+
+    /** Opens Explorer where [f] is, with [f] selected. */
+    fun showInExplorer(f: File) = showFolder(f.parentFile ?: storageRoot, f)
+
+    fun browse(dir: File, selected: File? = explorerSelected?.takeIf { it.parentFile == dir }) {
         explorerDir = dir
+        explorerSelected = selected
         viewModelScope.launch {
-            explorerEntries = withContext(Dispatchers.IO) {
+            val entries = withContext(Dispatchers.IO) {
                 (dir.listFiles()?.toList() ?: emptyList())
                     .filter { !it.name.startsWith(".") }
                     .sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
             }
+            if (explorerDir == dir) explorerEntries = entries // else another folder was opened meanwhile
         }
     }
 
@@ -117,6 +132,13 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
     fun dosPath(dir: File?): String {
         val rel = dir?.absolutePath?.removePrefix(storageRoot.absolutePath)?.trim('/') ?: ""
         return "C:\\" + rel.replace('/', '\\')
+    }
+
+    /** The folder meant by "C:\Download", also typed with other slashes; null if it can't be one. */
+    fun fromDosPath(path: String): File? {
+        val parts = path.trim().replace('\\', '/').replace(Regex("^[cC]:"), "").split('/').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.any { it == ".." || it == "." || ':' in it }) return null
+        return parts.fold(storageRoot) { dir, name -> File(dir, name) }
     }
 
     private fun fileUri(f: File): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
@@ -148,7 +170,10 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         val result = Renames.rename(f, name)
         explorerDir?.let { browse(it) }
         return when (result) {
-            Renames.Result.Done -> null
+            Renames.Result.Done -> {
+                vm.find.session.renamed(f, File(f.parentFile, name))
+                null
+            }
             Renames.Result.Taken -> "Cannot rename ${f.name}: a file with the name you specified already exists."
             Renames.Result.Failed -> "Cannot rename ${f.name}: access is denied."
         }
@@ -159,6 +184,7 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
     fun deleteFile(f: File): String? {
         val ok = if (f.isDirectory) f.deleteRecursively() else f.delete()
         explorerDir?.let { browse(it) }
+        if (ok) vm.find.session.gone(f)
         return if (ok) null else "Cannot delete ${f.name}: access is denied, or it is in use."
     }
 
@@ -188,6 +214,7 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         }
         explorerDir?.let { browse(it) }
         refreshRecycleBin()
+        if (error == null) vm.find.session.gone(f)
         return error
     }
 
@@ -234,8 +261,15 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
         },
     )
 
-    fun fileMenu(f: File): List<MenuEntry> = listOf(
-        MenuItem("Open", bold = true) { closeMenus(); if (f.isDirectory) browse(f) else openFile(f) },
+    /** [containing]: also offers to show the folder it is in, for lists from everywhere. */
+    fun fileMenu(
+        f: File,
+        open: (File) -> Unit = { if (it.isDirectory) browse(it) else openFile(it) },
+        containing: Boolean = false,
+    ): List<MenuEntry> = listOfNotNull(
+        MenuItem("Open", bold = true) { closeMenus(); open(f) },
+        if (containing) MenuItem("Open Containing Folder") { closeMenus(); showInExplorer(f) } else null,
+        if (f.isDirectory) MenuItem("Find...") { vm.find.open(f) } else null,
         MenuItem("Send To...") { closeMenus(); shareFile(f) },
         MenuSeparator,
         MenuItem("Delete") { closeMenus(); openWindow(WinKind.Delete(f.absolutePath)) },

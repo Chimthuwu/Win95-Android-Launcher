@@ -144,6 +144,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val files = FilesController(this, ctx)
     /** Windows Update (WindowsUpdate.kt). */
     val update = WindowsUpdate(this, ctx)
+    /** Start > Find > Files or Folders (FindController.kt). */
+    val find = FindController(this)
     /** What is being copied, and the Copying... windows (TransferController.kt). */
     val copying = TransferController(this) { bridge }
     /** Backing up and restoring the desktop layout (LayoutController.kt). */
@@ -1308,6 +1310,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun titleOf(kind: WinKind): String = when (kind) {
         is WinKind.Folder -> labelOf(kind.id) ?: kind.title
         is WinKind.Copying -> copying[kind.id]?.title ?: kind.title
+        WinKind.FindFiles -> find.titleOfWindow()
         else -> kind.title
     }
 
@@ -2165,6 +2168,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeWindow(id: Int) {
+        if (windows.any { it.id == id && it.kind == WinKind.FindFiles }) find.close()
         windows.removeAll { it.id == id }
     }
 
@@ -2199,12 +2203,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun shutDown() {
         closeMenus()
         windows.clear()
+        find.close()
         screen = ScreenMode.SafeToTurnOff
     }
 
     fun restart() {
         closeMenus()
         windows.clear()
+        find.close()
         screen = ScreenMode.Booting
         viewModelScope.launch {
             delay(2600)
@@ -2215,6 +2221,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun dosMode() {
         closeMenus()
         windows.clear()
+        find.close()
         screen = ScreenMode.Dos
     }
 
