@@ -82,6 +82,7 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 - **Confidence:** high.
 
 ### D5 — Notepad debounce can lose the last edit — **P3**
+- **Status (2026-12-25): fixed in code, unit-tested; not yet checked on a device.** `NoteSaver` saves half a second after typing pauses, every 3 seconds while it doesn't, and at once when the launcher leaves the screen or closes. Text over the 20,000-character limit is now cut on screen too, instead of silently when saving.
 - **File:** `LauncherViewModel.kt` (`setNotepad`, 500 ms debounce into `prefs.edit().apply()` via `viewModelScope`).
 - **Evidence:** The pending save job is cancelled if the ViewModel is cleared or the process dies inside the debounce window.
 - **Consequence:** Up to ~500 ms of final keystrokes can vanish if the launcher is killed immediately after typing. Small, but the project elsewhere (RecycleBin index, briefcase state) holds itself to a higher bar.
@@ -89,6 +90,9 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 - **Confidence:** high (code), low severity.
 
 ### D6 — Case-only renames are rejected on case-insensitive shared storage — **P3**
+- **Status (2026-12-25): fixed in code, unit-tested; not yet checked on a device.** `Renames` compares the folder's own listing (matching canonical paths would mistake two hard links for one file), checks that the name really changed, and otherwise goes through a temporary name that the briefcase scan can put back.
+- **Worse than reported:** a case-only rename combined with an edit, or of a file with an identical twin, was planned by the PC's sync as "copy the new, delete the old". On storage that ignores capitals that deletes the file. Fixed in `manifest.js`; the new tests lose the files with the old planner.
+- **Left as it is:** when both sides change the capitals of one name differently, sync stops with "STALE" and touches nothing.
 - **File:** `Files.kt` (`renameFile` — `target.exists()` guard), `bridge/FileTransfer.kt` (`rename` — same guard).
 - **Evidence:** On emulated shared storage (FUSE, case-insensitive), renaming `Foo.txt` → `foo.txt` hits `target.exists() == true` (same file) and is refused as "already exists".
 - **Consequence:** Minor usability gap; also means a briefcase rename that differs only by case cannot be applied on the phone.
@@ -96,6 +100,7 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 - **Confidence:** high (mechanism; FUSE case-insensitivity).
 
 ### D7 — Cloudflare worker rate-map wipe — **P3**
+- **Status (2026-12-25): fixed in code and tested, not deployed.** Only finished minutes are removed, at most 10 entries per request. Up to 10,000 addresses are counted per PC; with all of them active, a new address gets "Too many tries" until places free up, so a large enough crowd that knows the PC's id could keep the PC's own reconnect waiting while it lasts.
 - **File:** `cloud/worker.js` (`limited()`).
 - **Evidence:** When the per-IP rate map exceeds 500 entries it is cleared wholesale, which also resets any attacker's counters (and everyone else's).
 - **Consequence:** A burst of spoofed/rotated source IPs can reset lockout accounting; impact bounded by the PC-side allowlist and spend-once challenges.
@@ -197,6 +202,8 @@ The Win95 identity is consistently executed (bevels, navy gradient title bars, s
 
 **Android unit test addendum (verified this session):** `:app:testDebugUnitTest` was run on this machine with Gradle 8.9 + JDK 17 + `Z:\Android\Sdk` (provisioned for the audit, see D9). **Result: 92 tests, 88 passed, 0 errors, exactly the 4 documented Windows-only failures** — `RecycleBinTest.recycleAndRestore` / `.foldersAndEmpty` / `.restoreDoesNotOverwrite` ("Could not update the Recycle Bin index") and `BridgeSecurityTest.scanRefusesSymlinksAndReportsIncomplete` ("A required privilege is not held by the caller", symlink creation). The 2026-12-24 figures are **independently reproduced at the identical commit**.
 
+**Update (2026-12-25, Batch 2.2):** no failures are left on Windows. The Recycle Bin now replaces its index with `Files.move`. The symlink test is skipped only where Windows refuses to create the link; on Linux it always runs, and a failure to make the link fails it. `RenamesTest` skips one case on filesystems that ignore capitals.
+
 Classification of the 4 failures — **test-environment limitations, not product defects**, now verified rather than assumed:
 - `RecycleBin.kt` line 137 (`tmp.renameTo(index)`) deliberately relies on POSIX rename-replacing an existing file. On Windows, `File.renameTo` refuses to replace an existing destination, so every index update fails in the test env; on Android (Linux kernel) the same call is atomic-replacing and correct on the product platform.
 - `BridgeSecurityTest` symlink case fails because creating symlinks on Windows requires developer-mode/privilege; the production code path (`FileTransfer` scan) is precisely what *refuses* symlinks, so the test cannot arrange its fixture on Windows.
@@ -223,7 +230,9 @@ Summarised here; full benefit/effort/priority analysis in `docs/PRODUCT_ROADMAP.
 
 **Batch 3 — quality (1 session)**
 7. **Done 2026-12-25 (TalkBack check pending)** — A1: add semantics/contentDescriptions to desktop icons, taskbar, window chrome, Active Desktop controls.
-8. D5: Notepad flush-on-clear. 9. D6: case-only rename support. 10. D7: worker rate-map pruning.
+8. **Done 2026-12-25 (device check pending)** — D5: Notepad saving.
+9. **Done 2026-12-25 (device check pending)** — D6: case-only renames.
+10. **Done 2026-12-25 (not deployed)** — D7: worker rate-map pruning.
 
 **Batch 4 — hygiene (half session, needs user consent for deletions)**
 11. D10: gitignore + stale-artifact cleanup; delete merged branches.

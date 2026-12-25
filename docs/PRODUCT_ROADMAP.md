@@ -32,11 +32,11 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 
 ## Phase 2 — Existing feature completion and visual polish
 
-**Batch 2.1 — TalkBack support (A1, P2)** — *implemented 2026-12-25; "done when" needs TalkBack on a phone (steps in `todo.md`). Next: Batch 2.2.*
+**Batch 2.1 — TalkBack support (A1, P2)** — *implemented 2026-12-25; "done when" needs TalkBack on a phone (steps in `todo.md`).*
 - Add `semantics`/`contentDescription` to desktop icons, taskbar buttons, Start Menu entries (Start Menu already has one — extend the pattern), window chrome, Active Desktop controls.
 - Done when: every actionable element has a label and TalkBack can launch an app, close a window, and toggle an Active Desktop module.
 
-**Batch 2.2 — Small correctness sweep (D5, D6, D7, P3)**
+**Batch 2.2 — Small correctness sweep (D5, D6, D7, P3)** — *implemented 2026-12-25, including the Windows test fixes; phone check and Worker deployment pending. Next: Batch 2.3.*
 - Notepad: flush the pending save in `onCleared()`.
 - Renames: allow case-only renames when canonical paths match (Files + FileTransfer).
 - Cloudflare worker: prune expired rate entries instead of wiping the map.

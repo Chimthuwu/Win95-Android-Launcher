@@ -18,7 +18,7 @@ Diagnostics: logcat tag `Win95Diag` (`Diag.kt`) — every refresh logs who asked
 ("startup", package callbacks, "desktop menu"), durations, counts, prune decisions.
 Tests: `AppCatalogTest` (cache round-trip/garbage/prune rules), 12 cases.
 Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windows only
-(privilege/FS quirks, pre-existing — verified failing on a clean tree; green on CI Linux).
+(privilege/FS quirks, pre-existing — verified failing on a clean tree; green on CI Linux). Fixed in Batch 2.2.
 
 ### Phase 2 — Active Desktop quick-access panel (commit b7788d2)
 - Swipe left opens the panel; Programs bar keeps its original gesture. ONE horizontal
@@ -136,6 +136,17 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - Windows tests: 169 run, 165 pass, the same 4 Windows-only failures.
 - NOT RELEASED: the site is still on build 134.
 
+## Done (2026-12-25): Batch 2.2 (D5, D6, D7), Windows tests, update lock
+- Notepad: `NoteSaver` (pause 500 ms, at most 3 s, flush in `onPause` and `onCleared`).
+- Renames: `Renames.kt` for Explorer and the bridge. PC sync pairs names that differ only in capitals first
+  (`manifest.js`): before, an edit or an identical twin made it delete the file.
+- Worker: `limited()` removes finished minutes only. NOT DEPLOYED: needs `wrangler deploy` when authorised.
+- Update lock: `OneUpdate` holds the order and the lock, `Updater` the Android parts. The lock covers a run up to
+  handing the APK to Android; Android's own confirmation comes after it.
+- Windows tests: 193 run, 191 pass, 2 skipped (symlink privilege; needs a case-sensitive disk), 0 fail.
+  PC 77, service 12. Both skipped ones must run on Linux.
+- NOT RELEASED: the site is still on build 134.
+
 ### TalkBack walkthrough (phone, about 10 minutes)
 1. Desktop: swipe through. "Desktop" first, then each icon once, Start, the clock with battery and charging.
 2. An icon: double-tap opens it. Double-tap and hold: menu, focus on Open; Back returns to the icon.
@@ -156,5 +167,7 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 ### Still to check before the first release (all from the lists above)
 - Phone: battery bolt, shortcuts (work profile, disabled/updated/uninstalled app), Wi-Fi reconnecting.
 - Phone: the updater reading a real APK's certificate and installing it, one phone first.
-- The lock that allows one update at a time (`Updater.update`) has no test of its own.
+- Phone: type in Notepad and at once press Home, then swipe the launcher away or restart it: the text is there.
+- Phone: rename notes.txt to Notes.txt and a folder likewise, in My Documents and in My Briefcase; the PC follows.
+- The service: deploy `cloud/worker.js`, then connect once from another network.
 - `release.yml` has never run; follow its first run closely.

@@ -46,7 +46,8 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 
 **In the code but not released yet** (the website still has build 134): the charging bolt on the battery,
 shortcuts that survive an app being unavailable for a while, reconnecting to the PC after Wi-Fi drops,
-checked update downloads, and screen reader support.
+checked update downloads, screen reader support, Notepad saving when you leave the launcher, and renaming
+files by capitals only.
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.
