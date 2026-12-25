@@ -1038,6 +1038,8 @@ test('plan: destructive ops carry expected destination state', () => {
 /**
  * No passes but the ones the test runs. One that start() or the folder watcher had set going would be
  * queued behind the test's own, and have the race sorted out before the test can look at it.
+ * Edits then need another length: one of the same size in the same clock tick is only found by the
+ * watcher or the regular full check, which these tests don't wait for.
  */
 function onlyMyPasses(engine) {
   clearTimeout(engine.debounceTimer);
@@ -1050,7 +1052,7 @@ test('race: PC destination edited after scan is not overwritten; rescan then con
   try {
     write(localRoot, 'doc.txt', 'version-1');
     await engine.reconcile();
-    write(remoteRoot, 'doc.txt', 'version-2');
+    write(remoteRoot, 'doc.txt', 'version-2, longer');
     const remote = engine.remote;
     const real = remote.downloadTo.bind(remote);
     remote.downloadTo = async (rel, tmp, ...rest) => {
@@ -1066,8 +1068,8 @@ test('race: PC destination edited after scan is not overwritten; rescan then con
     assert.equal(read(localRoot, 'doc.txt'), 'sneaky local edit');
     const conflict = fs.readdirSync(localRoot).find((n) => n.includes('(conflict phone'));
     assert.ok(conflict, 'conflict copy exists');
-    assert.equal(read(localRoot, conflict), 'version-2');
-    assert.equal(read(remoteRoot, conflict), 'version-2');
+    assert.equal(read(localRoot, conflict), 'version-2, longer');
+    assert.equal(read(remoteRoot, conflict), 'version-2, longer');
   } finally {
     engine.stop();
   }
@@ -1109,7 +1111,7 @@ test('race: phone destination edited after scan is not overwritten (strict phone
   try {
     write(localRoot, 'doc.txt', 'version-1');
     await engine.reconcile();
-    write(localRoot, 'doc.txt', 'version-2');
+    write(localRoot, 'doc.txt', 'version-2, longer');
     const realUpload = remote.uploadFrom.bind(remote);
     remote.uploadFrom = async (rel, src, ...rest) => {
       write(remoteRoot, 'doc.txt', 'phone sneaky edit'); // after scan, before commit validation
@@ -1121,7 +1123,7 @@ test('race: phone destination edited after scan is not overwritten (strict phone
     assert.equal(stateBaseHash(stateFile, 'doc.txt'), sha256('version-1'));
     remote.uploadFrom = realUpload;
     await engine.reconcile(); // both changed → conflict copies preserve both
-    assert.equal(read(localRoot, 'doc.txt'), 'version-2');
+    assert.equal(read(localRoot, 'doc.txt'), 'version-2, longer');
     const conflict = fs.readdirSync(localRoot).find((n) => n.includes('(conflict phone'));
     assert.ok(conflict);
     assert.equal(read(localRoot, conflict), 'phone sneaky edit');
@@ -1165,7 +1167,7 @@ test('race: destination changing type after scan is refused and preserved', asyn
   try {
     write(localRoot, 'doc.txt', 'version-1');
     await engine.reconcile();
-    write(remoteRoot, 'doc.txt', 'version-2');
+    write(remoteRoot, 'doc.txt', 'version-2, longer');
     const remote = engine.remote;
     const real = remote.downloadTo.bind(remote);
     remote.downloadTo = async (rel, tmp, ...rest) => {
