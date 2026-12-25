@@ -48,11 +48,11 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 | MS-DOS Prompt | Tiny fake shell: `dir`, `start <app>`, `ver`, `cls`, `exit`. |
 | Network | Start -> Settings -> Network...: opt-in switch for the PC bridge, shows the address and pairing code. |
 
-**In the code but not released yet** (the website still has build 134): the charging bolt on the battery,
+**New since build 134** (released 2026-12-26; the phone checks in `todo.md` are still open): the charging bolt on the battery,
 shortcuts that survive an app being unavailable for a while, reconnecting to the PC after Wi-Fi drops,
 checked update downloads, screen reader support, Notepad saving when you leave the launcher, renaming
 files by capitals only, dragging the Media Player's timeline, Arrange Icons, backing up the desktop layout,
-Find > Files or Folders, Calculator, Character Map, and the Copying window (the PC app's part of it needs a new PC app as well).
+Find > Files or Folders, Calculator, Character Map, and the Copying window (totals and Cancel for My Briefcase need PC app 0.5.5).
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.
