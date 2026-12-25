@@ -135,8 +135,8 @@ run locally; needs `wrangler`). CI also builds the packaged installer as a smoke
 
 The installed app runs only the editor built into it, so editor changes reach it with a new installer:
 bump `version` in `package.json`, `npm run dist`, and publish it (`tools/release-desktop.mjs`), which
-regenerates `web/latest.yml`/`web/download.json` — commit those two files afterwards, or the next CI
-site deploy would revert them to the stale committed copies.
+regenerates `web/latest.yml`/`web/download.json`. Commit and push those two files, then release that build
+(see "Checking and releasing" in the main README): installed apps see the new version only then.
 
 ## Installing the launcher on a phone (QR code)
 
@@ -147,11 +147,11 @@ The connect screen shows an **Install on your phone** QR code. Scan it with the 
   be on the same network. The first time, Windows may ask whether Electron may accept connections on
   private networks: allow it.
 
-To refresh both with the latest CI build (needs `gh`, and `wrangler` for the deploy):
+To refresh them with a CI build (needs `gh`):
 
 ```
-npm run fetch-apk   # only the Electron copy
-npm run release     # Electron copy + deploy web/ and the APK to windows-95.pages.dev
+npm run fetch-apk                                # the Electron copy; publishes nothing
+node ../tools/release.mjs --publish 0.1.<build>  # the website, and so every phone
 ```
 
 ## Protocol (JSON text frames over WebSocket, port 8095 by default)

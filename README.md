@@ -146,9 +146,26 @@ the desktop app. All state is one JSON config (`Config.kt`) stored in SharedPref
 same document, so what the preview shows is what the phone has. Security model: pairing code (8 random
 characters), lockout after 5 wrong tries, size/connection/idle limits before and after login. **The
 connection is not encrypted** - use it on a network you trust. It is only open on the network it was
-switched on for: elsewhere it closes, and back there it reconnects by itself (after more than 30 seconds
-away only once the paired PC has answered, signed with the pairing code). The server lives in the launcher process,
+switched on for: elsewhere it closes, and back there it reconnects by itself. Two networks
+can look the same to the phone, so unless the Wi-Fi never really disconnected, the paired PC has to answer
+first, signed with the pairing code, or you have to choose **Use here**. That shows a PC with the code is
+reachable over that network; it doesn't identify the network itself. The server lives in the launcher process,
 so it stops if Android kills the launcher.
+
+## Checking and releasing
+
+* **Every push** runs `.github/workflows/build.yml`: Android, PC and service tests, the signed APK
+  (artifact `win95-launcher`) and the PC installer. It publishes nothing.
+* **A release** is a separate, deliberate step: Actions > **Release** > Run workflow, with the build's version
+  and the word `publish`, or `node tools/release.mjs --publish 0.1.135`. It takes the APK that build made
+  (it must have passed, on `main`, and be newer than the live one), checks its signature, name and version,
+  and puts it on the website with that commit's `web/`. Phones then update themselves.
+* The APK's `versionCode` is the run number of `build.yml`. Don't rename or replace that file: numbering
+  would start again at 1, and phones refuse older versions.
+* `version.json` holds `versionCode`, `versionName`, `sha256` and `size`. Builds after 134 refuse an update
+  without the last two; build 134 and older only read the first, so they update as before.
+* A PC app with the checksum rule can't refresh its copy of the APK until a site with checksums is live:
+  release the phone app first, then the PC app.
 
 ## Known gaps / ideas
 

@@ -70,7 +70,7 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - docs/PROJECT_AUDIT.md + docs/PRODUCT_ROADMAP.md written (uncommitted by design — audit task forbade commit/push).
 - Verified: desktop tests 78 pass; relay tests 11 pass; Android unit tests 92 tests / 88 pass / exactly the 4 known Windows-only failures (reproduced; classified as environment limitations: Windows rename-replace + symlink privilege).
 - Top findings: D1 (P1) streak-prune can drop work-profile/temporarily-unavailable app shortcuts; D2 (P2) BridgeGuard trips on Wi-Fi blips and stays off; D3 identity-equivalence; D4 updater download lacks size cap/checksum; D9 no Gradle wrapper committed (local builds need manual Gradle 8.9; SDK lives at Z:\Android\Sdk, JDK 17 at C:\Program Files\Java\jdk-17).
-- Next per roadmap: ~~Batch 1.1 (prune safety)~~ → ~~1.2 (guard debounce)~~ → 1.3 (download integrity).
+- Next per roadmap: ~~Batch 1.1 (prune safety)~~ → ~~1.2 (guard debounce)~~ → ~~1.3 (download integrity)~~ → 1.4 (only D8 left).
 
 ## Done (2026-12-25): charging bolt + Batch 1.1 (audit D1/S1)
 - Tray battery: pixel lightning bolt while charging; starts from the sticky battery broadcast.
@@ -93,15 +93,34 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - `bridge/BridgeRecovery.kt` (pure, `BridgeRecoveryTest`, 21 cases) decides; `BridgeGuard` only watches
   the network. States: ON, WAITING, OTHER_NETWORK, RECONNECTING, STOPPED, UNSURE, OFF.
 - Leaving the network closes the server at once; switch, pairing and trusted network are kept. Back on
-  it: within 30 s and no other network between, a match is enough; else the paired PC must answer a
+  it: (the 30 s rule here was replaced the same day, see below) the paired PC must answer a
   signed `link` (silent on the PC). 6 attempts, 1-30 s apart, then again when the launcher is opened.
 - Without a paired PC (browser only) a longer absence asks "Use here", since nothing can prove it.
 - The trusted network is in the secret prefs. Updating from an older build with the connection on turns
   it off once, because that build never recorded a network.
 - Tests: 125 run, 121 pass, the same 4 Windows-only failures. Signed release APK built locally.
-- NOT RELEASED: still pushed with [skip ci]; the head commit of every push needs it until release.
+- NOT RELEASED. (Pushes no longer publish, so [skip ci] isn't needed any more: see README, Checking and releasing.)
 - Still to check on a phone: (1) toggle Wi-Fi off/on within 30 s: PC editor and briefcase reconnect;
   (2) the same after a few minutes, PC on: reconnects; PC off: ends "Disconnected", works again after
   starting the PC and pressing Home; (3) join another Wi-Fi or hotspot: port 8095 closed there, back
   home it reconnects; (4) Turn off during "Reconnecting...": stays off; (5) restart the launcher at
   home and away; (6) with a VPN on; (7) update an app so its icon goes: shortcut stays.
+
+## Done (2026-12-25): D3, Batch 1.3 (D4), CI split from publishing
+- Bridge: reopens by itself only on the very same Android connection; a new connection to a matching
+  network needs the paired PC's answer (sent over that Wi-Fi only) or "Use here". A VPN no longer hides
+  a change of Wi-Fi; switching a VPN on or off closes the bridge. The idle limit counts open time.
+- Updater: `UpdateDownload.kt` (pure, `UpdateDownloadTest`) + `Updater.check`. version.json has sha256 and size.
+- CI: `build.yml` tests and builds on every push, never publishes. `release.yml` publishes by hand.
+- Windows tests: 157 run, 153 pass, the same 4 Windows-only failures.
+- Known: `desktop/test/briefcase.test.js` "race: ..." cases fail now and then on this PC (seen in 2 of 4
+  runs, unrelated files); not looked into yet.
+- NOT RELEASED: the site is still on build 134.
+- Before the first release, on a phone. Use the APK from the CI run: a local build is versionCode 1 and
+  Android won't put it over an installed 134.
+  (1) Wi-Fi off/on, PC on: reconnects within seconds; PC off: "Disconnected", with Use here / Try again;
+  (2) mobile data taking over while Wi-Fi stays connected: back by itself; (3) another Wi-Fi: closed;
+  (4) VPN on and off; (5) walking between mesh points: stays open; (6) restart the launcher at home;
+  (7) IMPORTANT, the updater reads certificates in ways that differ per Android version, and a mistake
+  there stops all later updates: install the CI build, then try an update from a test site or a next
+  release on one phone first, on Android 8, 9 and 13+ if possible.

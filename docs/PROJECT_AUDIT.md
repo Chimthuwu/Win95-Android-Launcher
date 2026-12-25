@@ -61,7 +61,9 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 - **Confidence:** high (mechanism), medium (live repro).
 
 ### D3 — `BridgeGuard.identity()` network equivalence defeats the safety trip — **P2**
-- **Status (2026-12-25): partly addressed with D2.** Reopening after more than 30 s away, or after another network, needs the paired PC's signed answer. Still open: moving straight from home to a look-alike network, or within 30 s, isn't noticed.
+- **Status (2026-12-25): fixed in code, unit-tested; not yet checked on a device.** Matching settings are never enough. Reopening without asking needs the very same Android connection (its network handle, plus the boot count); any new connection needs the paired PC's signed answer or the user's "Use here". Moving straight to a look-alike closes the bridge.
+- **Review of the PC's answer (`link`):** a fresh random number per question, so recorded answers fail; the pairing code is never sent and the bridge's code only encrypted (AES-GCM). It now goes over the Wi-Fi being judged only, since a VPN home could otherwise vouch for any network.
+- **What it doesn't prove:** the identity of the network. A device on the PC's own network could pass messages on, and a Wi-Fi that copies the name and password of the real one can be roamed to without a new connection. The PC remembers used numbers only while it runs, so a recorded question could be replayed to it after a restart, from its own network. Closing that needs a new message on both sides.
 - **File:** `BridgeGuard.kt` (`identity()`: gateway + subnet + DNS).
 - **Evidence:** Two different Wi-Fi networks with the same gateway/subnet mask and DNS servers (e.g. two stock-router networks from the same ISP, or a repeater with the same config) produce identical identities, so the "shut the bridge down when you leave home" trip never fires on the foreign network.
 - **Consequence:** The unencrypted `ws://` bridge stays enabled on a network it was never meant for. Mitigations still apply: all operations require the pairing token (constant-time compare, 5-strikes/60 s per-IP lockout, 8-second unauthenticated idle cutoff), so exposure is probing + lockout abuse rather than data access — but the guard is the layer users rely on to not think about this.
@@ -70,6 +72,8 @@ Cross-cutting facts that hold up under inspection: single-flight catalogue refre
 - **Confidence:** high (analytical).
 
 ### D4 — Updater download has no size cap, no integrity check, and a fixed staging path — **P2**
+- **Status (2026-12-25): fixed in code, unit-tested; not yet checked on a device.** `UpdateDownload` (https and same-site redirects only, announced size, SHA-256, own temporary files) and `Updater.check` (package, version, signing key). The checksum comes from the same site, so it is an integrity check; the signature is the safeguard, enforced by Android.
+- **PC app:** its copy of the phone's APK (`install-server.js`) had the same gap and got the same checksum rule. Its own updates are checked by electron-updater against the SHA-512 in `latest.yml`, but the installer isn't code-signed, so nothing independent of the website vouches for it. Still open; needs a certificate.
 - **File:** `app/src/main/java/dev/win95/launcher/Updater.kt` (`download()`), `WindowsUpdate.kt` (orchestration).
 - **Evidence:** `download()` streams the APK to the fixed cache path `update.apk` using `contentLengthLong` only for progress. No byte ceiling, no digest verification against anything published, no cleanup of a partial file on failure. Concurrent downloads are already excluded (single-flight via `updateProgress`), and the platform enforces APK signature continuity + package identity (`setAppPackageName`) at install time, so a corrupted or MITM'd file fails to install rather than installing malware.
 - **Consequence:** A compromised/broken CDN can fill the cache dir with an unbounded stream; an interrupted download leaves stale debris; the user sees "update failed" with no checksum-level explanation. Failed install itself cannot brick the launcher (the running app is untouched).
@@ -208,7 +212,7 @@ Summarised here; full benefit/effort/priority analysis in `docs/PRODUCT_ROADMAP.
 **Batch 1 — P1/P2 correctness (1 session)**
 1. **Done 2026-12-25 (device check pending)** — D1 (+S1): never streak-prune without positive confirmation; work-profile ids require an explicit removed/unavailable callback. Tests in `AppCatalogTest`.
 2. **Done 2026-12-25 (device check pending)** — D2: debounce the BridgeGuard "left the Wi-Fi" trip; auto-restore on home-identity return. Test with capability-flap doubles.
-3. D4: download size cap + SHA-256 from `version.json` + partial-file cleanup.
+3. **Done 2026-12-25 (device check pending)** — D4: download size cap + SHA-256 from `version.json` + partial-file cleanup.
 
 **Batch 2 — security hardening & docs (1 session)**
 4. D3: document the identity-equivalence limitation; add a paired-PC reachability re-check (cheap, no new permissions).

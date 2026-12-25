@@ -13,19 +13,19 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 - Done when: a work profile paused across arbitrarily many refreshes keeps its shortcuts; a truly uninstalled app's shortcut still disappears.
 - Verify: new `AppCatalogTest` cases; on-device work-profile toggle when a phone is available.
 
-**Batch 1.2 — BridgeGuard that survives real Wi-Fi (D2, P2)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`). Next: Batch 1.3.*
+**Batch 1.2 — BridgeGuard that survives real Wi-Fi (D2, P2)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`).*
 - As built: no grace with the server open. It closes at once and reopens by itself, so a running session reconnects rather than continues.
 - Debounce the "left the Wi-Fi" trip (e.g. 20–30 s grace with a reconnect re-check); auto-restore the bridge when the home identity returns within that window.
 - Keep the fail-closed behaviour for genuinely different networks.
 - Reuse: `BridgeGuard.kt` callback plumbing; add a capability-flap test double.
 - Done when: a Wi-Fi blip neither kills a running edit session nor requires manual re-enable, and switching to a foreign network still shuts the bridge down.
 
-**Batch 1.3 — Update download integrity (D4, P2)**
+**Batch 1.3 — Update download integrity (D4, P2)** — *implemented 2026-12-25; on-device check pending (steps in `todo.md`). Next: what is left of Batch 1.4.*
 - Cap download size (abort above ~512 MB), verify a SHA-256 published in `version.json` before staging, delete partial files on failure.
 - Reuse: `Updater.kt` `download()`, `WindowsUpdate.kt` single-flight; `tools/release.mjs` writes `version.json` already — extend its schema.
 - Done when: an interrupted/oversized download cleans up and the next attempt succeeds; tampered bytes are refused before any install session is created.
 
-**Batch 1.4 — Guard honesty + docs (D3, D8, P2/P3)**
+**Batch 1.4 — Guard honesty + docs (D3, D8, P2/P3)** — *D3 done 2026-12-25; D8 (README) is left.*
 - Document the identity-equivalence limitation of `BridgeGuard.identity()` next to the toggle; add a cheap paired-PC reachability re-check on identity match (no new permissions).
 - Fix README line 159 (grid shrink claim) to describe per-orientation layouts.
 - Done when: docs match behaviour; a second network with the same L3 config triggers a reachability re-check before the bridge keeps running.
@@ -116,7 +116,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 
 ## Practical next implementation prompt
 
-*(Done 2026-12-25, as is 1.2; the next batch is 1.3.)*
+*(Done 2026-12-25, as are 1.2, 1.3 and the D3 part of 1.4.)*
 
 > In `Z:\GITHUB\_APPS\Win95 Android Launcher` (branch `main`), implement **Batch 1.1 from docs/PRODUCT_ROADMAP.md**: stop streak-based pruning from ever removing a shortcut whose package is still resolvable. Concretely: in `AppCatalog.kt`/`LauncherViewModel.kt`, before a streak prune, positively confirm the package is gone via `PackageManager.getPackageInfo` (and for work-profile ids starting with `@`, prune only on an explicit removed/unavailable package callback, never on streaks alone); treat a failed per-profile catalogue load as "profile unknown" so a partial list never counts as evidence of removal. Add unit tests to `AppCatalogTest.kt` covering: (a) three consecutive misses with the package still installed → shortcut retained; (b) confirmed uninstall → shortcut pruned; (c) work-profile id missing across refreshes with no removal callback → retained. Keep all existing behaviour otherwise, run `gradle :app:testDebugUnitTest` and the desktop suite unchanged, and commit as `fix(launcher): never prune shortcuts for packages that still exist`.
 
