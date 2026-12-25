@@ -1,7 +1,7 @@
 // Builds the Windows installer for the desktop app and publishes it for the website's
 // "Download for Windows" button.
 //
-//   node tools/release-desktop.mjs             build, publish, redeploy the website
+//   node tools/release-desktop.mjs             build, publish, update web/ for the next release
 //   node tools/release-desktop.mjs --no-build  publish the installer already in desktop/dist
 //
 // The installer goes to a GitHub release of this repo, tagged desktop-vX.Y.Z from the version in
@@ -57,9 +57,10 @@ function publish(repo, tag) {
 }
 publish(REPO, tag);
 
-// 3. Tell the website, and redeploy it
+// 3. Tell the website. It goes live with the next release, which takes web/ from the released commit.
 writeFileSync(join(ROOT, 'web', 'latest.yml'), manifest.replaceAll(`url: ${FILE}`, `url: ${url}`).replace(`path: ${FILE}`, `path: ${url}`));
 writeFileSync(join(ROOT, 'web', 'download.json'),
   JSON.stringify({ url, size, version, updated: new Date().toISOString().slice(0, 10) }, null, 2) + '\n');
 console.log(`Installer: ${url}`);
-execFileSync(process.execPath, [join(ROOT, 'tools', 'release.mjs')], { cwd: ROOT, stdio: 'inherit' });
+console.log('Not on the website yet: commit and push web/latest.yml and web/download.json, wait for the "Build APK" run,\n' +
+  'then: node tools/release.mjs --publish 0.1.<its number>');

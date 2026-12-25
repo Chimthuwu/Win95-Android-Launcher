@@ -1,0 +1,110 @@
+name: Release
+
+# Publishes to https://windows-95.pages.dev, and so to every phone: they update themselves from there.
+# Only ever started by hand (Actions > Release > Run workflow, or tools/release.mjs --publish). It
+# builds nothing: it takes the APK from a "Build APK" run on main that passed, with that commit's web/.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The build to publish, e.g. 0.1.135 (135 is the number of its "Build APK" run)'
+        required: true
+        type: string
+      confirm:
+        description: 'Type: publish'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  SITE: https://windows-95.pages.dev
+  PACKAGE: dev.win95.launcher
+  # SHA-256 of the permanent signing certificate. A phone only takes updates signed with this key.
+  CERTIFICATE: 94823c6e72da907b4f7027927e333a493e1b0081b320b3a3f760ded372da090c
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Protection rules for this environment (Settings > Environments), if any, apply here.
+    environment: production
+    steps:
+      - name: Find the approved build
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [ "$CONFIRM" = "publish" ] || { echo "::error::Not confirmed: type publish."; exit 1; }
+          [[ "$VERSION" =~ ^0\.1\.([1-9][0-9]{0,8})$ ]] || { echo "::error::The version looks like 0.1.135."; exit 1; }
+          NUMBER="${BASH_REMATCH[1]}"
+          RUN=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=main&status=success&per_page=100" \
+            --jq ".workflow_runs[] | select(.run_number == $NUMBER and .head_branch == \"main\" and .event != \"pull_request\") | \"\(.id) \(.head_sha)\"" | head -n 1)
+          [ -n "$RUN" ] || { echo "::error::Build $NUMBER didn't pass on main."; exit 1; }
+          LIVE=$(curl -fsS "$SITE/version.json" | jq -er .versionCode)
+          [ "$NUMBER" -gt "$LIVE" ] || { echo "::error::The site already has build $LIVE."; exit 1; }
+          read -r ID SHA <<< "$RUN"
+          { echo "number=$NUMBER"; echo "id=$ID"; echo "sha=$SHA"; } >> "$GITHUB_OUTPUT"
+          echo "Build $NUMBER of $SHA replaces build $LIVE." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.build.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: win95-launcher
+          path: ${{ runner.temp }}/apk
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+
+      - name: Check the APK
+        env:
+          NUMBER: ${{ steps.build.outputs.number }}
+        run: |
+          APK="$RUNNER_TEMP/apk/app-release.apk"
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$TOOLS/apksigner" verify --print-certs "$APK" | tee /tmp/certs
+          [ "$(grep -c 'certificate SHA-256 digest' /tmp/certs)" = 1 ] && grep -q "SHA-256 digest: $CERTIFICATE" /tmp/certs \
+            || { echo "::error::Not signed with the permanent key."; exit 1; }
+          "$TOOLS/aapt2" dump badging "$APK" | grep -q "^package: name='$PACKAGE' versionCode='$NUMBER' " \
+            || { echo "::error::Not $PACKAGE build $NUMBER."; exit 1; }
+
+      - name: Assemble the website
+        env:
+          NUMBER: ${{ steps.build.outputs.number }}
+        run: node tools/make-site.mjs "$RUNNER_TEMP/apk/app-release.apk" "$NUMBER" dist
+
+      # The only step that sees the Cloudflare secrets.
+      - name: Publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHA: ${{ steps.build.outputs.sha }}
+        run: |
+          npx --yes wrangler@4 pages deploy dist --project-name windows-95 --branch main \
+            --commit-hash "$SHA" --commit-dirty=true
+
+      - name: Check the live site
+        run: |
+          for _ in 1 2 3 4 5 6; do
+            sleep 10
+            if curl -fsS "$SITE/version.json" | cmp -s - dist/version.json &&
+               curl -fsS "$SITE/win95-launcher.apk" | cmp -s - dist/win95-launcher.apk; then exit 0; fi
+          done
+          echo "::error::The site doesn't show this build yet."; exit 1
