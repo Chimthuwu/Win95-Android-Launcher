@@ -36,13 +36,13 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 - Add `semantics`/`contentDescription` to desktop icons, taskbar buttons, Start Menu entries (Start Menu already has one — extend the pattern), window chrome, Active Desktop controls.
 - Done when: every actionable element has a label and TalkBack can launch an app, close a window, and toggle an Active Desktop module.
 
-**Batch 2.2 — Small correctness sweep (D5, D6, D7, P3)** — *implemented 2026-12-25, including the Windows test fixes; phone check and Worker deployment pending. Next: Batch 2.3.*
+**Batch 2.2 — Small correctness sweep (D5, D6, D7, P3)** — *implemented 2026-12-25, including the Windows test fixes; phone check and Worker deployment pending.*
 - Notepad: flush the pending save in `onCleared()`.
 - Renames: allow case-only renames when canonical paths match (Files + FileTransfer).
 - Cloudflare worker: prune expired rate entries instead of wiping the map.
 - RecycleBin/RecycleBinTest + BridgeSecurityTest: make the suites green on Windows (`Assume.isPosix` or `Files.move(REPLACE_EXISTING)`) without changing Android behaviour — optional but keeps local runs clean.
 
-**Batch 2.3 — Media Player completion (A2, P3)**
+**Batch 2.3 — Media Player completion (A2, P3)** — *implemented 2026-12-25; "done when" needs real players on a phone (steps in `todo.md`). Next: Batch 3.1.*
 - Keep seek hidden for duration-less sessions; for sessions that do report duration, surface a working scrub. Investigate `MediaController.seekTo` gating already present in `media/MediaSessions.kt`.
 - Done when: Spotify-like apps scrub; apps without duration still show elapsed time only.
 

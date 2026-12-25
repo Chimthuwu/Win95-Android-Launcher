@@ -29,7 +29,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 |---|---|
 | Desktop icons | Tap to open. Press-and-hold then drag to move (snaps to a grid). Hold without dragging for a menu (Open / Delete / Uninstall / Properties). Portrait and landscape each keep their own arrangement; an icon that doesn't fit a smaller grid is hidden until it does. |
 | Folders | Hold the desktop > New Folder, then drop programs on it or use Add Programs. |
-| Active Desktop | Swipe sideways on the desktop for a panel of small tools: Quick Launch, Recent Programs, Media Player (play, skip, volume, and seeking when the player reports a length), Notepad, System Monitor, and optionally the PC, a calendar, Control Panel and games. |
+| Active Desktop | Swipe sideways on the desktop for a panel of small tools: Quick Launch, Recent Programs, Media Player (play, skip, volume, and a timeline to drag when the player allows seeking), Notepad, System Monitor, and optionally the PC, a calendar, Control Panel and games. |
 | Recycle Bin | Holds deleted files. Drop an app shortcut on it to remove the shortcut from the desktop. |
 | My Computer | Window with a disk-usage readout, a floppy that errors out, and Control Panel (= Android Settings). |
 | My Documents | An Explorer for the phone's files: open, send, rename, delete to the Recycle Bin. |
@@ -46,8 +46,8 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 
 **In the code but not released yet** (the website still has build 134): the charging bolt on the battery,
 shortcuts that survive an app being unavailable for a while, reconnecting to the PC after Wi-Fi drops,
-checked update downloads, screen reader support, Notepad saving when you leave the launcher, and renaming
-files by capitals only.
+checked update downloads, screen reader support, Notepad saving when you leave the launcher, renaming
+files by capitals only, and dragging the Media Player's timeline.
 
 First run puts My Computer, My Documents, Recycle Bin and your default phone / browser / camera /
 messages apps on the desktop.

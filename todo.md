@@ -64,7 +64,7 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 
 ## Ideas / not done
 - On-device verification of both phases on a real phone (local build was emulator-less).
-- Media Player seek requires sessions that report duration; session picking prefers playing.
+- Media Player seek requires sessions that report duration and seek support; the player in use is kept while it plays.
 
 ## Audit 2026-12-25 (no code changed; deliverables in docs/)
 - docs/PROJECT_AUDIT.md + docs/PRODUCT_ROADMAP.md written (uncommitted by design — audit task forbade commit/push).
@@ -147,6 +147,26 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
   PC 77, service 12. Both skipped ones must run on Linux.
 - NOT RELEASED: the site is still on build 134.
 
+## Done (2026-12-25): Batch 2.3 (Media Player timeline)
+- `media/Timeline.kt`: position, dragging, waiting for the player, what a screen reader is told; plain Kotlin,
+  tested in `TimelineTest`. `MediaSessions` only reads the session and sends the commands.
+- Every seek is hold > move > `MediaSessions.release()`, which reads the session once more before sending.
+- Checked once with a throwaway Robolectric harness on the real panel (not in the repo): drag, tap, vertical
+  scroll over the bar, track change under the finger, gauge, live radio, access withdrawn, portrait, landscape.
+- Windows tests: 213 run, 211 pass, the same 2 skipped.
+- NOT RELEASED: the site is still on build 134.
+
+### Media Player check (phone, about 5 minutes)
+1. Local music: drag the thumb (the time follows, the sound doesn't until release), tap the bar, both ends.
+   Paused too. Lock and unlock, then the position is still right.
+2. A streaming app (Spotify, YouTube Music) and a podcast at 1.5x: as above, and the clock keeps pace with the app.
+   Skip in the app while holding the thumb: nothing may jump in the new track.
+3. Live radio or a live stream: elapsed time only, or a dim bar without a thumb. An advert that can't be skipped: the same.
+4. Two players: start the second while the first is paused; close it; the module follows.
+5. Take notification access away while music plays: "Allow access..." within a second or two; give it back.
+6. TalkBack: the bar says position and length, volume keys move it 10 seconds or more, and it stays quiet
+   while music plays (at most once a minute with the focus on it). Volume keys without TalkBack move the Vol bar.
+
 ### TalkBack walkthrough (phone, about 10 minutes)
 1. Desktop: swipe through. "Desktop" first, then each icon once, Start, the clock with battery and charging.
 2. An icon: double-tap opens it. Double-tap and hold: menu, focus on Open; Back returns to the icon.
@@ -169,5 +189,7 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - Phone: the updater reading a real APK's certificate and installing it, one phone first.
 - Phone: type in Notepad and at once press Home, then swipe the launcher away or restart it: the text is there.
 - Phone: rename notes.txt to Notes.txt and a folder likewise, in My Documents and in My Briefcase; the PC follows.
+- Phone: the Media Player check above.
+- The PC app: needs a release of its own for the My Briefcase fix (capitals + edit deleted a file), after the phone app's.
 - The service: deploy `cloud/worker.js`, then connect once from another network.
 - `release.yml` has never run; follow its first run closely.
