@@ -17,6 +17,9 @@ const EXE_SHA256 = {
   'adb.exe': '850de62ff164027a78f23f4ff3e38b1c0b697d84b3271e72f27c345aac02bb5a',
 };
 
+/** My Briefcase on the phone, as FileTransfer.kt has it (BRIEFCASE_REL). */
+const BRIEFCASE = '/sdcard/Documents/My Briefcase';
+
 /** "host:port" on a home network, or '' if it isn't one. Only these are ever handed to adb. */
 function homeAddress(raw) {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})$/.exec(String(raw || '').trim());
@@ -163,16 +166,18 @@ function createPhoneControl(dir, progress = () => {}) {
     return '';
   }
 
-  function show(serial) {
+  async function show(serial) {
+    // Files dropped on the window go to My Briefcase, which has to exist first.
+    await adb('-s', serial, 'shell', `mkdir -p '${BRIEFCASE}'`).catch(() => {});
     return new Promise((resolve) => {
-      const p = spawn(exe('scrcpy.exe'), ['-s', serial, '--window-title', 'Phone'], { cwd: home, windowsHide: true });
+      const p = spawn(exe('scrcpy.exe'), ['-s', serial, '--window-title', 'Phone', '--push-target', BRIEFCASE + '/'], { cwd: home, windowsHide: true });
       child = p;
       let log = '';
       const keep = (d) => { log = (log + d).slice(-4000); };
       p.stdout.on('data', keep);
       p.stderr.on('data', keep);
       // Still running after a few seconds: it's up.
-      const up = setTimeout(() => resolve({ ok: true, message: 'Your phone is in the "Phone" window.' }), 3000);
+      const up = setTimeout(() => resolve({ ok: true, message: 'Your phone is in the "Phone" window. Drop files on it to put them in My Briefcase.' }), 3000);
       const gone = (why) => {
         if (child === p) child = null;
         clearTimeout(up);
