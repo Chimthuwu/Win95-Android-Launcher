@@ -168,54 +168,69 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
 - Simulated Android (not in the repo): menus, sorting, Auto Arrange, backup, bad file, restore, both orientations,
   rotation, restart, failed write. The file picker itself and By Date with real programs were not covered.
 
-### Desktop layout check (phone, about 5 minutes)
-1. Hold the desktop > Arrange Icons: each order (By Date: newest program first), then Undo Arrange. Turn the phone:
-   the other arrangement is untouched. Restart the launcher: all as it was.
-2. Auto Arrange on: tick shown; add a shortcut (goes last), delete one (gap closes), drag one. Off: nothing moves.
-3. Display Properties > Back Up... to Downloads: the name has the date, a message says it worked. Once to Drive too.
-4. Move icons, delete a folder, Restore... that file: the question, then everything is back. Undo Restore.
-5. Restore... a photo or any other file: refused, desktop unchanged.
-6. On another phone (other screen, without some of the programs, with a work profile): icons of missing programs stay
-   and start working once installed.
-7. TalkBack: the submenu is read by itself, "Auto Arrange" says on/off, Back returns to the menu.
-8. On its side: Display Properties scrolls to Back Up and Restore.
+## Done (2026-12-26): Batch 3.2 (Copying... windows)
+- `Transfer.kt` (operations, pure), `bridge/TransferTracker.kt` (what each PC copies), `TransferController.kt`
+  (windows, Update All, cancel), `ui/CopyingWindow.kt`. The numbers come from the copying itself.
+- My Briefcase: the PC plans the sync, so it reports (`briefcase.progress`); Update All and Cancel go to the PC.
+  Cancel stops between two chunks, leaves the agreed state alone, and pauses syncing until Update All / Sync now.
+- A sync by itself opens no window: My Briefcase and My Documents show a line with Details.
+- PC's Explorer: the phone counts as files pass, and can cancel. Unfinished `.part` files are now removed on cancel,
+  failure and disconnect. A file that arrives short, or can't fit, is refused.
+- Windows Update uses the same window: downloading, checking, handing to Android. It never says "installed".
+- Older PC apps keep working: files are shown without totals, a sync can't be cancelled, Update All only asks.
+- Stopping between a rename and an edit of the same file can leave an extra conflict copy of the old text, as a lost
+  connection always could. Nothing is lost.
+- Checked in simulation (not in the repo): the windows in both orientations, and the real phone server with the real
+  PC sync engine over a socket: 12 MB, cancel, stays paused, Update All finishes it.
 
-### Media Player check (phone, about 5 minutes)
-1. Local music: drag the thumb (the time follows, the sound doesn't until release), tap the bar, both ends.
-   Paused too. Lock and unlock, then the position is still right.
-2. A streaming app (Spotify, YouTube Music) and a podcast at 1.5x: as above, and the clock keeps pace with the app.
-   Skip in the app while holding the thumb: nothing may jump in the new track.
-3. Live radio or a live stream: elapsed time only, or a dim bar without a thumb. An advert that can't be skipped: the same.
-4. Two players: start the second while the first is paused; close it; the module follows.
-5. Take notification access away while music plays: "Allow access..." within a second or two; give it back.
-6. TalkBack: the bar says position and length, volume keys move it 10 seconds or more, and it stays quiet
-   while music plays (at most once a minute with the focus on it). Volume keys without TalkBack move the Vol bar.
+## Acceptance run before the first release
+Every device check still open, in one order that needs each thing set up once. About an hour. Nothing of it has been
+done on a phone yet.
 
-### TalkBack walkthrough (phone, about 10 minutes)
-1. Desktop: swipe through. "Desktop" first, then each icon once, Start, the clock with battery and charging.
-2. An icon: double-tap opens it. Double-tap and hold: menu, focus on Open; Back returns to the icon.
-   Actions > Move right: says the new column and row. At the edge it says so.
-3. "Desktop" > Actions: Active Desktop, notifications (and Programs bar if on).
-4. Start > Programs: focus in the list; open an app. Start > Settings > Display: focus on the title; the choices
-   say which is selected. Minimize, then its taskbar button; Close goes back to Start.
-5. My Documents: into a folder (the path is said), Up one folder, a file's menu > Rename, then Delete > No.
-   Nothing behind the box may be reachable, and focus must return to the file.
-6. My Computer > File: focus in the menu; choose desktop icons, tick one.
-7. Active Desktop: headings jump between modules; fold one; volume and track position with volume keys/swipes;
-   nothing may keep talking while music plays. Properties: tick a module, move it up.
-8. Network Neighborhood: both fields say their caption AND what is typed; the pairing code is spelled; turn
-   Wi-Fi off: "Disconnected" is said.
-9. Shut Down > Yes, then double-tap to turn it back on.
-10. TalkBack off: tap, hold, drag, swipe and typing are as before, also with a keyboard window (Run) open.
+**A. Install (one phone first)**
+1. Update the released build with the new one through Windows Update: the Copying window counts, checks, hands over;
+   Android installs it (this also proves that the certificate of a real APK can be read). Cancel once halfway first.
+2. The desktop, folders and settings are as before.
 
-### Still to check before the first release (all from the lists above)
-- Phone: battery bolt, shortcuts (work profile, disabled/updated/uninstalled app), Wi-Fi reconnecting.
-- Phone: the updater reading a real APK's certificate and installing it, one phone first.
-- Phone: type in Notepad and at once press Home, then swipe the launcher away or restart it: the text is there.
-- Phone: rename notes.txt to Notes.txt and a folder likewise, in My Documents and in My Briefcase; the PC follows.
-- Phone: the Media Player check above.
-- Phone: the desktop layout check above.
-- Phone: the TalkBack walkthrough above.
-- The PC app: needs a release of its own for the My Briefcase fix (capitals + edit deleted a file), after the phone app's.
+**B. Phone alone**
+3. Charger in and out: the bolt appears and goes, the percentage stays.
+4. Shortcuts: disable an app, pause the work profile, update an app: the icons stay. Uninstall one: its icon goes.
+5. Arrange Icons: each order (By Date: newest program first), Undo Arrange, Auto Arrange on (add, delete, drag) and
+   off. Turn the phone: the other arrangement is untouched. Restart the launcher: all as it was.
+6. Display Properties, also on its side: Back Up to Downloads and to Drive, move things, Restore, Undo Restore.
+   Restore a photo: refused. On a second phone: icons of missing programs stay and work once installed.
+7. Notepad: type, at once press Home, swipe the launcher away: the text is there.
+8. My Documents: rename notes.txt to Notes.txt, and a folder likewise.
+9. Media Player: local music (drag, tap, both ends, paused, after locking), a streaming app and a podcast at 1.5x,
+   skipping while holding the thumb, live radio (no thumb), two players at once, notification access off and on.
+
+**C. With the PC (new PC app)**
+10. PC's Explorer to My Documents: one big file, twenty small ones, an empty one, an .apk. My Documents shows the line,
+    Details the window; close and reopen it, turn the phone. Cancel halfway: no `.part` file stays.
+    Send a file to the PC. Fill the phone up: "not enough free space" and nothing left behind.
+11. My Briefcase: a big folder into it on the PC: no window by itself, the line counts. Update All: the window.
+    Cancel: paused on both sides, also after a minute; Update All goes on, all files are equal.
+12. Wi-Fi off halfway and on again: "connection lost", then it reconnects and finishes by itself. Several times.
+    Another network: the connection stays closed.
+13. Change one file on both sides while apart: both versions are kept. Rename by capitals plus an edit: nothing lost.
+14. Update All with the PC app closed: "Waiting for the PC", goes on when it starts.
+15. The same with the old PC app (0.5.4): files are shown without totals, nothing breaks.
+
+**D. TalkBack**
+16. Desktop: swipe through: "Desktop", each icon once, Start, the clock with battery. Double-tap opens, double-tap and
+    hold: the menu, Arrange Icons reads by itself, Auto Arrange says on/off, Back returns. Actions > Move right says the
+    place. "Desktop" > Actions: Active Desktop, notifications.
+17. Start > Programs, Settings > Display (says what is selected); minimize, taskbar button, close goes back to Start.
+18. My Documents: into a folder, up, a file's menu, Rename, Delete > No: nothing behind the box can be reached, and the
+    focus returns to the file. My Computer > File: choose desktop icons.
+19. Active Desktop: headings, fold one, volume and track position by volume keys; silent while music plays.
+20. Copying window: says what starts, ends and fails, not every file; the bar has a percentage; the paper is silent.
+21. Network Neighborhood: fields say their caption and text, the code is spelled, Wi-Fi off says "Disconnected".
+    Shut Down > Yes, double-tap to turn on.
+22. TalkBack off: tap, hold, drag, swipe and typing are as before.
+
+### Releases still to be made (each needs its own go-ahead)
+- The phone app: `release.yml` has never run; follow its first run closely. The website still has build 134.
+- The PC app, after the phone app: the My Briefcase fix (capitals + edit deleted a file) and batch 3.2 (sync progress,
+  Cancel, Update All, Sync now in the tray).
 - The service: deploy `cloud/worker.js`, then connect once from another network.
-- `release.yml` has never run; follow its first run closely.

@@ -53,7 +53,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 - Reuse: `DesktopGrid` lineUp/firstFree, existing carry plumbing, `ui/Desktop.kt` context menu.
 - Benefit: users regain confidence after any experimentation. Effort: small.
 
-**Batch 3.2 — Transfer activity window (new)**
+**Batch 3.2 — Transfer activity window (new)** — *implemented 2026-12-26; still to be tried with a phone and PC (steps in `todo.md`), and the PC app needs a release for the sync part. Next: Batch 3.3.*
 - A visible "Copying…" window (Win95 file-copy style with the flying-paper animation) fed by the bridge's existing op-queue progress, for both My Briefcase sync and APK transfers.
 - Reuse: `FileTransfer` op queue, `WinKind` window stack, `Art` pixel assets.
 - Benefit: the current sync is silent; users can't tell progress from a hang. Effort: medium.
@@ -109,7 +109,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 ## Five highest-value new features (independent of defect remediation)
 
 1. **Briefcase version history + deleted-file recovery (4.2)** — the only place the ecosystem can still destroy data irreversibly; the feature directly serves "file safety is more important than more sync features". Effort: medium; reuses RecycleBin + manifest base snapshots. Limitations: storage quota needs a cap UI. Security: history stays inside the briefcase scope, inherits all existing containment.
-2. **Transfer activity window (3.2)** — converts every silent sync into visible, interruptible progress; the most requested-feeling gap for daily use. Effort: medium; reuses the op queue + window system.
+2. **Transfer activity window (3.2)** — *done 2026-12-26* — converts every silent sync into visible, interruptible progress; the most requested-feeling gap for daily use. Effort: medium; reuses the op queue + window system.
 3. **Layout safety net: auto-arrange + layout backup/restore (3.1)** — *done 2026-12-26* — cheap insurance that makes users willing to customise at all. Effort: small.
 4. **Multiple trusted PCs (4.1)** — the single most common real-world constraint of the current one-PC design (desktop + laptop). Effort: medium; must not weaken pairing (new entries always via on-screen code on the same network).
 5. **Find Files (3.3)** — genuine daily utility, high nostalgia value, near-zero risk, reuses existing UI kit. Effort: small-medium.
