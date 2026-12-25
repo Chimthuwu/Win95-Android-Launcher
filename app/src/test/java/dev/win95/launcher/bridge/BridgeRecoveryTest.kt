@@ -422,7 +422,7 @@ class BridgeRecoveryTest {
             false
         }
         try {
-            repeat(3) {
+            repeat(50) {
                 assertTrue(reachable())
                 server.stop()
                 assertFalse(reachable())

@@ -75,6 +75,7 @@ public final class MiniWebSocketServer {
     private final Set<Connection> connections = ConcurrentHashMap.newKeySet();
     private final AtomicInteger activeSockets = new AtomicInteger();
     private ServerSocket serverSocket;
+    private Thread acceptThread;
     private ExecutorService pool;
     private ScheduledExecutorService pinger;
     private volatile boolean running;
@@ -98,7 +99,11 @@ public final class MiniWebSocketServer {
         pool = Executors.newCachedThreadPool(r -> daemon(r, "win95-bridge-conn"));
         pinger = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "win95-bridge-ping"));
         pinger.scheduleWithFixedDelay(this::pingAll, 20, 20, TimeUnit.SECONDS);
-        daemon(this::acceptLoop, "win95-bridge-accept").start();
+        // The loop gets its own socket and pool: after a quick stop() and start() it must not go on
+        // with the new ones.
+        ExecutorService workers = pool;
+        acceptThread = daemon(() -> acceptLoop(ss, workers), "win95-bridge-accept");
+        acceptThread.start();
     }
 
     public synchronized int getPort() {
@@ -115,6 +120,16 @@ public final class MiniWebSocketServer {
         if (pool != null) pool.shutdownNow();
         if (pinger != null) pinger.shutdownNow();
         serverSocket = null;
+        // On Linux and Android a closed port goes on taking connections until the thread waiting in
+        // accept() has woken up, which takes a moment: closed has to mean closed.
+        if (acceptThread != null) {
+            try {
+                acceptThread.join(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            acceptThread = null;
+        }
     }
 
     public Set<Connection> connections() {
@@ -127,11 +142,11 @@ public final class MiniWebSocketServer {
         return t;
     }
 
-    private void acceptLoop() {
-        while (running) {
+    private void acceptLoop(ServerSocket ss, ExecutorService workers) {
+        while (running && !ss.isClosed()) {
             Socket s;
             try {
-                s = serverSocket.accept();
+                s = ss.accept();
             } catch (IOException e) {
                 return; // closed by stop()
             }
@@ -141,7 +156,7 @@ public final class MiniWebSocketServer {
                 continue;
             }
             try {
-                pool.execute(() -> handle(s));
+                workers.execute(() -> handle(s));
             } catch (RuntimeException rejected) {
                 activeSockets.decrementAndGet();
                 closeQuietly(s);
