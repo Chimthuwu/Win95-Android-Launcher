@@ -4,11 +4,13 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.Build
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Self-update: downloads the APK from the website and hands it to Android's PackageInstaller.
@@ -37,63 +39,103 @@ object Updater {
         }
     }
 
-    /** Blocking: downloads [url] into the cache, reporting 0..100. */
-    fun download(ctx: Context, url: String, progress: (Int) -> Unit): File {
-        val out = File(ctx.cacheDir, "update.apk")
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 20_000
-        conn.useCaches = false
+    /** One update at a time in the whole app, also when the launcher's screen has been recreated. */
+    private val busy = AtomicBoolean(false)
+
+    /**
+     * Blocking: downloads the newest APK from [site], checks it and hands it to Android's installer.
+     * False if another update is being done already. [progress]: 0..100, then 101 while installing.
+     */
+    fun update(ctx: Context, site: String, cancelled: () -> Boolean, progress: (Int) -> Unit): Boolean {
+        if (!busy.compareAndSet(false, true)) return false
+        val dir = File(ctx.cacheDir, "updates")
         try {
-            if (conn.responseCode != 200) throw IllegalStateException("The server answered ${conn.responseCode}.")
-            val total = conn.contentLengthLong
-            conn.inputStream.use { input ->
-                out.outputStream().use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    var done = 0L
-                    var last = -1
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
-                        done += n
-                        if (total > 0) {
-                            val pct = (done * 100 / total).toInt()
-                            if (pct != last) {
-                                last = pct
-                                progress(pct)
-                            }
-                        }
-                    }
-                }
-            }
+            // Nobody else is using these: leftovers of a run that was killed, and of older versions.
+            dir.deleteRecursively()
+            File(ctx.cacheDir, "update.apk").delete()
+            val http = UpdateDownload()
+            // Asked again right before downloading, so the two belong together.
+            val info = http.info("$site/version.json")
+            if (info.versionCode <= BuildConfig.VERSION_CODE) throw UpdateDownload.Refused("There is no newer version.")
+            val apk = http.apk("$site/win95-launcher.apk", info, dir, cancelled, progress)
+            check(ctx, apk, info)
+            if (cancelled()) throw UpdateDownload.Refused("The download was stopped.")
+            progress(101)
+            install(ctx, apk)
+            return true
         } finally {
-            conn.disconnect()
+            dir.deleteRecursively() // the installer has its own copy by now
+            busy.set(false)
         }
-        return out
+    }
+
+    private fun check(ctx: Context, apk: File, info: UpdateInfo) {
+        val pm = ctx.packageManager
+        val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        fun read(flags: Int): Pair<PackageInfo?, PackageInfo> =
+            pm.getPackageArchiveInfo(apk.path, flags) to pm.getPackageInfo(ctx.packageName, flags)
+
+        var (new, installed) = read(if (modern) PackageManager.GET_SIGNING_CERTIFICATES else legacySignatures)
+        // Some versions of Android 9 and later leave the certificates of a file out: ask the old way, for both.
+        if (modern && new != null && new.signingInfo == null) {
+            val old = read(legacySignatures)
+            new = old.first
+            installed = old.second
+        }
+        if (new == null) throw UpdateDownload.Refused("The downloaded file is damaged. Try again.")
+        UpdateDownload.problem(facts(new), facts(installed), info)?.let { throw UpdateDownload.Refused(it) }
+    }
+
+    @Suppress("DEPRECATION")
+    private val legacySignatures = PackageManager.GET_SIGNATURES
+
+    private fun facts(p: PackageInfo): ApkFacts {
+        fun prints(list: Array<out android.content.pm.Signature>?) = list.orEmpty().mapTo(HashSet()) { s ->
+            MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            p.signingInfo?.let { s ->
+                val signers = prints(s.apkContentsSigners)
+                val history = if (s.hasMultipleSigners()) signers else signers + prints(s.signingCertificateHistory)
+                return ApkFacts(p.packageName, p.longVersionCode, signers, history)
+            }
+        }
+        @Suppress("DEPRECATION")
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) p.longVersionCode else p.versionCode.toLong()
+        @Suppress("DEPRECATION")
+        return ApkFacts(p.packageName, code, prints(p.signatures))
     }
 
     /** Blocking: writes [apk] into an install session and commits it. Android takes it from there. */
-    fun install(ctx: Context, apk: File) {
+    private fun install(ctx: Context, apk: File) {
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(ctx.packageName)
+        params.setSize(apk.length())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("base.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-            val status = PendingIntent.getBroadcast(
-                ctx, id, Intent(ctx, InstallReceiver::class.java).setAction(ACTION), flags,
-            )
-            session.commit(status.intentSender)
+        try {
+            installer.openSession(id).use { session -> fill(ctx, session, id, apk) }
+        } catch (e: Exception) {
+            // Half-filled sessions would stay on the phone.
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
+    }
+
+    private fun fill(ctx: Context, session: PackageInstaller.Session, id: Int, apk: File) {
+        session.openWrite("base.apk", 0, apk.length()).use { out ->
+            apk.inputStream().use { it.copyTo(out) }
+            session.fsync(out)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+        val status = PendingIntent.getBroadcast(
+            ctx, id, Intent(ctx, InstallReceiver::class.java).setAction(ACTION), flags,
+        )
+        session.commit(status.intentSender)
     }
 }
 

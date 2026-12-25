@@ -15,10 +15,11 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
@@ -47,6 +48,8 @@ class WindowsUpdate(private val vm: LauncherViewModel, private val ctx: Context)
     private var lastUpdateCheck = 0L
     /** A version the user said "Later" to: not offered again, only newer ones. */
     private var declinedVersionCode = 0
+    /** A version whose automatic update failed: said once, though it is tried again later. */
+    private var failedVersionCode = 0
     /** The user went to allow "Install unknown apps"; carry on when they come back. */
     private var installAfterPermission = false
 
@@ -69,12 +72,7 @@ class WindowsUpdate(private val vm: LauncherViewModel, private val ctx: Context)
         viewModelScope.launch {
             val latest = withContext(Dispatchers.IO) {
                 try {
-                    val conn = java.net.URL("$SITE_URL/version.json").openConnection() as java.net.HttpURLConnection
-                    conn.connectTimeout = 5000
-                    conn.readTimeout = 5000
-                    conn.useCaches = false
-                    conn.setRequestProperty("Cache-Control", "no-cache")
-                    conn.inputStream.bufferedReader().use { JSONObject(it.readText()).optInt("versionCode", 0) }
+                    UpdateDownload().info("$SITE_URL/version.json").versionCode
                 } catch (e: Exception) {
                     -1
                 }
@@ -121,16 +119,24 @@ class WindowsUpdate(private val vm: LauncherViewModel, private val ctx: Context)
         updateProgress = 0
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    val apk = Updater.download(ctx, "$SITE_URL/win95-launcher.apk") { pct ->
-                        viewModelScope.launch { if (updateProgress in 0..100) updateProgress = pct }
+                val job = coroutineContext[Job]
+                val done = withContext(Dispatchers.IO) {
+                    Updater.update(ctx, SITE_URL, cancelled = { job?.isActive == false }) { pct ->
+                        viewModelScope.launch { if (updateProgress != null) updateProgress = pct }
                     }
-                    updateProgress = 101
-                    Updater.install(ctx, apk)
                 }
-                if (!silent) windows.removeAll { it.kind == WinKind.Update }
+                if (!done && !silent) message("Windows Update", "An update is already being installed.", MsgIcon.Info)
+                if (done && !silent) windows.removeAll { it.kind == WinKind.Update }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                message("Windows Update", "The update could not be downloaded.\n\n${e.message ?: e.javaClass.simpleName}", MsgIcon.Error)
+                Diag.w("update to $latestVersionCode failed", e)
+                val why = if (e is UpdateDownload.Refused) e.message else
+                    if (e is IOException) "The connection was lost. Check it and try again." else "Android's installer didn't accept it."
+                if (!silent || failedVersionCode != latestVersionCode) {
+                    message("Windows Update", "The update was not installed. This version keeps working.\n\n$why", MsgIcon.Error)
+                }
+                failedVersionCode = latestVersionCode
             } finally {
                 updateProgress = null
             }

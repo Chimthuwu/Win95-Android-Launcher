@@ -1,5 +1,6 @@
 // Serves the launcher APK on the local network so a phone can install it by scanning a QR code.
 // Only GET /win95-launcher.apk is answered; everything else is 404.
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -9,6 +10,7 @@ const path = require('path');
 // own folder to start() and keeps the APK there up to date from the website (see refresh()).
 let APK = path.join(__dirname, 'apk', 'win95-launcher.apk');
 const PORT = 8096;
+const MAX_APK = 100 * 1024 * 1024;
 
 // The address a phone on the same Wi-Fi can reach. PCs often also have VirtualBox, Hyper-V, WSL,
 // Docker or VPN adapters, whose addresses the phone can't reach, so rank the candidates.
@@ -69,14 +71,27 @@ function info() {
 async function refresh(site) {
   const stamp = APK + '.version';
   try {
-    const v = await (await fetch(site + '/version.json', { cache: 'no-store' })).json();
+    const v = await (await fetch(site + '/version.json', { cache: 'no-store', redirect: 'error' })).json();
     const have = fs.existsSync(stamp) && fs.existsSync(APK) ? Number(fs.readFileSync(stamp, 'utf8')) : 0;
     if (!v.versionCode || v.versionCode <= have) return;
-    const res = await fetch(site + '/win95-launcher.apk', { cache: 'no-store' });
+    // The phone gets this file over plain http, so only a complete one is worth handing out.
+    if (!/^[0-9a-f]{64}$/.test(v.sha256) || !(v.size > 0 && v.size <= MAX_APK)) throw new Error('version.json has no usable checksum');
+    const res = await fetch(site + '/win95-launcher.apk', { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15 * 60 * 1000) });
     if (!res.ok) return;
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of res.body) {
+      size += chunk.length;
+      if (size > v.size) throw new Error('the download is bigger than announced');
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks);
+    if (size !== v.size || crypto.createHash('sha256').update(bytes).digest('hex') !== v.sha256) {
+      throw new Error('the download does not match its checksum');
+    }
     const tmp = APK + '.download';
     fs.mkdirSync(path.dirname(APK), { recursive: true });
-    fs.writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+    fs.writeFileSync(tmp, bytes);
     fs.renameSync(tmp, APK);
     fs.writeFileSync(stamp, String(v.versionCode));
   } catch (e) {

@@ -10,12 +10,11 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/remote.test.js test/phone.test.js test/briefcase.test.js",
+    "test": "node --test test/remote.test.js test/phone.test.js test/briefcase.test.js test/install-server.test.js",
     "test:remote": "electron test/remote-e2e.js",
     "test:anywhere": "node --test --test-concurrency=1 test/anywhere.test.js",
     "mock": "node dev/mock-phone.js",
-    "fetch-apk": "node ../tools/release.mjs --no-deploy",
-    "release": "node ../tools/release.mjs",
+    "fetch-apk": "node ../tools/release.mjs",
     "dist": "electron-builder --win nsis --publish never"
   },
   "devDependencies": {
