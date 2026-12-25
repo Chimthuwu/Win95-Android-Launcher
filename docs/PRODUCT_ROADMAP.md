@@ -2,6 +2,8 @@
 
 Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately sized for one focused implementation session each. Guiding rule: **protect the user's files and arrangement first, then polish the Win95 identity, then add.** Nothing here recommends a rewrite — the codebase's incremental architecture (single ViewModel, prefs-backed config, state-based briefcase) is sound and worth keeping.
 
+**Frozen on 2026-12-26.** Everything not marked as implemented (Batches 3.5, 3.6, and all of Phases 4 and 5) is deferred and kept for reference only: this is not a queue. Until further notice only confirmed bugs, regressions, security defects and measured performance problems are worked on. What is left before the release is in `todo.md`.
+
 ---
 
 ## Phase 1 — Reliability and security (do first)
@@ -62,51 +64,51 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 - Index-free search over the storage root (name + date + size filters), presented as the classic Find window; results can be opened, pinned, or shown in folder.
 - Reuse: `Files.kt` browse, `Explorer.kt` list UI. Effort: small-medium. No background service (Android restrictions respected).
 
-**Batch 3.4 — Calculator + Character Map (new)** — *implemented 2026-12-26; still to be tried on a phone (after step 9 and in step 21 in `todo.md`, which also lists what was left out of the originals). Next: Batch 4.1.*
+**Batch 3.4 — Calculator + Character Map (new)** — *implemented 2026-12-26; still to be tried on a phone (after step 9 and in step 21 in `todo.md`, which also lists what was left out of the originals).*
 - Two tiny utilities in the WinKind window system, matching the aesthetic; zero permissions. Character Map inserts into Notepad via clipboard.
 - Effort: small each; high nostalgia-per-line ratio.
 
-**Batch 3.5 — Copy, Cut and Paste in Explorer (deferred from 3.3)**
+**Batch 3.5 — Copy, Cut and Paste in Explorer (deferred from 3.3)** — *deferred*
 - For files and folders in My Documents and in Find's results. Pasting must never overwrite silently, must survive being interrupted (staged writes as in `FileTransfer`), show the Copying window, and refuse a folder into itself.
 - Effort: medium. Not started.
 
-**Batch 3.6 — Shortcuts to files on the desktop (deferred from 3.3)**
+**Batch 3.6 — Shortcuts to files on the desktop (deferred from 3.3)** — *deferred*
 - Needs a new kind of desktop item, also in folders, layout backup and Auto Arrange. A file that is gone must keep its shortcut with a clear message, as D1 does for programs.
 - Effort: small-medium. Not started.
 
 ## Phase 4 — Expanded PC integration
 
-**Batch 4.1 — Multiple trusted PCs (new)**
+**Batch 4.1 — Multiple trusted PCs (new)** — *deferred*
 - Generalise the single paired PC (prefs `KEY_PC_*` in `win95_secret.xml`) to a small list; PC side already has a device allowlist concept in the relay. Migration: treat the existing entry as the first list member.
 - Effort: medium; touches pairing, BridgeGuard, Network Neighborhood UI. Verify no regression to the current single-PC path (`PcLinkTest`).
 
-**Batch 4.2 — Briefcase version history + deleted-file recovery (new, the highest-value data-safety feature)**
+**Batch 4.2 — Briefcase version history + deleted-file recovery (new, the highest-value data-safety feature)** — *deferred*
 - Keep N previous versions per changed file in a phone-side `Briefcase History` folder (size-capped, LRU); the PC-side permanent `rm` then always has a phone-side counterpart. Surface "Restore previous versions" in the Recycle Bin window and Explorer properties.
 - Reuse: `RecycleBin` patterns, `manifest.js` base snapshots, `FileTransfer` staged writes.
 - Benefit: closes the one real irreversibility gap in the briefcase (audit §5). Effort: medium.
 
-**Batch 4.3 — PC resource monitoring in Active Desktop (new)**
+**Batch 4.3 — PC resource monitoring in Active Desktop (new)** — *deferred*
 - The bridge already talks to the PC; add a lightweight "PC stats" module (CPU/RAM/disk text meters) served over the existing authenticated socket; degrade to "PC unreachable" gracefully.
 - Reuse: Active Desktop System Monitor body, `bridge/Bridge.kt` snapshot protocol. Effort: small-medium. Keep the 2 s cadence only while visible (same pattern as the phone-side monitor).
 
-**Batch 4.4 — Share-sheet integration (new)**
+**Batch 4.4 — Share-sheet integration (new)** — *deferred*
 - Register as a share target to send files/text into My Briefcase or the paired PC's clipboard. No new permissions (share sheet only).
 - Effort: small. Benefit: closes the "phone → PC" quick-send gap without any new protocol.
 
 ## Phase 5 — Nostalgia and optional enhancements
 
-**Batch 5.1 — Flying Windows screensaver (spec already written)**
+**Batch 5.1 — Flying Windows screensaver (spec already written)** — *deferred*
 - Implement the pending handoff in `AGENT_HANDOFF.md` (idle timeout in Control Panel, dimmed wallpaper, 30–80 tumbling logos, tap to wake). Zero new permissions, pure `PixelArt` + `ActiveDesktopConfig`.
 - Only after Phase 1 ships — a screensaver must never fire mid-transfer (check bridge/briefcase activity before dimming).
 
-**Batch 5.2 — ScanDisk-style lost-cluster audit (spec already written)**
+**Batch 5.2 — ScanDisk-style lost-cluster audit (spec already written)** — *deferred*
 - Implement the pending handoff: blue-screen audit of orphaned catalogue entries and grid holes, Quick/Thorough consent modes, VERIFY list. Built strictly on `AppCatalog`/`DesktopGrid`/`Diag`/`RecycleBin`.
 
-**Batch 5.3 — Games: FreeCell, then Reversi (new)**
+**Batch 5.3 — Games: FreeCell, then Reversi (new)** — *deferred*
 - FreeCell is the natural third card game (reuses `SolitaireWindow.kt` engine patterns); Reversi is small and self-contained. Skip Hearts (4-player AI cost/benefit is poor).
 - Effort: medium each.
 
-**Batch 5.4 — Sound schemes + shutdown screen (new, opt-in)**
+**Batch 5.4 — Sound schemes + shutdown screen (new, opt-in)** — *deferred*
 - Tiny `SoundPool` startup/shutdown/error blips behind a Control Panel toggle, default off. Respect the project's zero-audio-dependency history (`AGENT_HANDOFF.md` non-goal applies to Flying Windows only; make this its own opt-in).
 - Effort: small. P3.
 
@@ -122,7 +124,7 @@ Companion to `docs/PROJECT_AUDIT.md` (2026-12-25). Batches are deliberately size
 4. **Multiple trusted PCs (4.1)** — the single most common real-world constraint of the current one-PC design (desktop + laptop). Effort: medium; must not weaken pairing (new entries always via on-screen code on the same network).
 5. **Find Files (3.3)** — *done 2026-12-26* — genuine daily utility, high nostalgia value, near-zero risk, reuses existing UI kit. Effort: small-medium.
 
-## Practical next implementation prompt
+## Practical next implementation prompt (historical)
 
 *(Done 2026-12-25, as are 1.2, 1.3 and the D3 part of 1.4.)*
 

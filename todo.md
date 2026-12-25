@@ -211,12 +211,17 @@ Note: `RecycleBinTest` (3) + one `BridgeSecurityTest` symlink case fail on Windo
   restore, groups, fonts, both orientations. Not covered: turning the phone while they are open, TalkBack.
 
 ## Acceptance run before the first release
-Every device check still open, in one order that needs each thing set up once. About an hour. Nothing of it has been
-done on a phone yet.
+Every device check still open, in one order that needs each thing set up once. Nothing of it has been done on a phone
+yet. Features are frozen since 2026-12-26: only confirmed bugs, regressions, security and measured slowness are fixed.
+- **Blocking** (a failure stops the release): 1, 2, 4, 5, 7, 8, 10-13, 15, 22, and a day of normal use without a crash,
+  lag that wasn't there before, or unusual battery use.
+- **Optional** (note it, release anyway): 3, 6, 9, 14, 16-21. But anything that loses data, crashes, or leaves the
+  launcher unusable blocks, wherever it turns up.
+- First copy the real `Documents\My Briefcase` elsewhere: C works on it.
 
 **A. Install (one phone first)**
-1. Update the released build with the new one through Windows Update: the Copying window counts, checks, hands over;
-   Android installs it (this also proves that the certificate of a real APK can be read). Cancel once halfway first.
+1. Install the new APK over build 134, without uninstalling: Android takes it as an update. (Windows Update can only be
+   tried once something newer than this build is on the website: see "Release order", step 4.)
 2. The desktop, folders and settings are as before.
 
 **B. Phone alone**
@@ -234,7 +239,7 @@ done on a phone yet.
    Accessories: Calculator 2 + 3 * 4 = in both modes (20, 14), 1 / 0, C, Copy; turn the phone, minimize, restore.
    Character Map: another font and group, U+20AC, a face; Select, Copy, paste into Notepad and into another app.
 
-**C. With the PC (new PC app)**
+**C. With the PC (new PC app: quit the installed one, then `npm start` in `desktop/`)**
 10. PC's Explorer to My Documents: one big file, twenty small ones, an empty one, an .apk. My Documents shows the line,
     Details the window; close and reopen it, turn the phone. Cancel halfway: no `.part` file stays.
     Send a file to the PC. Fill the phone up: "not enough free space" and nothing left behind.
@@ -261,8 +266,26 @@ done on a phone yet.
     Accessories: Calculator says the result once, and errors; Character Map says names, the selected one, "copied".
 22. TalkBack off: tap, hold, drag, swipe and typing are as before.
 
-### Releases still to be made (each needs its own go-ahead)
-- The phone app: `release.yml` has never run; follow its first run closely. The website still has build 134.
-- The PC app, after the phone app: the My Briefcase fix (capitals + edit deleted a file) and batch 3.2 (sync progress,
-  Cancel, Update All, Sync now in the tray).
-- The service: deploy `cloud/worker.js`, then connect once from another network.
+### Release order (each step needs its own go-ahead)
+1. **Phone app**: `node tools/release.mjs --publish 0.1.144`, the first run of `release.yml`. Goes first: new PC apps
+   only take an APK from a website with checksums, which build 134's doesn't have. Phones on 134 update from it.
+2. **PC app**, the same day: raise the version (0.5.5), `node tools/release-desktop.mjs`. **It publishes to GitHub at
+   once, without asking.** Until a PC has it, don't rename by capitals only in My Briefcase: 0.5.4 can delete such a
+   file if it was also edited or has a twin, and the new phone app allows that rename.
+3. Commit `web/latest.yml` and `web/download.json`, wait for the build, release that build: PCs hear of 0.5.5 only then.
+4. That release is also the first one the new Windows Update installs: try it on a phone with 144 (cancel halfway
+   once, then let it finish). If it refuses, installing the APK by hand over the old one still works and keeps everything.
+5. **Service**: `wrangler deploy` in `cloud/`, also without asking. Independent of the rest; then connect once from
+   another network.
+
+Mixed versions: new phone + PC 0.5.4 works, without totals or Cancel. Phone 134 + new PC: it ignores the progress, and
+refuses renames by capitals, so those wait (from the code, not tried).
+
+### Before publishing, and going back
+- Have a copy of `signing/` (key and password) off this PC: without it no phone can ever be updated again.
+- An installed phone can't go back to 134 without uninstalling, which loses its desktop. Mistakes are fixed forward,
+  with a higher build. To stop more phones from updating: Cloudflare > Pages > windows-95 > roll back to 134.
+- The PC app likewise: 0.5.4 stays on GitHub to install by hand, a fix gets a higher version. Service: `wrangler rollback`.
+- Build 144's APK is kept by GitHub until 2027-03-25, and in `app/build/outputs/apk/ci-144`.
+- `release.yml` only starts by hand, with the version and the word `publish`. Its `production` environment has no
+  required reviewer, so anyone who can write to the repository can start it.
