@@ -10,7 +10,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Self-update: downloads the APK from the website and hands it to Android's PackageInstaller.
@@ -40,33 +39,33 @@ object Updater {
     }
 
     /** One update at a time in the whole app, also when the launcher's screen has been recreated. */
-    private val busy = AtomicBoolean(false)
+    private val one = OneUpdate()
 
     /**
      * Blocking: downloads the newest APK from [site], checks it and hands it to Android's installer.
      * False if another update is being done already. [progress]: 0..100, then 101 while installing.
      */
     fun update(ctx: Context, site: String, cancelled: () -> Boolean, progress: (Int) -> Unit): Boolean {
-        if (!busy.compareAndSet(false, true)) return false
         val dir = File(ctx.cacheDir, "updates")
-        try {
-            // Nobody else is using these: leftovers of a run that was killed, and of older versions.
-            dir.deleteRecursively()
-            File(ctx.cacheDir, "update.apk").delete()
-            val http = UpdateDownload()
-            // Asked again right before downloading, so the two belong together.
-            val info = http.info("$site/version.json")
-            if (info.versionCode <= BuildConfig.VERSION_CODE) throw UpdateDownload.Refused("There is no newer version.")
-            val apk = http.apk("$site/win95-launcher.apk", info, dir, cancelled, progress)
-            check(ctx, apk, info)
-            if (cancelled()) throw UpdateDownload.Refused("The download was stopped.")
-            progress(101)
-            install(ctx, apk)
-            return true
-        } finally {
-            dir.deleteRecursively() // the installer has its own copy by now
-            busy.set(false)
-        }
+        return one.run(
+            cancelled,
+            download = {
+                // Nobody else is using these: leftovers of a run that was killed, and of older versions.
+                dir.deleteRecursively()
+                File(ctx.cacheDir, "update.apk").delete()
+                val http = UpdateDownload()
+                // Asked again right before downloading, so the two belong together.
+                val info = http.info("$site/version.json")
+                if (info.versionCode <= BuildConfig.VERSION_CODE) throw UpdateDownload.Refused("There is no newer version.")
+                http.apk("$site/win95-launcher.apk", info, dir, cancelled, progress) to info
+            },
+            check = { (apk, info) -> check(ctx, apk, info) },
+            install = { (apk, _) ->
+                progress(101)
+                install(ctx, apk)
+            },
+            cleanUp = { dir.deleteRecursively() }, // the installer has its own copy by now
+        )
     }
 
     private fun check(ctx: Context, apk: File, info: UpdateInfo) {
