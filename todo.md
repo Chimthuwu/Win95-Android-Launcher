@@ -278,6 +278,12 @@ Published before the phone checks above, by the owner's decision; they are still
 - Until a PC has 0.5.5, don't rename by capitals only in My Briefcase: 0.5.4 can delete a file that was also edited or
   has a twin.
 
+Later the same day: phone app build 154 and PC app 0.5.6, both verified as served (checksums, signing key, update lists).
+- Seen on real devices: PC 0.5.4 to 0.5.5, QR pairing for Control Phone, a 40 MB `adb push` into My Briefcase and its sync.
+- Still to be seen: Windows Update on a phone from 145 to 154; the button Let PC control phone... (does Settings scroll to
+  Wireless debugging?); Cut, Copy, Paste and Add Files... on a phone; a file dropped with the mouse on the Phone window;
+  the update progress of the PC app, which needs a version after 0.5.6.
+
 For the next time: phone app first (`node tools/release.mjs --publish 0.1.<build>`); for a new PC app raise its version,
 commit, `node tools/release-desktop.mjs` (publishes at once), commit `web/`, and release the build of that commit.
 
