@@ -159,6 +159,14 @@ test('strangers holding sockets open cannot keep the PC out', () => withPc(async
   idle.forEach((w) => w.terminate());
 }));
 
+test('too many requests in a minute are turned away, for that PC only', async () => {
+  const [a, b] = [id.sha256('rate a'), id.sha256('rate b')];
+  const answers = [];
+  for (let i = 0; i < 42; i++) answers.push((await post(a, 'challenge', {})).status);
+  assert.deepEqual(answers, [...Array(40).fill(200), 429, 429]);
+  assert.equal((await post(b, 'challenge', {})).status, 200);
+});
+
 test('nobody else can sign in as this PC', () => withPc(async ({ pcId, phone }) => {
   const WebSocket = require('ws');
   const thief = id.newKeys();

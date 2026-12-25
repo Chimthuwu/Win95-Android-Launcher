@@ -82,6 +82,8 @@ data can.
 
 ## Limits
 
+Each address gets 40 requests a minute per PC. The counts live in memory only.
+
 The PC must already be on (no wake-on-LAN). One phone at a time. Changing network reconnects from
 scratch, which takes a few seconds. One monitor at a time (Screen 1/2 steps through them), no sound, and
 Windows won't let it control the lock screen or UAC prompts.

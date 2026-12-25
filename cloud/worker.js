@@ -24,6 +24,8 @@ const MAX_DEVICES = 10;
 const CHALLENGE_MS = 60 * 1000;
 const ANSWER_MS = 15 * 1000;
 const PER_MINUTE = 40; // requests per caller address, per PC
+const MINUTE_MS = 60 * 1000;
+const MAX_CALLERS = 10000; // addresses counted at once, per PC
 const STALE_MS = 80 * 1000; // the PC pings every 30 s
 const TURN_TTL = 12 * 60 * 60;
 const STUN = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
@@ -70,7 +72,7 @@ export class Rendezvous {
     this.state = state;
     this.env = env;
     this.challenges = new Map(); // challenge -> expiry
-    this.rates = new Map(); // caller ip -> {from, count}
+    this.rates = new Map(); // caller ip -> {from, count}, oldest first
     this.waiting = new Map(); // request id -> {device, done}
     state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -90,11 +92,26 @@ export class Rendezvous {
     return until > Date.now();
   }
 
+  /**
+   * Counted in memory: this object handles all of its PC's requests, and Cloudflare drops it, counts
+   * and all, when nobody calls. Only minutes that are over are cleaned up, a few per request, which
+   * is more than a request can add. With every place taken by an address that is still being counted,
+   * a new one has to wait: forgetting one instead would let a crowd wipe an attacker's count.
+   */
   limited(ip) {
     const now = Date.now();
-    if (this.rates.size > 500) this.rates.clear();
+    const over = (r) => now - r.from > MINUTE_MS;
+    let look = 10;
+    for (const [other, r] of this.rates) {
+      if (!over(r) || look-- === 0) break; // the rest started later
+      this.rates.delete(other);
+    }
     let r = this.rates.get(ip);
-    if (!r || now - r.from > 60000) this.rates.set(ip, (r = { from: now, count: 0 }));
+    if (!r || over(r)) {
+      this.rates.delete(ip); // so that it goes to the end
+      if (this.rates.size >= MAX_CALLERS) return true;
+      this.rates.set(ip, (r = { from: now, count: 0 }));
+    }
     return ++r.count > PER_MINUTE;
   }
 
