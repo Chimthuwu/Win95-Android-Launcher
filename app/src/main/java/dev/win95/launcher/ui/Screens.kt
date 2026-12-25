@@ -1,5 +1,7 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.dismiss
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -70,7 +72,9 @@ fun LauncherApp(vm: LauncherViewModel) {
     }
     CompositionLocalProvider(LocalW95Theme provides uiTheme) {
         when (vm.screen) {
-            ScreenMode.Desktop -> DesktopScreen(vm)
+            ScreenMode.Desktop -> ProvideScreenReader(
+                Layer.top(vm.contextMenu != null, vm.startOpen, vm.startSub, vm.focusedId, vm.activeDesktopShown, vm.programsBarShown)
+            ) { DesktopScreen(vm) }
             ScreenMode.SafeToTurnOff -> SafeToTurnOffScreen(vm)
             ScreenMode.Booting -> BootScreen()
             ScreenMode.Dos -> DosScreen(vm)
@@ -81,23 +85,29 @@ fun LauncherApp(vm: LauncherViewModel) {
 @Composable
 private fun DesktopScreen(vm: LauncherViewModel) {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // What is under a menu or a dialog box isn't read. The taskbar stays: it switches windows.
+    val menu = vm.contextMenu != null
+    val covered = menu || vm.startOpen
+    val dialog = vm.windows.any { it.id == vm.focusedId && it.kind.isDialog }
     Column(Modifier.fillMaxSize().background(vm.wallpaper).imePadding()) {
         // "screen": everything above the taskbar. Menus and windows are layered inside it.
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val docked = vm.programsBarDocked
             val swipes = swipePlan(vm)
-            Row(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxSize().unread(covered || dialog || vm.activeDesktopShown || vm.programsBarShown).readerPane(null, order = 2f)) {
                 if (docked && vm.programsBar == ProgramsBar.Left) ProgramsBarStrip(vm, statusTop)
-                Desktop(vm, Modifier.weight(1f).fillMaxHeight().then(desktopSwipes(vm, swipes)))
+                Desktop(vm, Modifier.weight(1f).fillMaxHeight().then(desktopSwipes(vm, swipes)), swipeActions(vm, swipes))
                 if (docked && vm.programsBar == ProgramsBar.Right) ProgramsBarStrip(vm, statusTop)
             }
-            ProgramsBarPopout(vm, statusTop)
-            ActiveDesktopPopout(vm, statusTop, swipes)
-            WindowsLayer(vm, statusTop)
-            if (vm.startOpen) StartMenuLayer(vm, statusTop)
+            Box(Modifier.fillMaxSize().unread(covered || dialog).readerPane(null, order = 1f)) {
+                ProgramsBarPopout(vm, statusTop)
+                ActiveDesktopPopout(vm, statusTop, swipes)
+            }
+            WindowsLayer(vm, statusTop, Modifier.unread(covered).readerPane(null))
+            if (vm.startOpen) StartMenuLayer(vm, statusTop, Modifier.unread(menu))
             ContextMenuLayer(vm)
         }
-        Taskbar(vm)
+        Taskbar(vm, Modifier.unread(menu).readerPane(null, order = 3f))
     }
 }
 
@@ -181,6 +191,14 @@ private fun desktopSwipes(vm: LauncherViewModel, plan: SwipePlan): Modifier {
     }
 }
 
+/** The same two swipes, as actions on the desktop for screen readers. */
+private fun swipeActions(vm: LauncherViewModel, plan: SwipePlan): List<Pair<String, () -> Unit>> = buildList {
+    add("Open Active Desktop" to { if (!vm.activeDesktopShown) vm.toggleActiveDesktop() })
+    if (plan.drawerLeftward || plan.drawerRightward) {
+        add("Open Programs bar" to { vm.closeMenus(); vm.programsBarShown = true })
+    }
+}
+
 /** Swipe mode: the bar slides over the desktop; picking an app (or tapping away) puts it back. */
 @Composable
 private fun ProgramsBarPopout(vm: LauncherViewModel, statusTop: androidx.compose.ui.unit.Dp) {
@@ -214,9 +232,9 @@ private fun ProgramsBarPopout(vm: LauncherViewModel, statusTop: androidx.compose
                     )
                 }
             if (vm.programsBarFull) {
-                ProgramsBarPanel(vm, statusTop, modifier = hideSwipe, onPicked = { vm.programsBarShown = false })
+                ProgramsBarPanel(vm, statusTop, modifier = hideSwipe.semantics { dismiss { vm.programsBarShown = false; true } }, onPicked = { vm.programsBarShown = false })
             } else {
-                ProgramsBarStrip(vm, statusTop, modifier = hideSwipe, onPicked = { vm.programsBarShown = false })
+                ProgramsBarStrip(vm, statusTop, modifier = hideSwipe.semantics { dismiss { vm.programsBarShown = false; true } }, onPicked = { vm.programsBarShown = false })
             }
         }
     }
@@ -260,7 +278,7 @@ private fun ActiveDesktopPopout(
                     },
                 )
             }
-            ActiveDesktopPanel(vm, statusTop, modifier = hideSwipe, onPicked = { vm.activeDesktopShown = false })
+            ActiveDesktopPanel(vm, statusTop, modifier = hideSwipe.semantics { dismiss { vm.activeDesktopShown = false; true } }, onPicked = { vm.activeDesktopShown = false })
         }
     }
 }
@@ -271,6 +289,7 @@ private fun SafeToTurnOffScreen(vm: LauncherViewModel) {
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .readerItem(ReaderItem(role = null, clickLabel = "Turn on", onClick = { vm.wake() }))
             .pointerInput(Unit) { detectTapGestures { vm.wake() } },
         contentAlignment = Alignment.Center,
     ) {
@@ -407,7 +426,8 @@ private fun DosScreen(vm: LauncherViewModel) {
                             runCatching { focus.requestFocus() }
                         }
                     ),
-                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    modifier = Modifier.weight(1f).focusRequester(focus).semantics(mergeDescendants = true) { },
+                    decorationBox = { field -> FieldLabel("MS-DOS command", field) },
                 )
             }
         }

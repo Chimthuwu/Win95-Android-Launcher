@@ -3,8 +3,6 @@ package dev.win95.launcher.ui
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -54,8 +52,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import dev.win95.launcher.ProgramsMenuStyle
 import dev.win95.launcher.Visual
 import kotlin.math.roundToInt
@@ -91,6 +87,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
         Row(
             Modifier
                 .align(Alignment.BottomStart)
+                .readerPane("Start menu")
                 .onSizeChanged { mainWidth = it.width }
                 .bevel(raised = true)
                 .height(IntrinsicSize.Min)
@@ -124,7 +121,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
         val narrow = vm.programsMenuStyle != ProgramsMenuStyle.Wide
         if (sub != null) {
             Box(
-                Modifier.layout { measurable, c ->
+                Modifier.readerPane(null, order = 1f).layout { measurable, c ->
                     val placeable = measurable.measure(
                         c.copy(
                             minWidth = 0,
@@ -164,6 +161,9 @@ private fun StartRow(
         textSize = 17.sp,
         hasArrow = hasSub && !compact,
         highlighted = vm.startSub == key,
+        name = if (compact) label else null,
+        start = if (key == "programs") Layer.START else null,
+        state = if (!hasSub) null else if (vm.startSub == key) "Submenu open" else "Submenu closed",
         modifier = Modifier.onGloballyPositioned { tops[key] = it.positionInRoot().y },
         onClick = {
             if (hasSub) {
@@ -219,14 +219,15 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
             ),
             onDismiss = {},
             rowHeight = SUB_ROW,
+            layer = Layer.submenu(key),
         )
     }
 }
 
 @Composable
 private fun ProgramsMenu(vm: LauncherViewModel) {
-    Column(Modifier.bevel(raised = true).width(272.dp)) {
-        MenuRow("Windows Explorer", icon = Art.computer, iconSize = 28.dp, rowHeight = SUB_ROW) {
+    Column(Modifier.readerPane("Programs").bevel(raised = true).width(272.dp)) {
+        MenuRow("Windows Explorer", start = Layer.submenu("programs"), icon = Art.computer, iconSize = 28.dp, rowHeight = SUB_ROW) {
             vm.openWindow(WinKind.MyComputer)
         }
         MenuRow("MS-DOS Prompt", icon = Art.dos, iconSize = 28.dp, rowHeight = SUB_ROW) { vm.dosMode() }
@@ -243,8 +244,8 @@ private fun ProgramsMenu(vm: LauncherViewModel) {
 @Composable
 fun ProgramsBarStrip(vm: LauncherViewModel, topInset: Dp, modifier: Modifier = Modifier, onPicked: () -> Unit = {}) {
     val cell = (dev.win95.launcher.PROGRAMS_BAR_DP - 8f).dp
-    Column(modifier.width(cell + 8.dp).background(W95.Face).fillMaxHeight().bevel(raised = true).padding(top = topInset + 2.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)) {
-        IconCell("My Computer", cell, { VisualIcon(Visual.Art(Art.computer), 36.dp) }) {
+    Column(modifier.readerPane("Programs bar").width(cell + 8.dp).background(W95.Face).fillMaxHeight().bevel(raised = true).padding(top = topInset + 2.dp, start = 4.dp, end = 4.dp, bottom = 4.dp)) {
+        IconCell("My Computer", cell, { VisualIcon(Visual.Art(Art.computer), 36.dp) }, start = Layer.PROGRAMS_BAR) {
             onPicked()
             vm.openWindow(WinKind.MyComputer)
         }
@@ -270,6 +271,7 @@ fun ProgramsBarStrip(vm: LauncherViewModel, topInset: Dp, modifier: Modifier = M
 fun ProgramsBarPanel(vm: LauncherViewModel, topInset: Dp, modifier: Modifier = Modifier, onPicked: () -> Unit = {}) {
     Column(
         modifier
+            .readerPane("Programs bar")
             .fillMaxHeight()
             .fillMaxWidth(0.82f)
             .widthIn(max = 380.dp)
@@ -278,7 +280,7 @@ fun ProgramsBarPanel(vm: LauncherViewModel, topInset: Dp, modifier: Modifier = M
             .padding(top = topInset + 2.dp, start = 3.dp, end = 3.dp, bottom = 3.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().height(SUB_ROW).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+            Modifier.fillMaxWidth().height(SUB_ROW).press(start = Layer.PROGRAMS_BAR) {
                 onPicked()
                 vm.openWindow(WinKind.MyComputer)
             }.padding(horizontal = 8.dp),
@@ -302,6 +304,7 @@ private fun IconCell(
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     onLongPress: ((Offset) -> Unit)? = null,
+    start: String? = null,
     onTap: () -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
@@ -309,7 +312,9 @@ private fun IconCell(
         modifier
             .size(size)
             .background(if (pressed) LocalW95Theme.current.highlight else W95.Face)
-            .semantics { contentDescription = label }
+            .readerItem(
+                ReaderItem(name = label, clickLabel = "Open", onClick = onTap, onMenu = onLongPress?.let { f -> { f(Offset.Zero) } }, start = start)
+            )
             .pointerInput(label) {
                 detectTapGestures(
                     onPress = {
@@ -335,6 +340,13 @@ private fun ProgramRow(vm: LauncherViewModel, app: AppEntry, onPicked: () -> Uni
             .height(SUB_ROW)
             .background(if (pressed) LocalW95Theme.current.highlight else W95.Face)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .readerItem(
+                ReaderItem(
+                    clickLabel = "Open",
+                    onClick = { onPicked(); vm.launch(app) },
+                    onMenu = { vm.showContext(origin[0], vm.programMenu(app)) },
+                )
+            )
             .pointerInput(app.id) {
                 detectTapGestures(
                     onPress = {

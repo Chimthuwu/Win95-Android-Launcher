@@ -1,12 +1,15 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,11 +107,15 @@ fun MsgIcon.art(): PixelArt = when (this) {
     MsgIcon.Question -> Art.help
 }
 
+/** A box that is all about its one message: a screen reader starts with that, not with the title. */
+private val WinKind.startsAtText get() = this is WinKind.Message || this is WinKind.Delete || this is WinKind.FolderDelete
+
 /** All open windows, stacked in order (last = on top). Minimised ones are simply not drawn. */
 @Composable
 fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().padding(top = statusTop + 8.dp, bottom = 8.dp)) {
         val focused = vm.focusedId
+        val dialog = vm.windows.any { it.id == focused && it.kind.isDialog }
         for ((index, win) in vm.windows.toList().withIndex()) {
             key(win.id) {
                 // lives outside the `if` so a window keeps its position across minimise/restore
@@ -122,8 +129,11 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                         onClose = close,
                         onMinimize = { vm.minimizeWindow(win.id) },
                         onTitleDrag = { d -> offset += IntOffset(d.x.roundToInt(), d.y.roundToInt()) },
+                        onRaise = { vm.bringToFront(win.id) },
+                        startAt = if (win.kind.startsAtText) null else Layer.window(win.id),
                         modifier = Modifier
                             .align(Alignment.Center)
+                            .unread(dialog && win.id != focused)
                             .offset { offset }
                             .widthIn(max = 380.dp)
                             .fillMaxWidth(0.94f)
@@ -154,14 +164,14 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Solitaire -> SolitaireContent(vm)
                             WinKind.Notepad -> NotepadWindowContent(vm, close)
                             WinKind.ActiveDesktopProps -> ActiveDesktopPropsContent(vm, close)
-                            is WinKind.Message -> MessageContent(k, close)
+                            is WinKind.Message -> MessageContent(k, Layer.window(win.id), close)
                             is WinKind.Rename -> RenameContent(vm, File(k.path), close)
-                            is WinKind.Delete -> DeleteContent(vm, File(k.path), close)
+                            is WinKind.Delete -> DeleteContent(vm, File(k.path), Layer.window(win.id), close)
                             is WinKind.Folder -> FolderContent(vm, k.id)
                             is WinKind.FolderRename -> FolderRenameContent(vm, k.id, close)
                             is WinKind.FolderIcon -> FolderIconContent(vm, k.id, close)
                             is WinKind.FolderAdd -> FolderAddContent(vm, k.id, close)
-                            is WinKind.FolderDelete -> FolderDeleteContent(vm, k.id, close)
+                            is WinKind.FolderDelete -> FolderDeleteContent(vm, k.id, Layer.window(win.id), close)
                         }
                     }
                 }
@@ -175,11 +185,11 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun MessageContent(k: WinKind.Message, close: () -> Unit) {
+private fun MessageContent(k: WinKind.Message, layer: String, close: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
         PixelIcon(k.icon.art(), 40.dp)
         Spacer(Modifier.width(14.dp))
-        W95Text(k.text, maxLines = 14, modifier = Modifier.weight(1f))
+        W95Text(k.text, maxLines = 14, modifier = Modifier.weight(1f).readerStart(layer))
     }
     Spacer(Modifier.height(8.dp))
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -221,19 +231,20 @@ private fun MyComputerContent(vm: LauncherViewModel) {
     var choosing by remember { mutableStateOf(false) }
     var fileMenu by remember { mutableStateOf(false) }
 
+    ReturnFocus(fileMenu)
     Box {
         Column {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(
                     Modifier
                         .background(if (fileMenu) LocalW95Theme.current.highlight else Color.Transparent)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        .press(clickLabel = if (fileMenu) "Close menu" else "Open menu") {
                             fileMenu = !fileMenu
                         }
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) { W95Text("File", size = 13.sp, color = if (fileMenu) W95.White else W95.Black) }
                 listOf("Edit", "View", "Help").forEach {
-                    Box(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) { W95Text(it, size = 13.sp) }
+                    Box(Modifier.unread().padding(horizontal = 6.dp, vertical = 2.dp)) { W95Text(it, size = 13.sp) } // for show
                 }
             }
             if (choosing) {
@@ -311,6 +322,21 @@ private fun AppItem(vm: LauncherViewModel, app: AppEntry, choosing: Boolean, che
         Modifier
             .width(84.dp)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .readerItem(
+                ReaderItem(
+                    role = if (choosing) Role.Checkbox else Role.Button,
+                    clickLabel = if (choosing) null else "Open",
+                    onClick = {
+                        when {
+                            !choosing -> vm.launch(app)
+                            checked -> vm.removeShortcut(app.id)
+                            else -> vm.addShortcut(app.id)
+                        }
+                    },
+                    onMenu = if (choosing) null else ({ vm.showContext(origin[0] + Offset(40f, 40f), vm.programMenu(app)) }),
+                )
+            )
+            .then(if (choosing) Modifier.semantics { toggleableState = ToggleableState(checked) } else Modifier)
             .pointerInput(app.id, choosing, checked) {
                 detectTapGestures(
                     onTap = {
@@ -336,7 +362,7 @@ private fun AppItem(vm: LauncherViewModel, app: AppEntry, choosing: Boolean, che
                         .size(18.dp)
                         .bevel(raised = false, thin = true, fill = W95.White),
                     contentAlignment = Alignment.Center,
-                ) { if (checked) W95Text("✓", size = 13.sp, bold = true) }
+                ) { if (checked) W95Text("✓", size = 13.sp, bold = true, modifier = Modifier.unread()) }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -349,7 +375,7 @@ private fun ComputerItem(label: String, art: PixelArt, onClick: () -> Unit) {
     Column(
         Modifier
             .width(92.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+            .press(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         PixelIcon(art, 40.dp)
@@ -386,11 +412,11 @@ private fun ActiveDesktopPropsContent(vm: LauncherViewModel, close: () -> Unit) 
                     onChange = { on -> vm.setActiveModuleEnabled(state.module, on) },
                     modifier = Modifier.weight(1f),
                 )
-                W95Button(onClick = { vm.moveActiveModule(state.module, true) }, minWidth = 40.dp) {
+                W95Button(onClick = { vm.moveActiveModule(state.module, true) }, minWidth = 40.dp, name = "Move ${state.module.label} up") {
                     W95Text("Up", size = 11.sp)
                 }
                 Spacer(Modifier.width(4.dp))
-                W95Button(onClick = { vm.moveActiveModule(state.module, false) }, minWidth = 40.dp) {
+                W95Button(onClick = { vm.moveActiveModule(state.module, false) }, minWidth = 40.dp, name = "Move ${state.module.label} down") {
                     W95Text("Down", size = 11.sp)
                 }
             }
@@ -421,7 +447,7 @@ private fun MenuStripLabel(label: String, open: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .background(if (open) LocalW95Theme.current.highlight else Color.Transparent)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .press(clickLabel = if (open) "Close menu" else "Open menu", onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         W95Text(label, size = 12.sp, color = if (open) W95.White else W95.Black)
@@ -432,6 +458,7 @@ private fun MenuStripLabel(label: String, open: Boolean, onClick: () -> Unit) {
 @Composable
 private fun NotepadWindowContent(vm: LauncherViewModel, close: () -> Unit) {
     var fileMenu by remember { mutableStateOf(false) }
+    ReturnFocus(fileMenu)
     Box {
         Column {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
@@ -453,7 +480,8 @@ private fun NotepadWindowContent(vm: LauncherViewModel, close: () -> Unit) {
                         fontFamily = W95.Font,
                     ),
                     cursorBrush = SolidColor(W95.Black),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().semantics(mergeDescendants = true) { },
+                    decorationBox = { field -> FieldLabel("Note", field) },
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -505,9 +533,9 @@ private fun RunContent(vm: LauncherViewModel, close: () -> Unit) {
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        W95Text("Open:")
+        W95Text("Open:", modifier = Modifier.unread())
         Spacer(Modifier.width(8.dp))
-        W95TextField(text, { text = it }, Modifier.weight(1f), onDone = { go() })
+        W95TextField(text, { text = it }, Modifier.weight(1f), onDone = { go() }, label = "Open")
     }
     Spacer(Modifier.height(12.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
@@ -530,9 +558,9 @@ private fun FindContent(vm: LauncherViewModel) {
         if (query.isBlank()) vm.apps else vm.apps.filter { it.label.contains(query.trim(), ignoreCase = true) }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        W95Text("Named:")
+        W95Text("Named:", modifier = Modifier.unread())
         Spacer(Modifier.width(8.dp))
-        W95TextField(query, { query = it }, Modifier.weight(1f))
+        W95TextField(query, { query = it }, Modifier.weight(1f), label = "Program name")
     }
     Spacer(Modifier.height(8.dp))
     Box(Modifier.fillMaxWidth().height(230.dp).bevel(raised = false, fill = W95.White)) {
@@ -542,7 +570,7 @@ private fun FindContent(vm: LauncherViewModel) {
                     Modifier
                         .fillMaxWidth()
                         .height(42.dp)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        .press {
                             vm.launch(app)
                         }
                         .padding(horizontal = 6.dp),
@@ -613,9 +641,9 @@ private fun DateTimeContent(close: () -> Unit) {
     val days = month.lengthOfMonth()
     val monthName = month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
 
-    W95Text("$monthName ${month.year}", bold = true, modifier = Modifier.padding(bottom = 6.dp))
+    W95Text("$monthName ${month.year}", bold = true, modifier = Modifier.padding(bottom = 6.dp).semantics { heading() })
     Column(Modifier.fillMaxWidth().bevel(raised = false, fill = W95.White).padding(6.dp)) {
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().unread()) {
             listOf("S", "M", "T", "W", "T", "F", "S").forEach {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { W95Text(it, bold = true, size = 13.sp) }
             }
@@ -633,7 +661,12 @@ private fun DateTimeContent(close: () -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         if (day in 1..days) {
-                            W95Text(day.toString(), size = 13.sp, color = if (isToday) W95.White else W95.Black)
+                            W95Text(
+                                day.toString(),
+                                size = 13.sp,
+                                color = if (isToday) W95.White else W95.Black,
+                                modifier = Modifier.readAs(dayWords(month.atDay(day), today)),
+                            )
                         }
                     }
                 }

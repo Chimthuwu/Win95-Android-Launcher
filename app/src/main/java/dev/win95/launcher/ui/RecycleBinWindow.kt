@@ -76,6 +76,9 @@ private fun BinRow(vm: LauncherViewModel, item: RecycleBin.Item) {
             .fillMaxWidth()
             .height(44.dp)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .readerItem(
+                ReaderItem(clickLabel = "Show menu", onClick = { vm.showContext(origin[0] + Offset(40f, 40f), vm.files.binItemMenu(item)) })
+            )
             .pointerInput(item.id) {
                 detectTapGestures(
                     onTap = { at -> vm.showContext(origin[0] + at, vm.files.binItemMenu(item)) },

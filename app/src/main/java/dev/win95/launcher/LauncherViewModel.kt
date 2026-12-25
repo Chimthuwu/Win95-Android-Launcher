@@ -1163,6 +1163,18 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
+    /**
+     * Moves an icon one cell, trading places like [dropIcon] but never into a folder or the Recycle Bin:
+     * those have menu commands. Returns its new cell, or null at the edge.
+     */
+    fun moveIcon(id: String, dCol: Int, dRow: Int): Pair<Int, Int>? {
+        val moved = DesktopGrid.step(desktop.toList(), id, dCol, dRow, gridCols, gridRows) ?: return null
+        desktop.clear()
+        desktop.addAll(moved)
+        persist()
+        return moved.first { it.id == id }.let { it.col to it.row }
+    }
+
     // ------------------------------------------------------------------ folders
 
     fun folderOf(id: String): DesktopFolder? = folders.firstOrNull { it.id == id }

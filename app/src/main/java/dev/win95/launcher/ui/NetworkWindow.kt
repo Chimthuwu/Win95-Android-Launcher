@@ -1,8 +1,9 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -81,6 +82,7 @@ internal fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
             vm.wakeName?.let { WakeContent(vm, it) }
             PickPc(vm)
         }
+        Announce(vm.linkError)
         vm.linkError?.let {
             Spacer(Modifier.height(6.dp))
             W95Text(it, size = 13.sp, color = Color(0xFFB00000), maxLines = 4)
@@ -100,14 +102,16 @@ internal fun NetworkContent(vm: LauncherViewModel, close: () -> Unit) {
 private fun BridgeStatus(vm: LauncherViewModel) {
     val state = vm.bridgeState
     val text = when (state) {
-        BridgeState.ON -> return
-        BridgeState.OFF -> vm.bridgeError?.takeIf { it != vm.linkError } ?: return
+        BridgeState.ON -> null
+        BridgeState.OFF -> vm.bridgeError?.takeIf { it != vm.linkError }
         BridgeState.WAITING -> "Disconnected. Reconnects when the phone is back on your Wi-Fi."
         BridgeState.OTHER_NETWORK -> "Disconnected: this is a different network. Reconnects when the phone is back on your own."
         BridgeState.RECONNECTING -> "Reconnecting..."
         BridgeState.STOPPED -> "Disconnected: couldn't reconnect to your PC. Check that Win95 Launcher Bridge is running on it, or choose Use here if this is your own Wi-Fi."
         BridgeState.UNSURE -> "Disconnected. This looks like your Wi-Fi, but the phone can't be sure. Use the PC connection here?"
     }
+    Announce(text)
+    if (text == null) return
     W95Text(text, size = 13.sp, color = if (state == BridgeState.OFF) Color(0xFFB00000) else W95.Black, maxLines = 4)
     if (state != BridgeState.OFF) {
         Spacer(Modifier.height(6.dp))
@@ -182,6 +186,7 @@ private fun WakeContent(vm: LauncherViewModel, name: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         W95Button(onClick = { vm.wakePc() }, minWidth = 0.dp) { W95Text("Wake up $name") }
     }
+    Announce(vm.wakeNote)
     vm.wakeNote?.let {
         Spacer(Modifier.height(4.dp))
         W95Text(it, size = 13.sp, maxLines = 3)
@@ -238,6 +243,7 @@ private fun PickPc(vm: LauncherViewModel) {
     W95Button(onClick = { scan() }, enabled = !vm.linking, isDefault = true, modifier = Modifier.fillMaxWidth()) {
         W95Text(if (vm.linking) "Connecting..." else "Scan QR code")
     }
+    Announce(scanError)
     scanError?.let {
         Spacer(Modifier.height(4.dp))
         W95Text(it, size = 13.sp, color = Color(0xFFB00000), maxLines = 3)
@@ -269,9 +275,10 @@ private fun PickPc(vm: LauncherViewModel) {
                     Modifier
                         .fillMaxWidth()
                         .background(if (picked) LocalW95Theme.current.highlight else W95.White)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        .press(role = Role.RadioButton) {
                             address = value
                         }
+                        .semantics { selected = picked }
                         .padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -283,10 +290,10 @@ private fun PickPc(vm: LauncherViewModel) {
         }
     }
     Spacer(Modifier.height(8.dp))
-    W95Text("Address:", size = 13.sp)
-    W95TextField(address, { address = it }, Modifier.fillMaxWidth())
+    W95Text("Address:", size = 13.sp, modifier = Modifier.unread())
+    W95TextField(address, { address = it }, Modifier.fillMaxWidth(), label = "PC address")
     Spacer(Modifier.height(6.dp))
-    W95Text("Pairing code shown on the PC:", size = 13.sp)
+    W95Text("Pairing code shown on the PC:", size = 13.sp, modifier = Modifier.unread())
     // Always capitals, and the dashes appear by themselves.
     W95TextField(
         code,
@@ -298,6 +305,7 @@ private fun PickPc(vm: LauncherViewModel) {
             keyboardType = KeyboardType.Ascii,
         ),
         visual = CodeDashes,
+        label = "Pairing code shown on the PC",
     )
     Spacer(Modifier.height(10.dp))
 
@@ -343,7 +351,7 @@ private fun BrowserBridge(vm: LauncherViewModel) {
             W95Text("Any browser on a PC on this Wi-Fi", size = 12.sp, color = W95.Shadow, maxLines = 2)
             Spacer(Modifier.height(8.dp))
             W95Text("Pairing code", size = 12.sp, color = W95.Shadow)
-            W95Text(vm.bridgeToken, size = 22.sp, bold = true)
+            W95Text(vm.bridgeToken, size = 22.sp, bold = true, modifier = Modifier.readAs(spelled(vm.bridgeToken)))
             Spacer(Modifier.height(8.dp))
             W95Text(
                 if (vm.bridgeClients == 0) "No PC connected." else "${vm.bridgeClients} PC connected.",
@@ -355,7 +363,7 @@ private fun BrowserBridge(vm: LauncherViewModel) {
         Spacer(Modifier.height(4.dp))
         var name by remember { mutableStateOf(vm.aliasName) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            W95TextField(name, { name = it }, Modifier.weight(1f), onDone = { vm.setAlias(name) })
+            W95TextField(name, { name = it }, Modifier.weight(1f), onDone = { vm.setAlias(name) }, label = "Name for this phone")
             Spacer(Modifier.width(4.dp))
             W95Text(".local")
             Spacer(Modifier.width(6.dp))

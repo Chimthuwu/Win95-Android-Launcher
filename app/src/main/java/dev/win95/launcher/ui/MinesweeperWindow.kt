@@ -69,7 +69,7 @@ fun MinesweeperContent(vm: LauncherViewModel) {
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
         for (level in MineLevel.entries) {
-            W95Button(onClick = { games.newMines(level) }, isDefault = field.level == level, minWidth = 0.dp) {
+            W95Button(onClick = { games.newMines(level) }, isDefault = field.level == level, chosen = field.level == level, minWidth = 0.dp) {
                 W95Text(level.label, size = 12.sp)
             }
         }
@@ -80,12 +80,12 @@ fun MinesweeperContent(vm: LauncherViewModel) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Counter(field.minesLeft)
-        W95Button(onClick = { games.newMines() }, minWidth = 40.dp) { Face(field.status) }
+        Counter("mines left", field.minesLeft)
+        W95Button(onClick = { games.newMines() }, minWidth = 40.dp, name = "New game") { Face(field.status) }
         W95Button(onClick = { flagging = !flagging }, isDefault = flagging, minWidth = 40.dp) {
             W95Text(if (flagging) "Flag: ON" else "Flag: off", size = 12.sp, bold = flagging)
         }
-        Counter(field.seconds)
+        Counter("seconds", field.seconds)
     }
     Spacer(Modifier.height(6.dp))
     Box(
@@ -99,6 +99,7 @@ fun MinesweeperContent(vm: LauncherViewModel) {
         Canvas(
             Modifier
                 .size(CELL * field.cols, CELL * field.rows)
+                .readAs("Minesweeper board. It can't be played with a screen reader yet.")
                 .pointerInput(field) {
                     val cellAt = { at: Offset ->
                         val c = (at.x / CELL.toPx()).toInt().coerceIn(0, field.cols - 1)
@@ -131,8 +132,8 @@ fun MinesweeperContent(vm: LauncherViewModel) {
 }
 
 @Composable
-private fun Counter(value: Int) {
-    Box(Modifier.background(Color.Black).padding(horizontal = 6.dp, vertical = 2.dp)) {
+private fun Counter(name: String, value: Int) {
+    Box(Modifier.readAs("$value $name").background(Color.Black).padding(horizontal = 6.dp, vertical = 2.dp)) {
         W95Text(value.coerceIn(-99, 999).toString().padStart(3, '0'), size = 20.sp, bold = true, color = Color.Red)
     }
 }

@@ -62,6 +62,15 @@ object DesktopGrid {
         }
     }
 
+    /** [id] one cell further, trading places like [drop]; null at the edge of the grid. */
+    fun step(slots: List<DesktopSlot>, id: String, dCol: Int, dRow: Int, cols: Int, rows: Int): List<DesktopSlot>? {
+        val from = slots.firstOrNull { it.id == id } ?: return null
+        val col = from.col + dCol
+        val row = from.row + dRow
+        if (col !in 0 until cols || row !in 0 until rows) return null
+        return drop(slots, id, col, row, cols, rows)
+    }
+
     /**
      * Moves [slots] from a prevCols x prevRows grid onto a cols x rows one. Icons get the place they
      * had last time this size was used ([saved]); others are mapped across proportionally, with icons

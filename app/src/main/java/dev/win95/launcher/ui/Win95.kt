@@ -1,9 +1,19 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -182,6 +192,10 @@ fun W95Button(
     enabled: Boolean = true,
     isDefault: Boolean = false,
     minWidth: Dp = 84.dp,
+    /** What a screen reader says, for buttons whose content isn't words. */
+    name: String? = null,
+    /** For a button that is one choice of several: whether it is the chosen one. */
+    chosen: Boolean? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -192,13 +206,17 @@ fun W95Button(
             .defaultMinSize(minWidth = minWidth, minHeight = 34.dp)
             .then(if (isDefault) Modifier.border(1.dp, W95.Black) else Modifier)
             .padding(1.dp)
-            .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+            .press(source, enabled, role = if (chosen != null) Role.RadioButton else Role.Button, onClick = onClick)
+            .semantics {
+                if (name != null) contentDescription = name
+                if (chosen != null) selected = chosen
+            }
             .bevel(raised = !down)
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.offset(x = if (down) 1.dp else 0.dp, y = if (down) 1.dp else 0.dp),
+            Modifier.offset(x = if (down) 1.dp else 0.dp, y = if (down) 1.dp else 0.dp).unread(name != null),
             contentAlignment = Alignment.Center,
             content = content,
         )
@@ -213,6 +231,8 @@ fun W95TextField(
     onDone: (() -> Unit)? = null,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     visual: VisualTransformation = VisualTransformation.None,
+    /** What the field is for, said by screen readers along with what is in it. */
+    label: String? = null,
 ) {
     Box(modifier.bevel(raised = false, fill = W95.White).padding(horizontal = 4.dp, vertical = 7.dp)) {
         BasicTextField(
@@ -224,8 +244,18 @@ fun W95TextField(
             keyboardOptions = keyboard.copy(imeAction = ImeAction.Done),
             visualTransformation = visual,
             keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { },
+            decorationBox = { field -> FieldLabel(label, field) },
         )
+    }
+}
+
+/** A text field's inside with an unseen label. (A description on the field itself would hide its text.) */
+@Composable
+fun FieldLabel(label: String?, field: @Composable () -> Unit) {
+    Box(propagateMinConstraints = true) {
+        field()
+        if (label != null) Box(Modifier.matchParentSize().semantics { text = AnnotatedString(label) })
     }
 }
 
@@ -234,7 +264,7 @@ fun W95Radio(selected: Boolean, label: String, onSelect: () -> Unit, modifier: M
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect() }
+            .selectable(selected, remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton) { onSelect() }
             .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -254,8 +284,8 @@ fun W95Checkbox(checked: Boolean, label: String, onChange: (Boolean) -> Unit, mo
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                onChange(!checked)
+            .toggleable(checked, remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) {
+                onChange(it)
             }
             .padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -287,11 +317,15 @@ fun W95Window(
     onMinimize: () -> Unit,
     onTitleDrag: (Offset) -> Unit,
     modifier: Modifier = Modifier,
+    /** Brings a window that isn't [active] to the front, for screen readers. */
+    onRaise: () -> Unit = {},
+    /** Where a screen reader starts when the window opens: its title, unless the content has a better place. */
+    startAt: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentDrag by rememberUpdatedState(onTitleDrag)
     val theme = LocalW95Theme.current
-    Column(modifier.bevel(raised = true).padding(1.dp)) {
+    Column(modifier.readerPane(title, order = if (active) 0f else 1f).bevel(raised = true).padding(1.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -312,12 +346,20 @@ fun W95Window(
         ) {
             PixelIcon(icon, 20.dp)
             Spacer(Modifier.width(6.dp))
-            W95Text(title, color = W95.White, bold = true, modifier = Modifier.weight(1f))
-            TitleButton(onMinimize) {
+            W95Text(
+                title,
+                color = W95.White,
+                bold = true,
+                modifier = Modifier.weight(1f).readerStart(startAt).semantics {
+                    heading()
+                    if (!active) onClick("Bring to front") { onRaise(); true }
+                },
+            )
+            TitleButton("Minimize", onMinimize) {
                 Box(Modifier.offset(y = 4.dp).size(width = 10.dp, height = 3.dp).background(W95.Black))
             }
             Spacer(Modifier.width(2.dp))
-            TitleButton(onClose) {
+            TitleButton("Close", onClose) {
                 Canvas(Modifier.size(10.dp)) {
                     val s = 2.dp.toPx()
                     drawLine(W95.Black, Offset(0f, 0f), Offset(size.width, size.height), s)
@@ -325,18 +367,20 @@ fun W95Window(
                 }
             }
         }
-        Column(Modifier.padding(8.dp), content = content)
+        // Only the window in front is read past its title: the others are mostly covered by it.
+        Column(Modifier.unread(!active).padding(8.dp), content = content)
     }
 }
 
 @Composable
-private fun TitleButton(onClick: () -> Unit, glyph: @Composable () -> Unit) {
+private fun TitleButton(name: String, onClick: () -> Unit, glyph: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Box(
         Modifier
             .size(width = 30.dp, height = 26.dp)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .press(source, onClick = onClick)
+            .semantics { contentDescription = name }
             .bevel(raised = !pressed),
         contentAlignment = Alignment.Center,
     ) { glyph() }
@@ -380,6 +424,11 @@ fun MenuRow(
     enabled: Boolean = true,
     hasArrow: Boolean = false,
     highlighted: Boolean = false,
+    /** What a screen reader says instead of [label], and the state it adds. */
+    name: String? = null,
+    state: String? = null,
+    /** The [Layer] that starts here. */
+    start: String? = null,
     onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -396,7 +445,11 @@ fun MenuRow(
             .fillMaxWidth()
             .height(rowHeight)
             .background(if (hot) highlightColor else W95.Face)
-            .clickable(interactionSource = source, indication = null, enabled = enabled, onClick = onClick)
+            .press(source, enabled, start = start, onClick = onClick)
+            .semantics {
+                if (name != null) contentDescription = name
+                if (state != null) stateDescription = state
+            }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -419,8 +472,11 @@ fun W95MenuList(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     rowHeight: Dp = 40.dp,
+    /** The [Layer] this menu is; null for a menu inside a window. */
+    layer: String? = null,
 ) {
-    Column(modifier.width(IntrinsicSize.Max).defaultMinSize(minWidth = 190.dp).bevel(raised = true)) {
+    val first = entries.firstOrNull { it is MenuItem && it.enabled }
+    Column(modifier.readerPane("Menu", order = -1f).width(IntrinsicSize.Max).defaultMinSize(minWidth = 190.dp).bevel(raised = true)) {
         for (e in entries) {
             when (e) {
                 is MenuItem -> MenuRow(
@@ -429,6 +485,7 @@ fun W95MenuList(
                     rowHeight = rowHeight,
                     bold = e.bold,
                     enabled = e.enabled,
+                    start = if (e === first) layer ?: START_NOW else null,
                     onClick = {
                         onDismiss()
                         e.onClick()

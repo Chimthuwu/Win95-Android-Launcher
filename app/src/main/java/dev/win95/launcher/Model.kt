@@ -61,6 +61,14 @@ sealed interface Visual {
 enum class MsgIcon { Info, Warning, Error, Question }
 
 sealed class WinKind(val title: String) {
+    /** Boxes that ask or tell something: a screen reader stays in them until they are answered. */
+    val isDialog: Boolean
+        get() = when (this) {
+            Run, ShutDown, SetHome, Update,
+            is Message, is Rename, is Delete, is FolderRename, is FolderIcon, is FolderAdd, is FolderDelete -> true
+            else -> false
+        }
+
     data object MyComputer : WinKind("My Computer")
     data object Display : WinKind("Display Properties")
     data object Run : WinKind("Run")

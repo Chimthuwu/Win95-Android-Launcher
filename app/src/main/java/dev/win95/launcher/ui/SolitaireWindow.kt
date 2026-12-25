@@ -112,6 +112,7 @@ fun SolitaireContent(vm: LauncherViewModel) {
     Spacer(Modifier.height(6.dp))
     Canvas(
         Modifier
+            .readAs("Solitaire table. It can't be played with a screen reader yet.")
             .fillMaxWidth()
             .height(boardHeight)
             .bevel(raised = false, fill = Color(0xFF008000))

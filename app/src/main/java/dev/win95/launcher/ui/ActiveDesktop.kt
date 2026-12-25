@@ -2,6 +2,9 @@
 
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -12,7 +15,6 @@ import android.net.NetworkCapabilities
 import android.net.TrafficStats
 import android.os.BatteryManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -98,6 +100,7 @@ fun ActiveDesktopPanel(
     val theme = LocalW95Theme.current
     Column(
         modifier
+            .readerPane("Active Desktop")
             .fillMaxHeight()
             .fillMaxWidth(0.88f)
             .widthIn(max = 420.dp)
@@ -117,10 +120,10 @@ fun ActiveDesktopPanel(
         ) {
             PixelIcon(Art.programs, 13.dp)
             Spacer(Modifier.width(4.dp))
-            W95Text("Active Desktop", color = W95.White, bold = true, size = 12.sp, modifier = Modifier.weight(1f))
-            MiniTitleButton("Props") { vm.openWindow(WinKind.ActiveDesktopProps) }
+            W95Text("Active Desktop", color = W95.White, bold = true, size = 12.sp, modifier = Modifier.weight(1f).readerStart(Layer.ACTIVE_DESKTOP).semantics { heading() })
+            MiniTitleButton("Props", "Active Desktop Properties") { vm.openWindow(WinKind.ActiveDesktopProps) }
             Spacer(Modifier.width(2.dp))
-            MiniTitleButton("X") { onPicked() }
+            MiniTitleButton("X", "Close Active Desktop") { onPicked() }
         }
         MenuSeparatorLine()
 
@@ -169,8 +172,8 @@ private fun ActiveModuleCard(vm: LauncherViewModel, state: ActiveModuleState, on
         ) {
             PixelIcon(artOf(state.module), 11.dp)
             Spacer(Modifier.width(4.dp))
-            W95Text(state.module.label, color = W95.White, bold = true, size = 11.sp, modifier = Modifier.weight(1f))
-            MiniTitleButton(if (state.collapsed) "+" else "-") {
+            W95Text(state.module.label, color = W95.White, bold = true, size = 11.sp, modifier = Modifier.weight(1f).semantics { heading() })
+            MiniTitleButton(if (state.collapsed) "+" else "-", (if (state.collapsed) "Unfold " else "Fold ") + state.module.label) {
                 vm.setActiveModuleCollapsed(state.module, !state.collapsed)
             }
         }
@@ -206,18 +209,19 @@ private fun artOf(module: ActiveModule): PixelArt = when (module) {
 
 /** A small bevelled title-bar button (Props, close, fold). 24x18dp: small, but an easy touch. */
 @Composable
-private fun MiniTitleButton(label: String, onClick: () -> Unit) {
+private fun MiniTitleButton(label: String, name: String, onClick: () -> Unit) {
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     Box(
         Modifier
             .widthIn(min = 24.dp)
             .height(18.dp)
-            .clickable(interactionSource = interactions, indication = null, onClick = onClick)
+            .press(interactions, onClick = onClick)
+            .semantics { contentDescription = name }
             .bevel(raised = !pressed),
         contentAlignment = Alignment.Center,
     ) {
-        W95Text(label, size = 10.sp, bold = true)
+        W95Text(label, size = 10.sp, bold = true, modifier = Modifier.unread())
     }
 }
 
@@ -226,6 +230,7 @@ private fun MiniTitleButton(label: String, onClick: () -> Unit) {
 private fun StatusLine(label: String, value: String) {
     Row(
         Modifier
+            .semantics(mergeDescendants = true) { }
             .fillMaxWidth()
             .bevel(raised = false, thin = true, fill = W95.White)
             .padding(horizontal = 4.dp, vertical = 3.dp),
@@ -242,7 +247,7 @@ private fun MenuWord(label: String, open: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .background(if (open) LocalW95Theme.current.highlight else Color.Transparent)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .press(clickLabel = if (open) "Close menu" else "Open menu", onClick = onClick)
             .padding(horizontal = 5.dp, vertical = 2.dp),
     ) {
         W95Text(label, size = 11.sp, color = if (open) W95.White else W95.Black)
@@ -294,6 +299,13 @@ private fun QuickLaunchCell(vm: LauncherViewModel, app: AppEntry, onPicked: () -
         Modifier
             .width(58.dp)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .readerItem(
+                ReaderItem(
+                    clickLabel = "Open",
+                    onClick = { onPicked(); vm.launch(app) },
+                    onMenu = { vm.showContext(origin[0] + Offset(40f, 40f), vm.quickMenu(app)) },
+                )
+            )
             .pointerInput(app.id) {
                 detectTapGestures(
                     onTap = {
@@ -329,7 +341,7 @@ private fun RecentBody(vm: LauncherViewModel, onPicked: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .height(26.dp)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    .press {
                         onPicked()
                         vm.launch(app)
                     },
@@ -424,16 +436,16 @@ private fun MediaPlayerBody() {
         }
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-            W95Button(onClick = { MediaSessions.previous() }, enabled = MediaSessions.canPrev, minWidth = 42.dp) {
+            W95Button(onClick = { MediaSessions.previous() }, enabled = MediaSessions.canPrev, minWidth = 42.dp, name = "Previous track") {
                 W95Text("|<", size = 12.sp, color = if (MediaSessions.canPrev) W95.Black else W95.Shadow)
             }
-            W95Button(onClick = { MediaSessions.playPause() }, isDefault = true, minWidth = 42.dp) {
+            W95Button(onClick = { MediaSessions.playPause() }, isDefault = true, minWidth = 42.dp, name = if (MediaSessions.playing) "Pause" else "Play") {
                 W95Text(if (MediaSessions.playing) "II" else ">", size = 12.sp, bold = true)
             }
             if (MediaSessions.canStop) {
-                W95Button(onClick = { MediaSessions.stop() }, minWidth = 42.dp) { W95Text("[]", size = 12.sp) }
+                W95Button(onClick = { MediaSessions.stop() }, minWidth = 42.dp, name = "Stop") { W95Text("[]", size = 12.sp) }
             }
-            W95Button(onClick = { MediaSessions.next() }, enabled = MediaSessions.canNext, minWidth = 42.dp) {
+            W95Button(onClick = { MediaSessions.next() }, enabled = MediaSessions.canNext, minWidth = 42.dp, name = "Next track") {
                 W95Text(">|", size = 12.sp, color = if (MediaSessions.canNext) W95.Black else W95.Shadow)
             }
         }
@@ -470,6 +482,10 @@ private fun SeekBar(media: MediaSessions) {
             .fillMaxWidth()
             .height(14.dp)
             .bevel(raised = false, thin = true, fill = W95.Black)
+            .semantics {
+                val length = media.durationMs
+                slider("Position in track", nowMs.toFloat(), length.toFloat(), 20) { to -> media.seekTo(to.toLong().coerceIn(0, length)) }
+            }
             .pointerInput(media.durationMs) {
                 detectTapGestures { at ->
                     val w = size.width
@@ -499,13 +515,14 @@ private fun VolumeSlider() {
         vol = v.toFloat()
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        W95Text("Vol", size = 10.sp, bold = true)
+        W95Text("Vol", size = 10.sp, bold = true, modifier = Modifier.unread())
         Spacer(Modifier.width(6.dp))
         Box(
             Modifier
                 .weight(1f)
                 .height(14.dp)
                 .bevel(raised = false, thin = true, fill = W95.Black)
+                .semantics { slider("Volume", vol, max.toFloat(), max) { setVolume(it / max) } }
                 .pointerInput(max) {
                     detectTapGestures { at -> setVolume(at.x / size.width) }
                 }
@@ -547,7 +564,8 @@ private fun NotepadBody(vm: LauncherViewModel, onPicked: () -> Unit) {
                 onValueChange = { vm.setNotepad(it) },
                 textStyle = TextStyle(color = W95.Black, fontSize = 12.sp, fontFamily = W95.Font),
                 cursorBrush = SolidColor(W95.Black),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().semantics(mergeDescendants = true) { },
+                decorationBox = { field -> FieldLabel("Note", field) },
             )
         }
         if (fileMenu) {
@@ -605,10 +623,10 @@ private fun SysMonBody() {
     }
     Column(Modifier.fillMaxWidth()) {
         val b = battery
-        MeterRow("Battery", b?.text ?: "Unknown", b?.frac ?: 0f)
+        MeterRow("Battery", b?.text ?: "Unknown", b?.frac ?: 0f, b?.words)
         MeterRow("Memory", memoryText, memoryFrac)
         MeterRow("Drive C:", driveText, driveFrac)
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.semantics(mergeDescendants = true) { }.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             W95Text("Network", size = 10.sp, bold = true, modifier = Modifier.width(48.dp))
             W95Text(network, size = 10.sp, maxLines = 1, modifier = Modifier.weight(1f))
         }
@@ -616,7 +634,7 @@ private fun SysMonBody() {
 }
 
 /** One battery reading: its fraction and label. */
-private data class BatteryReadout(val frac: Float, val text: String)
+private data class BatteryReadout(val frac: Float, val text: String, val words: String)
 
 private fun batteryInfo(ctx: Context): BatteryReadout? {
     return try {
@@ -626,7 +644,7 @@ private fun batteryInfo(ctx: Context): BatteryReadout? {
         val status = intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val pct = if (level >= 0 && scale > 0) level * 100 / scale else -1
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-        if (pct < 0) null else BatteryReadout(pct / 100f, "$pct%${if (charging) " chg" else ""}")
+        if (pct < 0) null else BatteryReadout(pct / 100f, "$pct%${if (charging) " chg" else ""}", batteryWords(pct, charging).orEmpty())
     } catch (_: Exception) {
         null
     }
@@ -652,10 +670,10 @@ private fun networkText(ctx: Context, rxBytes: Long, txBytes: Long): String {
 
 /** Label, a segmented meter in a sunken well, and the value: the System Monitor's gauge look. */
 @Composable
-private fun MeterRow(label: String, value: String, frac: Float) {
+private fun MeterRow(label: String, value: String, frac: Float, words: String? = null) {
     val theme = LocalW95Theme.current
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        Modifier.readAs(words ?: "$label $value").fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         W95Text(label, size = 10.sp, bold = true, modifier = Modifier.width(48.dp))
@@ -740,6 +758,7 @@ private fun PcLinkBody(vm: LauncherViewModel, onPicked: () -> Unit) {
                 W95Text("Network...", size = 10.sp)
             }
         }
+        Announce(vm.wakeNote)
         vm.wakeNote?.let {
             Spacer(Modifier.height(2.dp))
             W95Text(it, size = 10.sp, maxLines = 2)
@@ -758,7 +777,7 @@ private fun CalendarBody() {
     val leading = month.atDay(1).dayOfWeek.value % 7 // Sunday-first grid
     val days = month.lengthOfMonth()
     val monthName = month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.getDefault())
-    Column(Modifier.fillMaxWidth().bevel(raised = false, fill = W95.White).padding(4.dp)) {
+    Column(Modifier.readAs("$monthName ${month.year}. ${dayWords(today, today)}").fillMaxWidth().bevel(raised = false, fill = W95.White).padding(4.dp)) {
         W95Text("$monthName ${month.year}", bold = true, size = 12.sp, modifier = Modifier.padding(bottom = 2.dp))
         Row(Modifier.fillMaxWidth()) {
             listOf("S", "M", "T", "W", "T", "F", "S").forEach {
@@ -809,7 +828,7 @@ private fun PanelRow(art: PixelArt, label: String, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(30.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .press(onClick = onClick)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

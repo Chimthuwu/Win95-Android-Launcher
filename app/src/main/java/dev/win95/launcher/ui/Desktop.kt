@@ -1,5 +1,8 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -70,11 +73,20 @@ const val TASKBAR_DP = 50
  */
 private data class GridGeo(val cols: Int, val rows: Int, val cellWpx: Float, val cellHpx: Float, val padX: Float, val topPx: Float)
 
+/** Dragging an icon, one cell at a time: a screen reader's actions. */
+private val MOVES = listOf(Triple("left", -1, 0), Triple("right", 1, 0), Triple("up", 0, -1), Triple("down", 0, 1))
+
 private val SELECTED_TINT = Color(0x990000A8)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
+fun Desktop(
+    vm: LauncherViewModel,
+    modifier: Modifier = Modifier,
+    /** What swiping sideways opens, as actions for screen readers. */
+    swipeActions: List<Pair<String, () -> Unit>> = emptyList(),
+) {
+    val view = LocalView.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -216,68 +228,106 @@ fun Desktop(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         }
 
         val iconCellW = with(density) { show.cellWpx.toDp() }
+        // The empty desktop, for screen readers: its menu and its swipes.
+        Box(
+            Modifier.matchParentSize().readerPane(null, order = -1f).readerItem(
+                ReaderItem(
+                    name = "Desktop",
+                    start = Layer.DESKTOP,
+                    role = null,
+                    clickLabel = "Show menu",
+                    onClick = {
+                        vm.selectedId = null
+                        vm.showContext(origin[0] + Offset(show.cellWpx * 0.5f, show.topPx + show.cellHpx), vm.desktopMenu())
+                    },
+                    actions = swipeActions + ("Open Android notifications" to { vm.closeMenus(); vm.expandNotifications() }),
+                )
+            )
+        )
         // One log line per icon that can't be drawn, to say exactly what was missing when the
         // reported refresh happens.
         val hiddenLogged = remember { HashSet<String>() }
-        for (slot in vm.desktop.toList()) {
-            if (slot.col < 0 || slot.col >= show.cols || slot.row < 0 || slot.row >= show.rows) continue
-            val label = vm.labelOf(slot.id)
-            val visual = if (label == null) null else vm.visualOf(slot.id)
-            if (label == null || visual == null) {
-                if (hiddenLogged.add(slot.id)) {
-                    Diag.w("desktop: '${slot.id}' not drawn (${if (label == null) "no label yet" else "no visual yet"}); catalogue=${vm.apps.size}")
+        Box(Modifier.matchParentSize().readerPane(null)) {
+            for (slot in vm.desktop.toList()) {
+                if (slot.col < 0 || slot.col >= show.cols || slot.row < 0 || slot.row >= show.rows) continue
+                val label = vm.labelOf(slot.id)
+                val visual = if (label == null) null else vm.visualOf(slot.id)
+                if (label == null || visual == null) {
+                    if (hiddenLogged.add(slot.id)) {
+                        Diag.w("desktop: '${slot.id}' not drawn (${if (label == null) "no label yet" else "no visual yet"}); catalogue=${vm.apps.size}")
+                    }
+                    continue
                 }
-                continue
-            }
-            hiddenLogged.remove(slot.id)
-            key(slot.id) {
-                val dragging = dragId == slot.id
-                val baseX = show.padX + slot.col * show.cellWpx
-                val baseY = show.topPx + slot.row * show.cellHpx
-                val x = baseX + if (dragging) dragDelta.x else 0f
-                val y = baseY + if (dragging) dragDelta.y else 0f
+                hiddenLogged.remove(slot.id)
+                key(slot.id) {
+                    val dragging = dragId == slot.id
+                    val baseX = show.padX + slot.col * show.cellWpx
+                    val baseY = show.topPx + slot.row * show.cellHpx
+                    val x = baseX + if (dragging) dragDelta.x else 0f
+                    val y = baseY + if (dragging) dragDelta.y else 0f
 
-                DesktopIcon(
-                    label = label,
-                    visual = visual,
-                    selected = vm.selectedId == slot.id,
-                    scale = scale,
-                    cellWidth = iconCellW,
-                    modifier = Modifier
-                        .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                        .zIndex(if (dragging) 10f else 0f)
-                        .iconGestures(
-                            onDown = {
-                                vm.closeMenus()
-                                vm.selectedId = slot.id
-                            },
-                            onTap = { vm.openShortcut(slot.id) },
-                            onLongPress = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                dragId = slot.id
-                                dragDelta = Offset.Zero
-                            },
-                            onDrag = { dragDelta += it },
-                            onDragEnd = { total ->
-                                val moved = total.getDistance() > with(density) { 12.dp.toPx() }
-                                if (moved) {
-                                    val cx = baseX + dragDelta.x + show.cellWpx / 2f - show.padX
-                                    val cy = baseY + dragDelta.y + show.cellHpx / 2f - show.topPx
-                                    val col = floor(cx / show.cellWpx).toInt().coerceIn(0, show.cols - 1)
-                                    val row = floor(cy / show.cellHpx).toInt().coerceIn(0, show.rows - 1)
-                                    vm.dropIcon(slot.id, col, row)
-                                } else {
-                                    // long-press without dragging -> context menu
-                                    vm.showContext(
-                                        origin[0] + Offset(baseX + cellWpx * 0.55f, baseY + cellHpx * 0.55f),
-                                        vm.iconMenu(slot.id),
-                                    )
-                                }
-                                dragId = null
-                                dragDelta = Offset.Zero
-                            },
-                        ),
-                )
+                    DesktopIcon(
+                        label = label,
+                        visual = visual,
+                        selected = vm.selectedId == slot.id,
+                        scale = scale,
+                        cellWidth = iconCellW,
+                        modifier = Modifier
+                            .readerItem(
+                                ReaderItem(
+                                    selected = if (vm.selectedId == slot.id) true else null,
+                                    clickLabel = "Open",
+                                    onClick = { vm.openShortcut(slot.id) },
+                                    onMenu = {
+                                        vm.selectedId = slot.id
+                                        vm.showContext(
+                                            origin[0] + Offset(baseX + cellWpx * 0.55f, baseY + cellHpx * 0.55f),
+                                            vm.iconMenu(slot.id),
+                                        )
+                                    },
+                                    actions = MOVES.map { (name, dc, dr) ->
+                                        "Move $name" to {
+                                            val at = vm.moveIcon(slot.id, dc, dr)
+                                            view.say(if (at == null) "Edge of the desktop" else "$label, column ${at.first + 1}, row ${at.second + 1}")
+                                        }
+                                    },
+                                )
+                            )
+                            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                            .zIndex(if (dragging) 10f else 0f)
+                            .iconGestures(
+                                onDown = {
+                                    vm.closeMenus()
+                                    vm.selectedId = slot.id
+                                },
+                                onTap = { vm.openShortcut(slot.id) },
+                                onLongPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    dragId = slot.id
+                                    dragDelta = Offset.Zero
+                                },
+                                onDrag = { dragDelta += it },
+                                onDragEnd = { total ->
+                                    val moved = total.getDistance() > with(density) { 12.dp.toPx() }
+                                    if (moved) {
+                                        val cx = baseX + dragDelta.x + show.cellWpx / 2f - show.padX
+                                        val cy = baseY + dragDelta.y + show.cellHpx / 2f - show.topPx
+                                        val col = floor(cx / show.cellWpx).toInt().coerceIn(0, show.cols - 1)
+                                        val row = floor(cy / show.cellHpx).toInt().coerceIn(0, show.rows - 1)
+                                        vm.dropIcon(slot.id, col, row)
+                                    } else {
+                                        // long-press without dragging -> context menu
+                                        vm.showContext(
+                                            origin[0] + Offset(baseX + cellWpx * 0.55f, baseY + cellHpx * 0.55f),
+                                            vm.iconMenu(slot.id),
+                                        )
+                                    }
+                                    dragId = null
+                                    dragDelta = Offset.Zero
+                                },
+                            ),
+                    )
+                }
             }
         }
     }
@@ -397,6 +447,7 @@ fun ContextMenuLayer(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxSize()
+            .semantics { dismiss { vm.closeContext(); true } }
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { vm.closeContext() }, onLongPress = { vm.closeContext() })
             }
@@ -409,7 +460,7 @@ fun ContextMenuLayer(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                 layout(c.maxWidth, c.maxHeight) { p.place(x, y) }
             }
         ) {
-            W95MenuList(menu.entries, onDismiss = { vm.closeContext() })
+            W95MenuList(menu.entries, onDismiss = { vm.closeContext() }, layer = Layer.CONTEXT)
         }
     }
 }

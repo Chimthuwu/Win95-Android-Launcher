@@ -58,8 +58,9 @@ fun ExplorerContent(vm: LauncherViewModel) {
     val atRoot = dir == null || dir.absolutePath == vm.files.storageRoot.absolutePath
 
     // Address bar with an Up button
+    Announce(vm.files.dosPath(dir))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        W95Button(onClick = { vm.files.explorerUp() }, enabled = !atRoot, minWidth = 44.dp) {
+        W95Button(onClick = { vm.files.explorerUp() }, enabled = !atRoot, minWidth = 44.dp, name = "Up one folder") {
             PixelIcon(Art.folder, 20.dp)
         }
         Spacer(Modifier.width(6.dp))
@@ -86,6 +87,14 @@ private fun FileRow(vm: LauncherViewModel, f: File) {
             .fillMaxWidth()
             .height(40.dp)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .readerItem(
+                ReaderItem(
+                    state = if (f.isDirectory) "Folder" else null,
+                    clickLabel = "Open",
+                    onClick = { if (f.isDirectory) vm.files.browse(f) else vm.files.openFile(f) },
+                    onMenu = { vm.showContext(origin[0] + Offset(40f, 40f), vm.files.fileMenu(f)) },
+                )
+            )
             .pointerInput(f.absolutePath) {
                 detectTapGestures(
                     onTap = { if (f.isDirectory) vm.files.browse(f) else vm.files.openFile(f) },
@@ -147,6 +156,7 @@ fun BriefcaseContent(vm: LauncherViewModel) {
         }
     }
     val here = if (rel.isEmpty()) base else File(base, rel)
+    Announce(vm.files.dosPath(here))
 
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.Top) {
         PixelIcon(ResArt(R.drawable.w95_folder_briefcase), 40.dp)
@@ -164,6 +174,7 @@ fun BriefcaseContent(vm: LauncherViewModel) {
             onClick = { rel = rel.substringBeforeLast('/', "") },
             enabled = rel.isNotEmpty(),
             minWidth = 44.dp,
+            name = "Up one folder",
         ) { PixelIcon(Art.folder, 20.dp) }
         Spacer(Modifier.width(6.dp))
         Box(Modifier.weight(1f).bevel(raised = false, fill = W95.White).padding(horizontal = 6.dp, vertical = 7.dp)) {
@@ -190,6 +201,14 @@ private fun BriefcaseRow(vm: LauncherViewModel, f: File, openDir: () -> Unit) {
             .fillMaxWidth()
             .height(40.dp)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .readerItem(
+                ReaderItem(
+                    state = if (f.isDirectory) "Folder" else null,
+                    clickLabel = "Open",
+                    onClick = { if (f.isDirectory) openDir() else vm.files.openFile(f) },
+                    onMenu = { vm.showContext(origin[0] + Offset(40f, 40f), vm.files.fileMenu(f)) },
+                )
+            )
             .pointerInput(f.absolutePath) {
                 detectTapGestures(
                     onTap = { if (f.isDirectory) openDir() else vm.files.openFile(f) },
@@ -222,10 +241,11 @@ fun RenameContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         PixelIcon(fileArt(f), 32.dp)
         Spacer(Modifier.width(10.dp))
-        W95Text("New name:", size = 14.sp)
+        W95Text("New name:", size = 14.sp, modifier = Modifier.unread())
     }
     Spacer(Modifier.height(6.dp))
-    W95TextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), onDone = { go() })
+    W95TextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), onDone = { go() }, label = "New name")
+    Announce(error)
     error?.let {
         Spacer(Modifier.height(6.dp))
         W95Text(it, size = 13.sp, color = androidx.compose.ui.graphics.Color(0xFF800000), maxLines = 4)
@@ -239,10 +259,11 @@ fun RenameContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
 
 /** "Are you sure?" before deleting. There is no Recycle Bin for files: it's gone for good. */
 @Composable
-fun DeleteContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
+fun DeleteContent(vm: LauncherViewModel, f: File, layer: String, close: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     // Things already in the bin (or that can't be moved there) are deleted for good, after asking.
     var permanent by remember { mutableStateOf(vm.files.recycleBin.contains(f)) }
+    Announce(error)
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
         PixelIcon(if (permanent) Art.warning else Art.bin, 40.dp)
         Spacer(Modifier.width(14.dp))
@@ -255,7 +276,7 @@ fun DeleteContent(vm: LauncherViewModel, f: File, close: () -> Unit) {
                 else -> "Are you sure you want to send '${f.name}' to the Recycle Bin?"
             },
             maxLines = 8,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).readerStart(layer),
         )
     }
     Spacer(Modifier.height(8.dp))

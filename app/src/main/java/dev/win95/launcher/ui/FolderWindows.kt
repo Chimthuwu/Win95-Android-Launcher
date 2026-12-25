@@ -1,8 +1,12 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -81,33 +85,39 @@ fun FolderContent(vm: LauncherViewModel, id: String) {
 
 @Composable
 private fun FolderItem(vm: LauncherViewModel, folderId: String, app: AppEntry) {
+    fun menu() = listOf(
+        MenuItem("Open", bold = true) { vm.launch(app) },
+        vm.quickPinEntry(app.id),
+        MenuSeparator,
+        MenuItem("Move to Desktop") {
+            vm.closeMenus()
+            vm.removeFromFolder(folderId, app.id, toDesktop = true)
+        },
+        MenuItem("Remove from Folder") {
+            vm.closeMenus()
+            vm.removeFromFolder(folderId, app.id, toDesktop = false)
+        },
+        MenuSeparator,
+        MenuItem("Properties") { vm.appInfo(app) },
+    )
+
     val origin = remember { arrayOf(Offset.Zero) }
     Column(
         Modifier
             .width(84.dp)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
+            .readerItem(
+                ReaderItem(
+                    clickLabel = "Open",
+                    onClick = { vm.launch(app) },
+                    onMenu = { vm.showContext(origin[0] + Offset(40f, 40f), menu()) },
+                )
+            )
             .pointerInput(app.id) {
                 detectTapGestures(
                     onTap = { vm.launch(app) },
                     onLongPress = { at ->
-                        vm.showContext(
-                            origin[0] + at,
-                            listOf(
-                                MenuItem("Open", bold = true) { vm.launch(app) },
-                                vm.quickPinEntry(app.id),
-                                MenuSeparator,
-                                MenuItem("Move to Desktop") {
-                                    vm.closeMenus()
-                                    vm.removeFromFolder(folderId, app.id, toDesktop = true)
-                                },
-                                MenuItem("Remove from Folder") {
-                                    vm.closeMenus()
-                                    vm.removeFromFolder(folderId, app.id, toDesktop = false)
-                                },
-                                MenuSeparator,
-                                MenuItem("Properties") { vm.appInfo(app) },
-                            ),
-                        )
+                        vm.showContext(origin[0] + at, menu())
                     },
                 )
             }
@@ -132,10 +142,11 @@ fun FolderRenameContent(vm: LauncherViewModel, id: String, close: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         PixelIcon(folderArt(folder.icon), 32.dp)
         Spacer(Modifier.width(10.dp))
-        W95Text("Folder name:", size = 14.sp)
+        W95Text("Folder name:", size = 14.sp, modifier = Modifier.unread())
     }
     Spacer(Modifier.height(6.dp))
-    W95TextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), onDone = { go() })
+    W95TextField(name, { name = it; error = null }, Modifier.fillMaxWidth(), onDone = { go() }, label = "Folder name")
+    Announce(error)
     error?.let {
         Spacer(Modifier.height(6.dp))
         W95Text(it, size = 13.sp, color = Color(0xFF800000), maxLines = 3)
@@ -166,7 +177,11 @@ fun FolderIconContent(vm: LauncherViewModel, id: String, close: () -> Unit) {
                     .size(50.dp)
                     .background(if (key == picked) highlight else Color.Transparent)
                     .then(if (key == picked) Modifier.border(1.dp, W95.Black) else Modifier)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { picked = key },
+                    .press(role = Role.RadioButton) { picked = key }
+                    .semantics {
+                        contentDescription = "$key icon"
+                        selected = key == picked
+                    },
                 contentAlignment = Alignment.Center,
             ) { PixelIcon(art, 40.dp) }
         }
@@ -192,7 +207,7 @@ fun FolderAddContent(vm: LauncherViewModel, id: String, close: () -> Unit) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    .toggleable(on, remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) {
                         ticked = if (on) ticked - app.id else ticked + app.id
                     }
                     .padding(horizontal = 4.dp, vertical = 3.dp),
@@ -201,7 +216,7 @@ fun FolderAddContent(vm: LauncherViewModel, id: String, close: () -> Unit) {
                 Box(
                     Modifier.size(18.dp).bevel(raised = false, thin = true, fill = W95.White),
                     contentAlignment = Alignment.Center,
-                ) { if (on) W95Text("✓", size = 13.sp, bold = true) }
+                ) { if (on) W95Text("✓", size = 13.sp, bold = true, modifier = Modifier.unread()) }
                 Spacer(Modifier.width(6.dp))
                 VisualIcon(vm.appVisual(app), 24.dp)
                 Spacer(Modifier.width(6.dp))
@@ -227,7 +242,7 @@ fun FolderAddContent(vm: LauncherViewModel, id: String, close: () -> Unit) {
 }
 
 @Composable
-fun FolderDeleteContent(vm: LauncherViewModel, id: String, close: () -> Unit) {
+fun FolderDeleteContent(vm: LauncherViewModel, id: String, layer: String, close: () -> Unit) {
     val folder = vm.folderOf(id) ?: return
     val n = folder.items.size
     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Top) {
@@ -237,7 +252,7 @@ fun FolderDeleteContent(vm: LauncherViewModel, id: String, close: () -> Unit) {
             "Are you sure you want to delete the folder '${folder.name}'" +
                 (if (n > 0) " and the $n shortcut(s) in it?\n\nThe programs stay installed; they're still in Programs." else "?"),
             maxLines = 8,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).readerStart(layer),
         )
     }
     Spacer(Modifier.height(8.dp))

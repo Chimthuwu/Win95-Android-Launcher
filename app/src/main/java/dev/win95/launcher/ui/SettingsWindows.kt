@@ -1,12 +1,13 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,7 +81,7 @@ internal fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
     Spacer(Modifier.height(4.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         IconStyle.entries.forEach { style ->
-            W95Button(onClick = { vm.changeIconStyle(style) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+            W95Button(onClick = { vm.changeIconStyle(style) }, chosen = vm.iconStyle == style, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
                 W95Text(style.label, size = 12.sp, bold = vm.iconStyle == style, maxLines = 1)
             }
         }
@@ -103,6 +104,7 @@ internal fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
                 W95Button(
                     onClick = { vm.changeAppIconStyle(app, choices[(choices.indexOf(own) + 1) % choices.size]) },
                     minWidth = 96.dp,
+                    name = "Icon style of ${app.label}: ${own?.label ?: "Default"}",
                 ) { W95Text(own?.label ?: "Default", size = 12.sp, bold = own != null, maxLines = 1) }
             }
         }
@@ -216,9 +218,10 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
                     Column(
                         Modifier
                             .width(70.dp)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            .press(role = Role.RadioButton) {
                                 pending = c
                             }
+                            .semantics { selected = pending == c }
                             .padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -247,7 +250,7 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ICON_SCALES.forEach { (name, scale) ->
-                W95Button(onClick = { vm.changeIconScale(scale) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                W95Button(onClick = { vm.changeIconScale(scale) }, chosen = vm.iconScale == scale, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
                     W95Text(name, size = 13.sp, bold = vm.iconScale == scale)
                 }
             }
@@ -257,7 +260,7 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ProgramsBar.entries.forEach { side ->
-                W95Button(onClick = { vm.changeProgramsBar(side) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                W95Button(onClick = { vm.changeProgramsBar(side) }, chosen = vm.programsBar == side, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
                     W95Text(side.label, size = 13.sp, bold = vm.programsBar == side, maxLines = 1)
                 }
             }
@@ -272,7 +275,7 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     W95Text("Size:", size = 13.sp)
                     listOf(false to "Mini", true to "Full size").forEach { (full, name) ->
-                        W95Button(onClick = { vm.changeProgramsBarFull(full) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                        W95Button(onClick = { vm.changeProgramsBarFull(full) }, chosen = vm.programsBarFull == full, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
                             W95Text(name, size = 13.sp, bold = vm.programsBarFull == full, maxLines = 1)
                         }
                     }
@@ -284,7 +287,7 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ProgramsMenuStyle.entries.forEach { style ->
-                W95Button(onClick = { vm.changeProgramsMenuStyle(style) }, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
+                W95Button(onClick = { vm.changeProgramsMenuStyle(style) }, chosen = vm.programsMenuStyle == style, minWidth = 0.dp, modifier = Modifier.weight(1f)) {
                     W95Text(style.label, size = 13.sp, bold = vm.programsMenuStyle == style, maxLines = 1)
                 }
             }

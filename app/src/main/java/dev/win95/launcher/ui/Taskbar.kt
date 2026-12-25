@@ -1,5 +1,10 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -7,7 +12,6 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -79,7 +83,7 @@ fun Taskbar(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
                         val focused = vm.focusedId
                         for (win in vm.windows.toList().sortedBy { it.id }) {
-                            TaskButton(win, vm.titleOf(win.kind), active = win.id == focused, width = w) { vm.toggleWindow(win.id) }
+                            TaskButton(win, vm.titleOf(win.kind), active = win.id == focused, width = w, onClose = { vm.closeWindow(win.id) }) { vm.toggleWindow(win.id) }
                         }
                     }
                 }
@@ -100,7 +104,8 @@ private fun StartButton(open: Boolean, onClick: () -> Unit) {
         Modifier
             .height(40.dp)
             .then(if (down) Modifier.border(1.dp, W95.Black) else Modifier)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .press(source, onClick = onClick)
+            .semantics { stateDescription = if (open) "Menu open" else "Menu closed" }
             .bevel(raised = !down)
             .then(if (down) Modifier.focusDots() else Modifier)
             .padding(horizontal = 8.dp),
@@ -127,12 +132,16 @@ private fun Grip() {
 }
 
 @Composable
-private fun TaskButton(win: Win, title: String, active: Boolean, width: Dp, onClick: () -> Unit) {
+private fun TaskButton(win: Win, title: String, active: Boolean, width: Dp, onClose: () -> Unit, onClick: () -> Unit) {
     Box(
         Modifier
             .width(width)
             .height(38.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .press(clickLabel = if (active) "Minimize" else "Switch to it", onClick = onClick)
+            .semantics {
+                stateDescription = taskState(win.minimized, active)
+                customActions = listOf(CustomAccessibilityAction("Close window") { onClose(); true })
+            }
             .bevel(raised = !active, fill = if (active) W95.Light else W95.Face)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.CenterStart,
@@ -211,22 +220,25 @@ private fun Tray(connected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .height(38.dp)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .press(clickLabel = "Open Date/Time", onClick = onClick)
+            .semantics { contentDescription = trayWords(timeText, battery.percent, battery.charging, connected) }
             .bevel(raised = false, thin = true)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (connected) {
-            PixelIcon(Art.network, 20.dp)
-            Spacer(Modifier.width(8.dp))
+        Row(Modifier.unread(), verticalAlignment = Alignment.CenterVertically) {
+            if (connected) {
+                PixelIcon(Art.network, 20.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            if (battery.percent >= 0) {
+                BatteryGlyph(battery.percent, battery.charging)
+                Spacer(Modifier.width(3.dp))
+                W95Text("${battery.percent}%", size = 13.sp)
+                Spacer(Modifier.width(8.dp))
+            }
+            W95Text(timeText, size = 14.sp)
         }
-        if (battery.percent >= 0) {
-            BatteryGlyph(battery.percent, battery.charging)
-            Spacer(Modifier.width(3.dp))
-            W95Text("${battery.percent}%", size = 13.sp)
-            Spacer(Modifier.width(8.dp))
-        }
-        W95Text(timeText, size = 14.sp)
     }
 }
 
