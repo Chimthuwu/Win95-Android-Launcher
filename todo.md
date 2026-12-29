@@ -294,3 +294,64 @@ commit, `node tools/release-desktop.mjs` (publishes at once), commit `web/`, and
 - The PC app likewise: 0.5.4 stays on GitHub to install by hand, a fix gets a higher version. Service: `wrangler rollback`.
 - `release.yml` only starts by hand, with the version and the word `publish`. Its `production` environment has no
   required reviewer, so anyone who can write to the repository can start it.
+
+## Plan (2026-12-29): TV-remote Control PC (media, volume, audio devices)
+
+Owner-requested new scope (the feature freeze for the acceptance run above still stands for everything else):
+Control PC gains a Remote pad for media players and YouTube, per-app volume, and audio-device switching through
+SoundSwitch. Phased; each phase is releasable alone. This plan does not reorder the open acceptance checks.
+
+Flow today: viewer.js (phone) → WebRTC data channel → host.js → IPC `remote-input` → agent.js `input.handle(msg)` →
+protocol.js `commands(msg)` → input.ps1 (SendInput). New message types branch in agent.js and reply over the same
+channel, like the existing `screen` / `field` / `drop` messages.
+
+- [ ] Phase 1 — media keys reach the PC (small).
+  - protocol.js VK map += VolumeMute 173, VolumeDown 174, VolumeUp 175, MediaNext 176, MediaPrev 177, MediaStop 178,
+    MediaPlayPause 179, Numpad0 96 (96-105 cheap to add). No new message types: {t:'key', k:'MediaPlayPause'} already
+    flows through `commands()`.
+  - input.ps1: add 173-179 to the extended-key list (real keyboards E0-prefix multimedia keys); verify against
+    MPC-HC and Chrome, keep only if it makes a difference.
+  - node --test: the new VK names and values; mods filtering unchanged.
+- [ ] Phase 2 — Remote pad on the phone (medium).
+  - assets/remote/viewer.html + viewer.js: a "Remote" toggle in the toolbar; docked panel in the CD Player style:
+    transport |< < >|| >| [], mute + Vol- Vol+ (system, via 173-175), arrows / Enter / Esc cluster (YouTube leanback
+    navigation), Alt+Left Back. Everything sends existing message types, so it works with the current PC app too.
+  - Every control named for TalkBack (the WebView page needs aria-labels, not the Compose Access layer).
+  - Manual: transport works with Chrome in the background (media keys are global); arrows navigate youtube.com/tv.
+- [ ] Phase 3 — Now playing + focus-free control (SMTC, medium).
+  - desktop/remote/media.ps1 (new): persistent powershell.exe 5.1 helper (WinRT projection only exists there; pwsh 7
+    can't). Line protocol like input.ps1: `Q` prints sessions JSON; `T toggle|play|pause|next|prev|stop [aumid]` calls
+    TryTogglePlayPauseAsync etc.; `S <ms>` seeks via TryChangePlaybackPositionAsync when the session allows it; pushes
+    `NP <json>` on SessionsChanged / CurrentSessionChanged / MediaPropertiesChanged / TimelinePropertiesChanged and a
+    1 s position tick.
+  - desktop/remote/media.js (new): createMedia() mirroring input.js — asar.unpacked script path, windowsHide, lazy
+    respawn, line parsing, send(), stop().
+  - agent.js: route `media` messages to the helper; broadcast a throttled `np` {sessions, current} to the host window
+    (which forwards it to the data channel); stop the helper when remote control goes off.
+  - protocol.js: mediaCommands(msg) + validation, node --test.
+  - viewer.js: pad LCD strip (title, artist, app, m:ss of m:ss) and a read-only position bar; transport prefers
+    {t:'media', a:...} and falls back to the VK media keys when the PC reports no session.
+- [ ] Phase 4 — Audio devices via SoundSwitch (small).
+  - agent.js: `soundSwitchCli` setting in remote.json; discovery order PATH `SoundSwitch.CLI.exe` → configurable path
+    in the PC window (owner's copy lives in Z:\SoundSwitch\).
+  - {t:'audio', a:'cycle'|'status'} → CLI `switch --type Playback --json` / `status --json` + `devices --json`; reply
+    {t:'audioinfo', devices, current}. Cycle with two devices == the owner's Ctrl+Numpad0 habit.
+  - viewer.js: device row on the pad — current device name + Switch (+ a picker when more than two). Fallback when the
+    CLI is missing: synthesize Ctrl+Numpad0 (Numpad0 96 from Phase 1).
+- [ ] Phase 5 — Per-app volume (medium, riskiest).
+  - The Volume Mixer slider for the playing app (CoreAudio IAudioSessionManager2 → ISimpleAudioVolume), never master
+    volume (the owner asked for in-app volume only): volume.ps1 (new, Add-Type COM) or folded into media.ps1; the app
+    is found by process name mapped from the SMTC AUMID.
+  - {t:'appvol', a:'get'|'set'|'mute', app}; broadcast {t:'appvols', apps:[{name, volume, muted}]}. The pad fader
+    targets the playing app, with an app picker as fallback.
+  - Fallback if sessions prove flaky: system Vol+/- plus a YouTube macro (click the player, then arrows).
+- [ ] Phase 6 — Extras, each independent (stretch): a TV mode button ({t:'launch'} → youtube.com/tv fullscreen in the
+  default browser); Play on PC (My Documents long-press → the existing phone→PC transfer → enqueue in VLC
+  `--started-from-file` or MPC-HC `/add`, player path in settings); clipboard send to the PC; sleep / lock /
+  display-off buttons; JSON-defined macro buttons edited from the PC window.
+
+Release rules, every phase: node --test green; Windows tests stay 0 fail with the same 2 skipped (baseline 213 run /
+211 pass / 2 skipped). APKs only from CI (a local build is versionCode 1 and won't install over a released build);
+check the change on a phone from the CI artifact; never rename published APKs. Release the phone app first
+(`node tools/release.mjs --publish 0.1.<build>`), then the PC app (raise its version, `node tools/release-desktop.mjs`,
+commit `web/`, release the build of that commit; version.json must carry sha256 and size for builds after 134).
