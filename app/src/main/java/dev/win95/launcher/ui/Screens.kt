@@ -59,6 +59,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.win95.launcher.LauncherViewModel
+import android.app.Activity
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import dev.win95.launcher.R
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import dev.win95.launcher.ScreenMode
 import java.text.DateFormat
 import java.util.Date
@@ -67,12 +75,21 @@ import java.util.Date
 fun LauncherApp(vm: LauncherViewModel) {
     BackHandler { vm.onBack() }
     val t = vm.theme
-    val uiTheme = remember(t) {
-        W95Theme(Color(t.titleStart), Color(t.titleEnd), Color(t.label), Color(t.highlight))
+    // The phone's own clock and icons turn dark over a Mac's light menu bar.
+    val view = LocalView.current
+    val darkIcons = Skins.mac && vm.screen == ScreenMode.Desktop
+    SideEffect {
+        (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = darkIcons }
+    }
+    val soft = Skins.soft
+    val uiTheme = remember(t, soft) {
+        if (soft) W95Theme(XP.BlueLight, XP.Blue, W95.White, XP.Highlight)
+        else W95Theme(Color(t.titleStart), Color(t.titleEnd), Color(t.label), Color(t.highlight))
     }
     CompositionLocalProvider(LocalW95Theme provides uiTheme) {
         // Over everything, so it is drawn last.
         Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().crtFringe()) {
         when (vm.screen) {
             ScreenMode.Desktop -> ProvideScreenReader(
                 Layer.top(vm.contextMenu != null, vm.startOpen, vm.startSub, vm.focusedId, vm.activeDesktopShown, vm.programsBarShown, vm.contextMenu?.open != null)
@@ -81,19 +98,29 @@ fun LauncherApp(vm: LauncherViewModel) {
             ScreenMode.Booting -> BootScreen()
             ScreenMode.Dos -> DosScreen(vm)
         }
+        }
         SaverLayer(vm)
+        CrtLayer(vm.screen)
         }
     }
 }
 
 @Composable
 private fun DesktopScreen(vm: LauncherViewModel) {
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // A Mac's menu bar has already stepped clear of the status bar.
+    val statusTop = if (Skins.mac) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // What is under a menu or a dialog box isn't read. The taskbar stays: it switches windows.
     val menu = vm.contextMenu != null
     val covered = menu || vm.startOpen
     val dialog = vm.windows.any { it.id == vm.focusedId && it.kind.isDialog }
-    Column(Modifier.fillMaxSize().background(vm.wallpaper).imePadding()) {
+    Box(Modifier.fillMaxSize().background(vm.wallpaper)) {
+    // XP's rolling hills, cut to fit the screen.
+    if (Skins.xp) {
+        Image(painterResource(R.drawable.xp_bliss), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+    if (Skins.mac) AquaWallpaper()
+    Column(Modifier.fillMaxSize().imePadding()) {
+        if (Skins.mac) MacMenuBar(vm, Modifier.unread(menu).readerPane(null, order = 4f))
         // "screen": everything above the taskbar. Menus and windows are layered inside it.
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val docked = vm.programsBarDocked
@@ -111,7 +138,9 @@ private fun DesktopScreen(vm: LauncherViewModel) {
             if (vm.startOpen) StartMenuLayer(vm, statusTop, Modifier.unread(menu))
             ContextMenuLayer(vm)
         }
-        Taskbar(vm, Modifier.unread(menu).readerPane(null, order = 3f))
+        val bar = Modifier.unread(menu).readerPane(null, order = 3f)
+        if (Skins.mac) MacDock(vm, bar) else Taskbar(vm, bar)
+    }
     }
 }
 

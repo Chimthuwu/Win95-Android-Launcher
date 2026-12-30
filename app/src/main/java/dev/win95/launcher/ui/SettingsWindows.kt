@@ -206,6 +206,13 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
     // On its side the phone is too low for all of it: the buttons stay, the rest scrolls.
     Column {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
+                W95Text("Theme", size = 13.sp, bold = true)
+                Skin.entries.forEach { skin -> W95Radio(Skins.current == skin, skin.label, { vm.chooseSkin(skin) }) }
+                W95Checkbox(Skins.crt, "CRT screen (scanlines, dark corners)", { vm.setCrt(it) })
+                if (Skins.crt) W95Checkbox(Skins.flicker, "Rolling flicker", { vm.setCrtFlicker(it) })
+            }
+            Spacer(Modifier.height(8.dp))
             Box(Modifier.padding(start = 6.dp).bevel(raised = true).padding(horizontal = 10.dp, vertical = 4.dp)) {
                 W95Text("Background", size = 13.sp)
             }
@@ -219,7 +226,7 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
                     Box(Modifier.width(80.dp).height(6.dp).bevel(raised = true, thin = true))
                 }
                 Spacer(Modifier.height(12.dp))
-                Box(Modifier.fillMaxWidth()) { W95Text("Desktop colour:", size = 13.sp) }
+                Box(Modifier.fillMaxWidth()) { W95Text(if (Skins.soft) "Desktop colour (Windows 95 theme):" else "Desktop colour:", size = 13.sp, maxLines = 2) }
                 Spacer(Modifier.height(4.dp))
                 WALLPAPERS.chunked(4).forEach { rowItems ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

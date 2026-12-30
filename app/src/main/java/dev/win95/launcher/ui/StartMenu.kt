@@ -3,6 +3,10 @@ package dev.win95.launcher.ui
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -22,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +66,8 @@ private val MAIN_WIDTH = 230.dp
 private val MAIN_COMPACT = 52.dp
 private val MAIN_ROW = 54.dp
 private val SUB_ROW = 46.dp
+private val XP_MENU = 330.dp
+private val XP_SIDE = Color(0xFFD3E5FA)
 private const val ACCESSORIES = "programs/accessories"
 private val ACCESSORIES_ICON = ResArt(R.drawable.w95_folder_programs)
 
@@ -83,27 +90,33 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
     // Where a submenu's own submenu goes: its right edge and its top.
     val beside = remember { intArrayOf(0, 0) }
 
+    // How far down the screen this layer starts: under a Mac's menu bar, not at the very top.
+    var layerTop by remember { mutableFloatStateOf(0f) }
+    val mac = Skins.mac
     Box(
         modifier
             .fillMaxSize()
+            .onGloballyPositioned { layerTop = it.positionInRoot().y }
             .pointerInput(Unit) { detectTapGestures(onTap = { vm.closeMenus() }) }
     ) {
         // ---- main column
-        Row(
+        if (Skins.xp) {
+            XpStartMenu(vm, itemTops, Modifier.align(Alignment.BottomStart).onSizeChanged { mainWidth = it.width })
+        } else Row(
             Modifier
-                .align(Alignment.BottomStart)
+                .align(if (mac) Alignment.TopStart else Alignment.BottomStart)
                 .readerPane("Start menu")
                 .onSizeChanged { mainWidth = it.width }
                 .bevel(raised = true)
                 .height(IntrinsicSize.Min)
                 .pointerInput(Unit) { detectTapGestures { /* swallow taps on the menu chrome */ } }
         ) {
-            StartBanner(Modifier.width(34.dp).fillMaxHeight())
+            if (!mac) StartBanner(Modifier.width(34.dp).fillMaxHeight())
             // Narrow style: while a submenu is open, the Start menu shrinks to its icons to make room.
             val compact = vm.programsMenuStyle == ProgramsMenuStyle.Narrow && vm.startSub != null
             Column(Modifier.width(if (compact) MAIN_COMPACT else MAIN_WIDTH)) {
-                StartRow(vm, itemTops, "programs", "Programs", Art.programs, hasSub = true)
-                StartRow(vm, itemTops, "settings", "Settings", Art.controlPanel, hasSub = true)
+                StartRow(vm, itemTops, "programs", if (mac) "Applications" else "Programs", Art.programs, hasSub = true)
+                StartRow(vm, itemTops, "settings", if (mac) "Preferences" else "Settings", Art.controlPanel, hasSub = true)
                 StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false) { vm.files.openExplorer() }
                 StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = true)
                 StartRow(vm, itemTops, "help", "Help", Art.help, hasSub = false) {
@@ -123,7 +136,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
         // keeps its full width and slides left over the main menu where needed, as Windows 95 did at
         // the screen edge. Narrow: it always sits beside the Start menu.
         val sub = vm.startSub?.substringBefore('/')
-        val narrow = vm.programsMenuStyle != ProgramsMenuStyle.Wide
+        val narrow = !Skins.soft && vm.programsMenuStyle != ProgramsMenuStyle.Wide
         if (sub != null) {
             Box(
                 Modifier.readerPane(null, order = 1f).layout { measurable, c ->
@@ -135,7 +148,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
                             maxHeight = (c.maxHeight - topLimitPx).coerceAtLeast(0),
                         )
                     )
-                    val itemTop = (itemTops[sub] ?: 0f).roundToInt()
+                    val itemTop = ((itemTops[sub] ?: 0f) - layerTop).roundToInt()
                     val y = minOf(itemTop, c.maxHeight - placeable.height).coerceAtLeast(topLimitPx)
                     val x = if (narrow) mainWidth else minOf(mainWidth, c.maxWidth - placeable.width).coerceAtLeast(0)
                     beside[0] = x + placeable.width
@@ -170,6 +183,60 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
     }
 }
 
+/** XP's Start menu: a blue head, programs on white, places on light blue, and the way out below. */
+@Composable
+private fun XpStartMenu(vm: LauncherViewModel, itemTops: MutableMap<String, Float>, modifier: Modifier) {
+    val shape = RoundedCornerShape(topStart = 9.dp, topEnd = 9.dp)
+    Column(
+        modifier
+            .readerPane("Start menu")
+            .width(XP_MENU)
+            .clip(shape)
+            .background(Color.White)
+            .border(1.dp, XP.BlueDark, shape)
+            .pointerInput(Unit) { detectTapGestures { /* swallow taps on the menu chrome */ } }
+    ) {
+        Row(
+            Modifier.fillMaxWidth().height(58.dp).background(Brush.verticalGradient(colorStops = XP.title)).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(42.dp).background(Color.White).padding(2.dp).background(Color(0xFF8FC8F5)), contentAlignment = Alignment.Center) {
+                PixelIcon(Art.flag, 30.dp)
+            }
+            Spacer(Modifier.width(10.dp))
+            W95Text("Windows XP", color = Color.White, bold = true, size = 17.sp, shadow = true)
+        }
+        Row(Modifier.height(IntrinsicSize.Min)) {
+            Column(Modifier.weight(1.08f).padding(3.dp)) {
+                StartRow(vm, itemTops, "programs", "All Programs", Art.programs, hasSub = true)
+                StartRow(vm, itemTops, "run", "Run...", Art.run, hasSub = false) { vm.openWindow(WinKind.Run) }
+                StartRow(vm, itemTops, "find", "Search", Art.find, hasSub = true)
+                StartRow(vm, itemTops, "help", "Help", Art.help, hasSub = false) {
+                    vm.message("Windows Help", HELP_TEXT, MsgIcon.Question)
+                }
+            }
+            Column(Modifier.weight(0.92f).fillMaxHeight().background(XP_SIDE).padding(3.dp)) {
+                StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false, fill = XP_SIDE) { vm.files.openExplorer() }
+                StartRow(vm, itemTops, "settings", "Settings", Art.controlPanel, hasSub = true, fill = XP_SIDE)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xFF3F86D4), Color(0xFF154E9E)))).padding(7.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            val orange = RoundedCornerShape(4.dp)
+            Box(
+                Modifier
+                    .press(onClick = { vm.startSub = null; vm.openWindow(WinKind.ShutDown) })
+                    .clip(orange)
+                    .background(Brush.verticalGradient(listOf(Color(0xFFFFC46A), Color(0xFFD26D12))))
+                    .border(1.dp, Color(0xFF8E4700), orange)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) { W95Text("Turn Off Computer", color = Color.White, bold = true, size = 14.sp) }
+        }
+    }
+}
+
 @Composable
 private fun StartRow(
     vm: LauncherViewModel,
@@ -178,16 +245,18 @@ private fun StartRow(
     label: String,
     icon: PixelArt,
     hasSub: Boolean,
+    fill: Color? = null,
     onClick: () -> Unit = {},
 ) {
     val open = vm.startSub?.substringBefore('/')
-    val compact = vm.programsMenuStyle == ProgramsMenuStyle.Narrow && open != null
+    val compact = !Skins.soft && vm.programsMenuStyle == ProgramsMenuStyle.Narrow && open != null
     MenuRow(
         label = if (compact) "" else label,
         icon = icon,
-        iconSize = 32.dp,
+        iconSize = if (Skins.xp) 26.dp else 32.dp,
         rowHeight = MAIN_ROW,
-        textSize = 17.sp,
+        textSize = if (Skins.xp) 14.sp else 17.sp,
+        fill = fill,
         hasArrow = hasSub && !compact,
         highlighted = open == key,
         name = if (compact) label else null,
@@ -265,7 +334,7 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
 
 @Composable
 private fun ProgramsMenu(vm: LauncherViewModel) {
-    Column(Modifier.readerPane("Programs").bevel(raised = true).width(272.dp)) {
+    Column(Modifier.readerPane("Programs").bevel(raised = true, fill = W95.Menu).width(272.dp)) {
         val open = vm.startSub == ACCESSORIES
         MenuRow(
             "Accessories", start = Layer.submenu("programs"), icon = ACCESSORIES_ICON, iconSize = 28.dp, rowHeight = SUB_ROW, hasArrow = true,
@@ -382,7 +451,7 @@ private fun ProgramRow(vm: LauncherViewModel, app: AppEntry, onPicked: () -> Uni
         Modifier
             .fillMaxWidth()
             .height(SUB_ROW)
-            .background(if (pressed) LocalW95Theme.current.highlight else W95.Face)
+            .background(if (pressed) LocalW95Theme.current.highlight else W95.Menu)
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
             .readerItem(
                 ReaderItem(
