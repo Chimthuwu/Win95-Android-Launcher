@@ -7,7 +7,7 @@ const val KEY_SAVER_KIND = "saver_kind"
 
 fun savedSaver(context: Context): SaverKind {
     val name = context.getSharedPreferences("win95", Context.MODE_PRIVATE).getString(KEY_SAVER_KIND, null)
-    return SaverKind.entries.firstOrNull { it.name == name } ?: SaverKind.Windows
+    return SaverKind.entries.firstOrNull { it.name == name } ?: SaverKind.None
 }
 
 /**

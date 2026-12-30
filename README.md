@@ -32,7 +32,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 | Pages | Hold the desktop > New Page, and swipe sideways between pages; swiping past the last one does what it did before (Active Desktop, Programs bar). Drag an icon off the side, or hold it > Move to Page. Home returns to page 1. |
 | Widgets | Hold the desktop > Add Widget. Each sits in a little window: hold its title bar and drag to move it, or use its button for size, page and Remove. Widgets aren't part of layout backups or the PC editor. |
 | Notification badges | A count on program and folder icons. Needs "Device & app notifications" access; only the number is used. Switch off in Display Properties. |
-| Screen Saver | Display Properties > Screen Saver: Flying Windows, 3D Pipes or Starfield, while charging and left alone. Also offered to Android's own screen saver setting. |
+| Screen Saver | Off until you pick one in Display Properties > Screen Saver: Flying Windows, 3D Pipes or Starfield, while charging and left alone. Also offered to Android's own screen saver setting. |
 | CRT screen | Display Properties: scanlines and dark corners, optional rolling flicker, a colour fringe on Android 13+, and a power-off effect. |
 | Sounds | Start > Settings > Sounds: built-in sounds (made in code, not copies of Microsoft's), or your own file for each event. Quiet in silent and vibrate mode. |
 | Folders | Hold the desktop > New Folder, then drop programs on it or use Add Programs. |
