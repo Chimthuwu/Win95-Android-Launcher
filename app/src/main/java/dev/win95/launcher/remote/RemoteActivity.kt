@@ -1,10 +1,14 @@
 package dev.win95.launcher.remote
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -13,6 +17,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -33,6 +38,14 @@ class RemoteActivity : ComponentActivity() {
     private var code = ""
     /** Set if this PC can also be reached from away, through the service. */
     private var away: Anywhere? = null
+    /** Android's speech box is on top: the session must still be there when it closes. */
+    private var listening = false
+
+    private val speech = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        listening = false
+        val said = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+        web.evaluateJavascript("window.onSpoken?.(${JSONObject.quote(said)})", null)
+    }
 
     /** Goes up each time the page is (re)loaded, so a slow reply for an old page is dropped. */
     @Volatile private var generation = 0
@@ -83,14 +96,25 @@ class RemoteActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (host.isNotEmpty()) web.loadUrl(VIEWER)
+        if (host.isNotEmpty() && !listening) web.loadUrl(if (intent.getBooleanExtra(EXTRA_PAD, false)) "$VIEWER#pad" else VIEWER)
     }
 
     override fun onStop() {
         // Leaving the screen ends the session: nothing keeps controlling the PC from the background.
         generation++
-        if (host.isNotEmpty()) web.loadUrl("about:blank")
+        if (host.isNotEmpty() && !listening) web.loadUrl("about:blank")
         super.onStop()
+    }
+
+    /** The phone's volume buttons turn the PC's player up and down: no looking needed. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val direction = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> 1
+            KeyEvent.KEYCODE_VOLUME_DOWN -> -1
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) web.evaluateJavascript("window.onVolumeKey?.($direction)", null)
+        return true // and not the phone's own volume
     }
 
     override fun onDestroy() {
@@ -160,6 +184,32 @@ class RemoteActivity : ComponentActivity() {
             }
         }
 
+        /** Speech to text by the phone's own recognizer, so this app needs no microphone permission. */
+        @JavascriptInterface
+        fun speak() {
+            runOnUiThread {
+                if (isDestroyed || listening) return@runOnUiThread
+                val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search YouTube")
+                listening = true
+                try {
+                    speech.launch(ask)
+                } catch (_: ActivityNotFoundException) {
+                    listening = false
+                    Toast.makeText(this@RemoteActivity, "No speech input on this phone. Use the keyboard's microphone.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun keepAwake(on: Boolean) {
+            runOnUiThread {
+                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+
         @JavascriptInterface
         fun close() {
             runOnUiThread { finish() }
@@ -172,13 +222,15 @@ class RemoteActivity : ComponentActivity() {
         private const val EXTRA_CODE = "code"
         private const val EXTRA_PC_KEY = "pcKey"
         private const val EXTRA_CLOUD = "cloud"
+        private const val EXTRA_PAD = "pad"
 
-        fun intent(context: Context, host: String, port: Int, code: String, pcKey: String = "", cloud: String = ""): Intent =
+        fun intent(context: Context, host: String, port: Int, code: String, pcKey: String = "", cloud: String = "", pad: Boolean = false): Intent =
             Intent(context, RemoteActivity::class.java)
                 .putExtra(EXTRA_HOST, host)
                 .putExtra(EXTRA_PORT, port)
                 .putExtra(EXTRA_CODE, code)
                 .putExtra(EXTRA_PC_KEY, pcKey)
                 .putExtra(EXTRA_CLOUD, cloud)
+                .putExtra(EXTRA_PAD, pad)
     }
 }

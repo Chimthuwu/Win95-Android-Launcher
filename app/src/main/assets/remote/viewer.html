@@ -10,6 +10,7 @@
   <div id="bar">
     <button id="close">✕</button>
     <button id="kbd">Keyboard</button>
+    <button id="remote" aria-pressed="false">Remote</button>
     <button id="mode">Touch</button>
     <button id="fit">Fit</button>
     <button id="screens" hidden>Screen</button>
@@ -60,6 +61,50 @@
     <button data-key="F2">F2</button>
     <button data-key="F5">F5</button>
     <button data-key="F11">F11</button>
+  </div>
+  <div id="pad" hidden>
+    <div id="lcd">
+      <div id="track">No track information</div>
+      <div id="by"></div>
+      <div id="level"></div>
+      <div id="time"></div>
+      <div id="progress" role="progressbar" aria-label="Track position" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+    </div>
+    <form id="youtube" class="row" action="#">
+      <button id="speak" type="button" aria-label="Say what to watch on YouTube">&#127908; Say it</button>
+      <input id="query" type="search" enterkeyhint="search" autocomplete="off" placeholder="Search YouTube" aria-label="Search YouTube">
+      <button id="go" type="submit" aria-label="Open YouTube on the PC">YouTube</button>
+    </form>
+    <div class="row big">
+      <button data-step="-5" aria-label="Volume down">Vol -</button>
+      <button id="appMute" aria-pressed="false" aria-label="Mute">Mute</button>
+      <button data-step="5" aria-label="Volume up">Vol +</button>
+    </div>
+    <input id="appVol" type="range" min="0" max="100" aria-label="Program volume" hidden>
+    <div class="row big">
+      <button data-media="prev" aria-label="Previous track">|&lt;</button>
+      <button data-seek="-10" aria-label="Back 10 seconds">-10s</button>
+      <button data-media="toggle" class="wide" aria-label="Play or pause">&gt; ||</button>
+      <button data-seek="10" aria-label="Forward 10 seconds">+10s</button>
+      <button data-media="next" aria-label="Next track">&gt;|</button>
+    </div>
+    <div class="row">
+      <button data-send="ArrowLeft" aria-label="Left">&#8592;</button>
+      <button data-send="ArrowUp" aria-label="Up">&#8593;</button>
+      <button data-send="ArrowDown" aria-label="Down">&#8595;</button>
+      <button data-send="ArrowRight" aria-label="Right">&#8594;</button>
+      <button data-send="Enter">Enter</button>
+    </div>
+    <div class="row">
+      <button data-send="Escape" aria-label="Escape">Esc</button>
+      <button id="back" aria-label="Back (Alt and Left)">Back</button>
+      <button data-send="F" aria-label="Full screen video (F key)">Full</button>
+      <select id="appPick" aria-label="Program whose volume changes" hidden></select>
+    </div>
+    <div id="audioRow" class="row" hidden>
+      <label for="devicePick">Output</label>
+      <select id="devicePick"></select>
+    </div>
   </div>
   <script src="viewer.js"></script>
 </body>

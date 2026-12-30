@@ -11,6 +11,7 @@ const val SYS_DOCS = "sys:docs"
 const val SYS_BIN = "sys:bin"
 const val SYS_NETWORK = "sys:network"
 const val SYS_BRIEFCASE = "sys:briefcase"
+const val SYS_REMOTE = "sys:remote"
 
 /** An always-open strip of program icons along one edge of the desktop (Display Properties). */
 enum class ProgramsBar(val label: String) { Off("Off"), Left("Left"), Right("Right") }

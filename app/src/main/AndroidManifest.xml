@@ -102,6 +102,18 @@
             android:showWhenLocked="true"
             android:theme="@style/Theme.Win95.Lock" />
 
+        <!-- Quick Settings tile that opens the remote pad. -->
+        <service
+            android:name=".remote.RemoteTile"
+            android:exported="true"
+            android:icon="@drawable/ic_lock_notification"
+            android:label="PC Remote"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Remote PC: the remote-controlled computer's screen. Rotating keeps the connection. -->
         <activity
             android:name=".remote.RemoteActivity"

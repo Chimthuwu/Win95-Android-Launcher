@@ -42,6 +42,11 @@ window.host.onField((on) => {
   if (active && active.channel && active.channel.readyState === 'open') active.channel.send(JSON.stringify({ t: 'field', on }));
 });
 
+// What the PC has to say to the remote pad (now playing, audio device).
+window.host.onTell((msg) => {
+  if (active && active.channel && active.channel.readyState === 'open') active.channel.send(JSON.stringify(msg));
+});
+
 // The phone asked for another monitor: swap the picture without setting the connection up again.
 let switching = Promise.resolve();
 window.host.onScreen((view) => {

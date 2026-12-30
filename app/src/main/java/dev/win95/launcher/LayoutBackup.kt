@@ -157,7 +157,7 @@ data class LayoutBackup(
         private const val MAX_PICTURE = 120_000
         private const val MAX_GRIDS = 60
         private const val MAX_SIDE = 99
-        private val SYSTEM = setOf(SYS_COMPUTER, SYS_DOCS, SYS_BRIEFCASE, SYS_NETWORK, SYS_BIN)
+        private val SYSTEM = setOf(SYS_COMPUTER, SYS_DOCS, SYS_BRIEFCASE, SYS_NETWORK, SYS_REMOTE, SYS_BIN)
         private val APP = Regex("app:[A-Za-z0-9_.]+/[^\\s/@]+(@[0-9]{1,18})?")
         private val FOLDER = Regex("folder:[A-Za-z0-9_-]{1,64}")
         private val GRID = Regex("([1-9][0-9]?)x([1-9][0-9]?)")

@@ -305,20 +305,20 @@ Flow today: viewer.js (phone) → WebRTC data channel → host.js → IPC `remot
 protocol.js `commands(msg)` → input.ps1 (SendInput). New message types branch in agent.js and reply over the same
 channel, like the existing `screen` / `field` / `drop` messages.
 
-- [ ] Phase 1 — media keys reach the PC (small).
+- [x] Phase 1 — media keys reach the PC (small).
   - protocol.js VK map += VolumeMute 173, VolumeDown 174, VolumeUp 175, MediaNext 176, MediaPrev 177, MediaStop 178,
     MediaPlayPause 179, Numpad0 96 (96-105 cheap to add). No new message types: {t:'key', k:'MediaPlayPause'} already
     flows through `commands()`.
   - input.ps1: add 173-179 to the extended-key list (real keyboards E0-prefix multimedia keys); verify against
     MPC-HC and Chrome, keep only if it makes a difference.
   - node --test: the new VK names and values; mods filtering unchanged.
-- [ ] Phase 2 — Remote pad on the phone (medium).
+- [x] Phase 2 — Remote pad on the phone (medium).
   - assets/remote/viewer.html + viewer.js: a "Remote" toggle in the toolbar; docked panel in the CD Player style:
     transport |< < >|| >| [], mute + Vol- Vol+ (system, via 173-175), arrows / Enter / Esc cluster (YouTube leanback
     navigation), Alt+Left Back. Everything sends existing message types, so it works with the current PC app too.
   - Every control named for TalkBack (the WebView page needs aria-labels, not the Compose Access layer).
   - Manual: transport works with Chrome in the background (media keys are global); arrows navigate youtube.com/tv.
-- [ ] Phase 3 — Now playing + focus-free control (SMTC, medium).
+- [x] Phase 3 — Now playing + focus-free control (SMTC, medium).
   - desktop/remote/media.ps1 (new): persistent powershell.exe 5.1 helper (WinRT projection only exists there; pwsh 7
     can't). Line protocol like input.ps1: `Q` prints sessions JSON; `T toggle|play|pause|next|prev|stop [aumid]` calls
     TryTogglePlayPauseAsync etc.; `S <ms>` seeks via TryChangePlaybackPositionAsync when the session allows it; pushes
@@ -331,14 +331,14 @@ channel, like the existing `screen` / `field` / `drop` messages.
   - protocol.js: mediaCommands(msg) + validation, node --test.
   - viewer.js: pad LCD strip (title, artist, app, m:ss of m:ss) and a read-only position bar; transport prefers
     {t:'media', a:...} and falls back to the VK media keys when the PC reports no session.
-- [ ] Phase 4 — Audio devices via SoundSwitch (small).
+- [x] Phase 4 — Audio devices via SoundSwitch (small).
   - agent.js: `soundSwitchCli` setting in remote.json; discovery order PATH `SoundSwitch.CLI.exe` → configurable path
     in the PC window (owner's copy lives in Z:\SoundSwitch\).
   - {t:'audio', a:'cycle'|'status'} → CLI `switch --type Playback --json` / `status --json` + `devices --json`; reply
     {t:'audioinfo', devices, current}. Cycle with two devices == the owner's Ctrl+Numpad0 habit.
   - viewer.js: device row on the pad — current device name + Switch (+ a picker when more than two). Fallback when the
     CLI is missing: synthesize Ctrl+Numpad0 (Numpad0 96 from Phase 1).
-- [ ] Phase 5 — Per-app volume (medium, riskiest).
+- [x] Phase 5 — Per-app volume (medium, riskiest).
   - The Volume Mixer slider for the playing app (CoreAudio IAudioSessionManager2 → ISimpleAudioVolume), never master
     volume (the owner asked for in-app volume only): volume.ps1 (new, Add-Type COM) or folded into media.ps1; the app
     is found by process name mapped from the SMTC AUMID.
@@ -349,6 +349,22 @@ channel, like the existing `screen` / `field` / `drop` messages.
   default browser); Play on PC (My Documents long-press → the existing phone→PC transfer → enqueue in VLC
   `--started-from-file` or MPC-HC `/add`, player path in settings); clipboard send to the PC; sleep / lock /
   display-off buttons; JSON-defined macro buttons edited from the PC window.
+
+Done 2026-12-30 (phases 1-5; NOT released). Differences from the plan:
+- media.ps1 is asked once a second while the pad is open (no WinRT events in PowerShell 5.1); it also holds the volume mixer.
+- No seek command: the pad's position bar is read-only, so nothing would call it.
+- No SoundSwitch (owner: it was only an example). media.ps1 lists the playback devices and sets the default itself, through
+  the undocumented IPolicyConfig interface; the pad has a picker. The calls device is left alone.
+- Media and volume keys need the new PC app; arrows, Enter, Esc and Back work with 0.5.6.
+- Convenience pass (owner: it must be easier than getting up): "PC Remote" desktop icon and Quick Settings tile open the
+  pad directly; the phone's volume buttons change the player's volume; big volume/play buttons and -10s/+10s; the screen
+  may sleep while the pad is up. Master volume is only the fallback when the mixer isn't known.
+- Verified: node tests, remote e2e with a pretend player, volume mixer read and set on the real PC.
+- YouTube: say (Android's recognizer) or type a search; it opens in the PC's default browser and the pad closes so a
+  video can be tapped on the picture. "Add to queue" is not built: YouTube offers no key or API for it.
+- Not built: lock-screen / notification controls without opening the app (needs a foreground service).
+- Still to check: a real player (now playing, transport, app name matching - Waterfox's app id is unknown, the pad has a
+  picker), media keys in Chrome and MPC-HC, switching to another audio device, the pad on a phone with TalkBack.
 
 Release rules, every phase: node --test green; Windows tests stay 0 fail with the same 2 skipped (baseline 213 run /
 211 pass / 2 skipped). APKs only from CI (a local build is versionCode 1 and won't install over a released build);

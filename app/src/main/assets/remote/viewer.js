@@ -67,10 +67,13 @@ async function connect() {
   const mine = new RTCPeerConnection({ iceServers: servers });
   pc = mine;
   channel = mine.createDataChannel('input');
+  // Asked even with the pad shut, so the phone's volume buttons know which program to turn down.
+  channel.onopen = () => send({ t: 'media', a: 'watch' });
   // The PC says which of its monitors this is; the button only shows if there's more than one.
   channel.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.t === 'field') return onField(m.on);
+    if (m.t === 'np') return onPlaying(m);
     if (m.t !== 'screen') return;
     $('screens').textContent = `Screen ${m.n}/${m.of}`;
     $('screens').hidden = m.of < 2;
@@ -513,6 +516,7 @@ $('live').addEventListener('click', () => {
 });
 
 function setKeys(open) {
+  if (open) setPad(false);
   const was = !$('keys').hidden;
   $('keys').hidden = $('compose').hidden = !open;
   $('kbd').classList.toggle('on', open);
@@ -553,6 +557,171 @@ function onField(on) {
   window.Win95Pc.keyboard?.();
 }
 
+// ---------------------------------------------------------------- remote pad (media, volume, audio device)
+
+let playing = null; // the PC's current player, when it has one
+let apps = []; // its volume mixer: {name, volume, muted}
+let chosen = null; // the program picked for the volume fader; null follows the player
+let shownApp = null;
+let touched = 0; // when the volume was last changed here
+let fader = null; // pending volume send
+
+function setPad(open) {
+  if (open === !$('pad').hidden) return;
+  if (open && !$('keys').hidden) setKeys(false);
+  $('pad').hidden = !open;
+  $('remote').classList.toggle('on', open);
+  $('remote').setAttribute('aria-pressed', open);
+  document.body.classList.toggle('remoting', open);
+  // With the pad up the phone may go dark and lock as usual: people fall asleep with it.
+  window.Win95Pc.keepAwake?.(!open);
+}
+
+const clock = (ms) => {
+  const s = Math.floor(ms / 1000);
+  const two = (n) => String(n).padStart(2, '0');
+  return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+};
+
+function onPlaying(info) {
+  // Just after a press the PC may still report the old level: keep ours, or the next press starts from it.
+  if (Date.now() - touched < 1500) {
+    info.apps.forEach((a) => {
+      const mine = apps.find((m) => m.name === a.name);
+      if (mine) Object.assign(a, { volume: mine.volume, muted: mine.muted });
+    });
+  }
+  playing = info.sessions.find((s) => s.id === info.current) || null;
+  apps = info.apps;
+  $('track').textContent = playing ? playing.title || 'Unknown title' : 'Nothing is playing';
+  $('by').textContent = playing ? [playing.artist, info.app].filter(Boolean).join(' · ') : '';
+  const timed = !!(playing && playing.dur > 0);
+  $('time').textContent = timed ? `${clock(playing.pos)} of ${clock(playing.dur)}` : '';
+  $('progress').hidden = !timed;
+  if (timed) {
+    const done = Math.round((playing.pos / playing.dur) * 100);
+    $('progress').firstElementChild.style.width = `${done}%`;
+    $('progress').setAttribute('aria-valuenow', done);
+    $('progress').setAttribute('aria-valuetext', $('time').textContent);
+  }
+  showApp(info.app);
+  showDevices(info.devices, info.device);
+}
+
+// What the volume goes to when no player says which: a browser or media player, not whatever is first.
+const PLAYERS = ['chrome', 'msedge', 'firefox', 'waterfox', 'brave', 'opera', 'vivaldi', 'librewolf', 'zen', 'vlc', 'mpc-hc64', 'mpc-hc', 'spotify'];
+const usual = (names) => PLAYERS.map((p) => names.find((n) => n.toLowerCase() === p)).find(Boolean) || names[0];
+const current = () => apps.find((a) => a.name === shownApp);
+
+function showApp(player) {
+  const names = apps.map((a) => a.name);
+  $('appVol').hidden = $('appPick').hidden = !apps.length;
+  if (!apps.length) return;
+  if (chosen && !names.includes(chosen)) chosen = null;
+  shownApp = chosen || player || (names.includes(shownApp) ? shownApp : usual(names));
+  const pick = $('appPick');
+  if ([...pick.options].map((o) => o.value).join('\n') !== names.join('\n')) {
+    pick.replaceChildren(...names.map((n) => new Option(n, n)));
+  }
+  pick.value = shownApp;
+  showLevel();
+}
+
+function showLevel() {
+  const app = current();
+  if (!app) return;
+  $('level').textContent = `${app.name} volume ${app.muted ? 'muted' : `${app.volume}%`}`;
+  $('appVol').value = app.volume;
+  $('appMute').classList.toggle('on', app.muted);
+  $('appMute').setAttribute('aria-pressed', app.muted);
+}
+
+function showDevices(devices, device) {
+  $('audioRow').hidden = devices.length < 2;
+  const pick = $('devicePick');
+  // Rebuilt only on a change, so the list doesn't shut while it is being read.
+  const names = JSON.stringify(devices);
+  if (pick.dataset.list !== names) {
+    pick.dataset.list = names;
+    pick.replaceChildren(...devices.map((d) => new Option(d.name, d.id)));
+  }
+  pick.value = device;
+}
+
+/** Pad keys leave the keyboard's sticky Ctrl and Alt alone. */
+const tapKey = (k, mods = []) => send({ t: 'key', k, mods });
+const MEDIA_KEYS = { prev: 'MediaPrev', toggle: 'MediaPlayPause', next: 'MediaNext', stop: 'MediaStop' };
+
+$('remote').addEventListener('click', () => setPad($('pad').hidden));
+document.querySelectorAll('[data-send]').forEach((b) => b.addEventListener('click', () => tapKey(b.dataset.send)));
+$('back').addEventListener('click', () => tapKey('ArrowLeft', ['alt']));
+document.querySelectorAll('[data-media]').forEach((b) => b.addEventListener('click', () => {
+  // Asking the player itself needs no focus; without one, press the keyboard's media key.
+  if (playing) send({ t: 'media', a: b.dataset.media, id: playing.id });
+  else tapKey(MEDIA_KEYS[b.dataset.media]);
+}));
+document.querySelectorAll('[data-seek]').forEach((b) => b.addEventListener('click', () => {
+  const by = Number(b.dataset.seek);
+  // Without a timeline, the arrow keys: most video players jump a few seconds.
+  if (playing && playing.dur > 0) send({ t: 'media', a: 'seek', by: by * 1000, id: playing.id });
+  else tapKey(by < 0 ? 'ArrowLeft' : 'ArrowRight');
+}));
+$('appPick').addEventListener('change', (e) => {
+  chosen = e.target.value;
+  touched = 0;
+  showApp(null);
+});
+
+function setMute(on) {
+  touched = Date.now();
+  current().muted = on;
+  send({ t: 'appvol', a: 'mute', app: shownApp, on });
+  showLevel();
+}
+
+function sendVolume() {
+  fader = null;
+  send({ t: 'appvol', a: 'set', app: shownApp, v: current().volume });
+}
+
+function setVolume(volume) {
+  touched = Date.now();
+  current().volume = Math.max(0, Math.min(100, volume));
+  showLevel();
+  if (!fader) fader = setTimeout(sendVolume, 80);
+}
+
+/** The program's own volume; the PC's volume keys only when its mixer isn't known. */
+function step(by) {
+  if (!current()) return tapKey(by < 0 ? 'VolumeDown' : 'VolumeUp');
+  if (by > 0 && current().muted) setMute(false);
+  setVolume(current().volume + by);
+}
+window.onVolumeKey = (direction) => step(direction * 5); // the phone's own volume buttons
+document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => step(Number(b.dataset.step))));
+$('appVol').addEventListener('input', () => setVolume(Number($('appVol').value)));
+$('appMute').addEventListener('click', () => (current() ? setMute(!current().muted) : tapKey('VolumeMute')));
+// YouTube on the PC: say or type it, then tap a video on the picture, which gets the room back.
+function youtube(q) {
+  send({ t: 'youtube', q: q.trim().slice(0, 200) });
+  $('query').value = '';
+  $('query').blur();
+  setPad(false);
+  fit();
+}
+$('youtube').addEventListener('submit', (e) => {
+  e.preventDefault();
+  youtube($('query').value);
+});
+$('speak').addEventListener('click', () => {
+  if (window.Win95Pc.speak) window.Win95Pc.speak();
+  else $('query').focus(); // the phone keyboard has its own microphone
+});
+window.onSpoken = (text) => {
+  if (text) youtube(text);
+};
+$('devicePick').addEventListener('change', (e) => send({ t: 'audio', a: 'set', id: e.target.value }));
+
 // ---------------------------------------------------------------- toolbar
 
 $('mode').addEventListener('click', () => {
@@ -578,4 +747,5 @@ $('retry').addEventListener('click', () => {
   connect();
 });
 
+if (location.hash === '#pad') setPad(true); // opened from PC Remote
 connect();

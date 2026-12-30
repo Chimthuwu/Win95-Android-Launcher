@@ -3,7 +3,7 @@
 // are shown in the app's one window (web/), which also edits the phone once it has linked.
 // Off until the user ticks the box there. "From anywhere" is a second box: it keeps a connection to
 // the rendezvous service (cloud.js) for phones that have paired here on Wi-Fi.
-const { app, BrowserWindow, desktopCapturer, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -14,12 +14,13 @@ const identity = require('./identity');
 const { createCloud } = require('./cloud');
 const { createServer } = require('./server');
 const { createInput } = require('./input');
+const { createMedia } = require('./media');
 const { readMacs } = require('./wake');
 const { lanAddress } = require('../install-server');
 
 const MAX_DEVICES = 10;
 
-function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}, onPhoneLink = () => {} } = {}) {
+function createAgent({ input = createInput(), media = createMedia(), open = (url) => shell.openExternal(url), port = p.PORT, onChange = () => {}, onPhoneLink = () => {} } = {}) {
   const file = path.join(app.getPath('userData'), 'remote.json');
 
   // Secrets are stored encrypted for this Windows user (DPAPI). The fallback is
@@ -331,6 +332,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
     phoneDeviceKey = null;
     notifyPhoneLink('session-ended');
     input.releaseAll();
+    media.stop();
     showBanner(false);
   }
 
@@ -342,6 +344,20 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
       const on = await input.probe();
       if (on !== null && host) host.window.webContents.send('field', on);
     }, 180); // the app under the pointer needs a moment to change it
+  }
+
+  // ---- the phone's remote pad: what's playing, each program's volume, the audio devices
+
+  const tell = (msg) => { if (host) host.window.webContents.send('tell', msg); };
+  media.onInfo((info) => tell({ t: 'np', ...info }));
+
+  /** True if the message was for the remote pad. */
+  function remotePad(msg) {
+    if (!msg || !['media', 'appvol', 'audio'].includes(msg.t)) return false;
+    if (msg.a === 'watch') media.watch();
+    else if (msg.a === 'unwatch') media.stop();
+    else p.mediaCommands(msg).forEach((line) => media.send(line));
+    return true;
   }
 
   const fromHost = (e) => host && e.sender === host.window.webContents;
@@ -356,13 +372,22 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   ipcMain.on('remote-input', (e, msg) => {
     if (!fromHost(e)) return;
     if (msg && msg.t === 'screen') return nextScreen();
+    if (remotePad(msg)) return;
+    if (msg && msg.t === 'youtube') {
+      const url = p.youtubeUrl(msg);
+      if (url) Promise.resolve(open(url)).catch((err) => console.error('youtube:', err.message));
+      return;
+    }
     input.handle(msg, where());
     if (msg && msg.t === 'up' && msg.b === 'left') lookForText();
   });
   ipcMain.on('remote-state', (e, on) => {
     if (!fromHost(e)) return;
     connected = !!on;
-    if (!connected) input.releaseAll();
+    if (!connected) {
+      input.releaseAll();
+      media.stop();
+    }
     showBanner(connected);
     changed();
   });
@@ -370,6 +395,7 @@ function createAgent({ input = createInput(), port = p.PORT, onChange = () => {}
   const disconnect = () => {
     if (host) host.window.webContents.send('drop');
     input.releaseAll();
+    media.stop();
   };
 
   async function enable(on) {

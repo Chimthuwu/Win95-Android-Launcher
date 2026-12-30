@@ -67,7 +67,9 @@ function isLanAddress(ip) {
 const VK = {
   Backspace: 8, Tab: 9, Enter: 13, Escape: 27, Space: 32, PageUp: 33, PageDown: 34, End: 35, Home: 36,
   ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46, Win: 91,
+  VolumeMute: 173, VolumeDown: 174, VolumeUp: 175, MediaNext: 176, MediaPrev: 177, MediaStop: 178, MediaPlayPause: 179,
 };
+for (let i = 0; i < 10; i++) VK['Numpad' + i] = 96 + i;
 for (let i = 0; i < 26; i++) VK[String.fromCharCode(65 + i)] = 65 + i;
 for (let i = 0; i < 10; i++) VK[String(i)] = 48 + i;
 for (let i = 1; i <= 12; i++) VK['F' + i] = 111 + i;
@@ -128,4 +130,50 @@ function commands(msg, on = EVERYWHERE) {
   }
 }
 
-module.exports = { PORT, DISCOVERY, newCode, normalizeCode, formatCode, pairLink, mac, sameMac, seal, unseal, isLanAddress, commands, area };
+// ---------------------------------------------------------------- media (media.ps1)
+
+const MEDIA = ['toggle', 'next', 'prev', 'stop'];
+const base64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+const named = (s) => typeof s === 'string' && s.length > 0 && s.length <= 260;
+
+/** A media, app-volume or audio-device message from the phone -> lines for media.ps1. Anything unexpected gives no lines. */
+function mediaCommands(msg) {
+  if (!msg || typeof msg !== 'object') return [];
+  if (msg.t === 'media') {
+    const id = named(msg.id) ? base64(msg.id) : '-';
+    if (msg.a === 'seek' && Number.isFinite(msg.by)) return [`T seek ${id} ${Math.max(-600000, Math.min(600000, Math.round(msg.by)))}`];
+    return MEDIA.includes(msg.a) ? [`T ${msg.a} ${id}`] : [];
+  }
+  if (msg.t === 'audio') return msg.a === 'set' && named(msg.id) ? [`D ${base64(msg.id)}`] : [];
+  if (msg.t === 'appvol' && named(msg.app)) {
+    if (msg.a === 'set' && Number.isFinite(msg.v)) return [`V ${base64(msg.app)} ${Math.max(0, Math.min(100, Math.round(msg.v)))}`];
+    if (msg.a === 'mute' && typeof msg.on === 'boolean') return [`U ${base64(msg.app)} ${msg.on ? 1 : 0}`];
+  }
+  return [];
+}
+
+// Windows names a player by its app id; the volume mixer only knows process names.
+const ALIASES = { '308046b0af4a39cb': 'firefox', 'microsoft.zunemusic': 'microsoft.media.player' };
+
+/** Which of the mixer's [apps] ({name}) is the player with this app id, or null. */
+function appOf(id, apps) {
+  if (!id) return null;
+  let key = String(id).split('!').pop().split('\\').pop().toLowerCase().replace(/\.exe$/, '');
+  const family = String(id).split('_')[0].toLowerCase();
+  key = ALIASES[key] || ALIASES[family] || key;
+  const names = apps.map((a) => [a.name, a.name.toLowerCase()]);
+  const hit = names.find(([, n]) => n === key)
+    || names.find(([, n]) => n.length > 3 && (key.includes(n) || n.includes(key)))
+    // Firefox and its relatives (Waterfox...) go by a number made from where they are installed.
+    || (/^[0-9a-f]{16}$/.test(key) && names.find(([, n]) => ['firefox', 'waterfox', 'librewolf', 'zen'].includes(n)));
+  return hit ? hit[0] : null;
+}
+
+/** The address a {t:'youtube', q} message asks for, always on youtube.com; null for anything else. */
+function youtubeUrl(msg) {
+  if (!msg || msg.t !== 'youtube' || typeof msg.q !== 'string' || msg.q.length > 200) return null;
+  const q = msg.q.trim();
+  return q ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` : 'https://www.youtube.com/';
+}
+
+module.exports = { youtubeUrl, mediaCommands, appOf, PORT, DISCOVERY, newCode, normalizeCode, formatCode, pairLink, mac, sameMac, seal, unseal, isLanAddress, commands, area };

@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/remote.test.js test/phone.test.js test/briefcase.test.js test/install-server.test.js test/rate-limit.test.js test/update.test.js",
+    "test": "node --test test/remote.test.js test/media.test.js test/phone.test.js test/briefcase.test.js test/install-server.test.js test/rate-limit.test.js test/update.test.js",
     "test:remote": "electron test/remote-e2e.js",
     "test:anywhere": "node --test --test-concurrency=1 test/anywhere.test.js",
     "mock": "node dev/mock-phone.js",
@@ -46,7 +46,8 @@
       "url": "https://windows-95.pages.dev/"
     },
     "asarUnpack": [
-      "remote/input.ps1"
+      "remote/input.ps1",
+      "remote/media.ps1"
     ],
     "extraResources": [
       {

@@ -13,6 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import dev.win95.launcher.ui.LauncherApp
 
+/** Sent by the Quick Settings tile. */
+const val ACTION_REMOTE = "dev.win95.launcher.REMOTE"
+
 class MainActivity : ComponentActivity() {
 
     private val vm: LauncherViewModel by viewModels()
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
         vm.layout.pickImport = { importLayout.launch(arrayOf("*/*")) }
         vm.files.pickFiles = { addFiles.launch(arrayOf("*/*")) }
         setContent { LauncherApp(vm) }
+        if (savedInstanceState == null && intent?.action == ACTION_REMOTE) vm.openRemote()
     }
 
     override fun onResume() {
@@ -91,6 +95,6 @@ class MainActivity : ComponentActivity() {
     /** Pressing Home while we're already on top lands here (launchMode = singleTask). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        vm.onHomePressed()
+        if (intent.action == ACTION_REMOTE) vm.openRemote() else vm.onHomePressed()
     }
 }

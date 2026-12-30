@@ -14,6 +14,7 @@ button {
 button:active, button.on { box-shadow: inset -1px -1px #fff, inset 1px 1px #000, inset -2px -2px #dfdfdf, inset 2px 2px #808080; }
 button.on { background: #dfdfdf; font-weight: bold; }
 #keys button { flex: 1 0 auto; }
+#bar button { padding: 0 6px; min-width: 34px; }
 #nav button { flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 2px; }
 
 /* Sideways, the two toolbars share one row so the picture gets the height. */
@@ -35,6 +36,35 @@ button.on { background: #dfdfdf; font-weight: bold; }
 /* While typing: more room for the picture, and the keys in one row you can swipe. */
 body.typing #nav { display: none; }
 #keys { flex-wrap: nowrap; overflow-x: auto; }
+
+/* The remote pad: a CD Player under the picture. */
+body.remoting #nav { display: none; }
+#pad { display: flex; flex-direction: column; gap: 3px; padding: 3px; background: #c0c0c0; flex: none; max-height: 70%; overflow-y: auto; }
+#pad .row { display: flex; gap: 3px; align-items: center; }
+#pad button { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 2px; }
+#pad .big button { height: 60px; font-size: 16px; font-weight: bold; }
+#pad button.wide { flex-grow: 1.7; }
+#youtube { margin: 0; }
+#youtube button { flex: none; min-width: 86px; font-weight: bold; }
+#query { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 0; margin: 0; padding: 0 8px; font: 16px sans-serif; user-select: text; background: #fff; color: #000; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
+#lcd { background: #000; color: #0f0; font: 13px/1.35 monospace; padding: 5px 8px; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
+#lcd div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#progress { height: 6px; margin-top: 3px; background: #030; }
+#progress i { display: block; height: 100%; background: #0f0; }
+#appPick { flex: 2 1 0; min-width: 0; height: 34px; font: inherit; background: #fff; }
+#appVol { flex: none; height: 36px; margin: 0 8px; }
+#audioRow label { padding: 0 4px; }
+#devicePick { flex: 1; min-width: 0; height: 34px; font: inherit; background: #fff; }
+/* Sideways the pad stands to the right of the picture. */
+@media (orientation: landscape) {
+  body.remoting { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(0, 1fr); }
+  body.remoting #bar { grid-column: 1 / -1; }
+  body.remoting #stage { grid-column: 1; grid-row: 2; }
+  body.remoting #pad { grid-column: 2; grid-row: 2; max-height: none; min-height: 0; }
+  #pad button, #pad .big button { height: 36px; flex-shrink: 0; }
+  #pad .big button { height: 44px; }
+  #appVol { height: 28px; }
+}
 
 /* What you're about to send, big enough to check. */
 #compose { display: flex; gap: 3px; padding: 3px 3px 0; background: #c0c0c0; flex: none; align-items: stretch; }

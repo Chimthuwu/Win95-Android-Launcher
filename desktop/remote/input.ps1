@@ -53,7 +53,8 @@ public static class W95Input {
         i.type = 1;
         uint flags = down ? 0u : 2u;
         // arrows, Home/End, Page keys, Insert, Delete and the Windows key are "extended" keys
-        if ((vk >= 33 && vk <= 40) || vk == 45 || vk == 46 || vk == 91) flags |= 1u;
+        // So are the volume and media keys.
+        if ((vk >= 33 && vk <= 40) || vk == 45 || vk == 46 || vk == 91 || (vk >= 173 && vk <= 179)) flags |= 1u;
         i.u.ki.wVk = vk; i.u.ki.dwFlags = flags;
         return Send(i);
     }

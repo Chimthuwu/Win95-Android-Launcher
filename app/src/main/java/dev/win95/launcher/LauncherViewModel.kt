@@ -105,6 +105,7 @@ private const val KEY_ARRANGE_UNDO = "arrange_undo"
 private const val KEY_LAYOUT_UNDO = "layout_undo"
 /** App names and components saved between runs, so the desktop never opens without its apps. */
 private const val KEY_APP_CACHE = "app_catalog_cache"
+private const val KEY_REMOTE_ADDED = "remote_added"
 // Active Desktop panel (see ui/ActiveDesktop.kt)
 private const val KEY_ACTIVE_MODULES = "active_modules"
 private const val KEY_ACTIVE_QUICK = "active_quick"
@@ -125,7 +126,7 @@ private const val KEY_ICON_STYLE = "icon_style"
 private const val KEY_APP_ICON_STYLES = "app_icon_styles"
 
 // Desktop order on first run: down the left edge, top to bottom.
-private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_BRIEFCASE, SYS_NETWORK, SYS_BIN)
+private val SYSTEM_IDS = listOf(SYS_COMPUTER, SYS_DOCS, SYS_BRIEFCASE, SYS_NETWORK, SYS_REMOTE, SYS_BIN)
 /** Desktop icons one build added that don't belong there: taken off again on start. */
 private val RETIRED_IDS = setOf("sys:mypc", "sys:mines", "sys:solitaire")
 
@@ -588,6 +589,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             }
             prefs.edit().putBoolean(KEY_BRIEFCASE_ADDED, true).apply()
         }
+        if (!prefs.getBoolean(KEY_REMOTE_ADDED, false)) {
+            // Desktops made before PC Remote existed get it once, under Network Neighborhood.
+            if (desktop.none { it.id == SYS_REMOTE }) {
+                val network = desktop.firstOrNull { it.id == SYS_NETWORK && it.col >= 0 }
+                val cell = if (network != null) nearestFree(network.col, network.row + 1, takenCells()) else firstFree(takenCells())
+                desktop.add(DesktopSlot(SYS_REMOTE, cell?.first ?: -1, cell?.second ?: -1))
+                persist()
+            }
+            prefs.edit().putBoolean(KEY_REMOTE_ADDED, true).apply()
+        }
         if (desktop.removeAll { it.id in RETIRED_IDS }) persist()
         // (Older versions kept it with the other settings: move it over once.)
         prefs.getString(KEY_BRIDGE_TOKEN, null)?.let { old ->
@@ -1008,6 +1019,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         SYS_DOCS -> Art.folder
         SYS_BRIEFCASE -> ResArt(R.drawable.w95_folder_briefcase)
         SYS_NETWORK -> Art.network
+        SYS_REMOTE -> Art.remotePc
         else -> if (files.binItems.isEmpty()) Art.bin else Art.binFull
     }
 
@@ -1017,6 +1029,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         SYS_BRIEFCASE -> "My Briefcase"
         SYS_BIN -> "Recycle Bin"
         SYS_NETWORK -> "Network Neighborhood"
+        SYS_REMOTE -> "PC Remote"
         else -> if (isFolderId(id)) folderOf(id)?.name else apps.firstOrNull { it.id == id }?.label
     }
 
@@ -1827,6 +1840,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         start(RemoteActivity.intent(ctx, pc.host, pc.port, pc.code, awayPc?.pcKey.orEmpty(), awayPc?.cloud.orEmpty()), "Remote PC")
     }
 
+    /** PC Remote (desktop icon, Quick Settings tile): straight to the remote pad of the paired PC. */
+    fun openRemote() {
+        closeMenus()
+        val address = dev.win95.launcher.remote.PcLink.parseAddress(pcAddress)
+        if (address == null || pcCode.isEmpty()) return openWindow(WinKind.Network) // pair first
+        loadAwayPc()
+        val (host, port) = address
+        start(RemoteActivity.intent(ctx, host, port, pcCode, awayPc?.pcKey.orEmpty(), awayPc?.cloud.orEmpty(), pad = true), "PC Remote")
+    }
+
     fun unlinkPc() {
         linkError = null
         toggleBridge(false)
@@ -1929,6 +1952,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             SYS_DOCS -> files.openExplorer()
             SYS_BRIEFCASE -> files.openBriefcase()
             SYS_NETWORK -> openWindow(WinKind.Network)
+            SYS_REMOTE -> openRemote()
             SYS_BIN -> files.openRecycleBin()
             else -> if (isFolderId(id)) {
                 if (folderOf(id) != null) openWindow(WinKind.Folder(id))

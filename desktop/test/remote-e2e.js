@@ -66,7 +66,19 @@ async function run() {
   }
   let overText = 0; // what the pretend PC pointer is over
   const input = createInput((l) => { lines.push(l); if (l === 'C') input.reply('C ' + overText); });
-  const agent = createAgent({ input, port: PORT });
+  // A pretend player and volume mixer: nothing on this PC is paused or turned down by the test.
+  const mediaLines = [];
+  const media = require('../remote/media').createMedia((l) => {
+    mediaLines.push(l);
+    if (l === 'Q') setImmediate(() => media.reply('NP ' + JSON.stringify({
+      current: 'Chrome',
+      sessions: [{ id: 'Chrome', title: 'A rather long video title that has to be cut off', artist: 'Somebody', playing: true, pos: 65000, dur: 600000 }],
+      apps: [{ name: 'chrome', volume: 70, muted: false }, { name: 'Discord', volume: 100, muted: false }],
+      devices: [{ id: 'a', name: 'Speakers' }, { id: 'b', name: 'Headphones' }], device: 'a',
+    })));
+  }, 200);
+  const opened = []; // no browser is started
+  const agent = createAgent({ input, media, open: (url) => opened.push(url), port: PORT });
   await agent.resume();
   assert.strictEqual(agent.status().enabled, false, 'off until asked for');
   await agent.enable(true);
@@ -180,6 +192,45 @@ async function run() {
   await tap();
   await until('the keyboard to close itself', async () => !(await open()));
   await until('the view to zoom back out', async () => !(await zoomed()));
+  lines.length = 0;
+
+  // The remote pad: what's playing, transport through the player, keys, program volume, audio device.
+  const textOf = (id) => js(`document.getElementById("${id}").textContent`);
+  await press('#remote');
+  await until('now playing', async () => (await textOf('time')) === '1:05 of 10:00');
+  assert.strictEqual(await textOf('by'), 'Somebody \u00b7 chrome');
+  await until('the audio devices', () => js('document.getElementById("devicePick").value === "a"'));
+  await js('(() => { const d = document.getElementById("devicePick"); d.value = "b"; d.dispatchEvent(new Event("change")); })()');
+  await until('the other device', () => mediaLines.includes('D Yg=='));
+  lines.length = 0;
+  await press('[data-media=toggle]');
+  await press('[data-step="5"]');
+  await js('window.onVolumeKey(1)'); // the phone's volume button
+  await press('[data-seek="-10"]');
+  await press('[data-send=ArrowRight]');
+  await press('#back');
+  await press('#appMute');
+  await until('the volume', () => mediaLines.includes('V Y2hyb21l 80')); // chrome: 70, two steps of 5
+  assert.ok(mediaLines.some((l) => l.startsWith('T seek ') && l.endsWith(' -10000')));
+  await until('the pad keys', () => lines.includes('K 18 0'));
+  assert.ok(mediaLines.some((l) => l.startsWith('T toggle ')), 'play goes to the player, not the keyboard');
+  assert.ok(mediaLines.some((l) => l.startsWith('U ') && l.endsWith(' 1')));
+  assert.deepStrictEqual(typedOnPc(), ['K 39 1', 'K 39 0', 'K 18 1', 'K 37 1', 'K 37 0', 'K 18 0']);
+  if (shot) {
+    await sleep(1800);
+    fs.writeFileSync(shot.replace('.png', '-pad.png'), (await phone.webContents.capturePage()).toPNG());
+    const size = phone.getContentSize();
+    phone.setContentSize(760, 380);
+    await sleep(800);
+    fs.writeFileSync(shot.replace('.png', '-pad-wide.png'), (await phone.webContents.capturePage()).toPNG());
+    phone.setContentSize(...size);
+    await sleep(800);
+  }
+  await js('window.onSpoken("cat videos")'); // what Android's speech box hands back
+  await until('YouTube', () => opened.length === 1);
+  assert.strictEqual(opened[0], 'https://www.youtube.com/results?search_query=cat%20videos');
+  assert.strictEqual(await js('document.getElementById("pad").hidden'), true, 'the picture gets the room back');
+  await sleep(500);
   lines.length = 0;
 
   // Another monitor, where there is one: the picture keeps coming and taps follow it.
