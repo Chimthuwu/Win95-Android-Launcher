@@ -350,7 +350,7 @@ channel, like the existing `screen` / `field` / `drop` messages.
   `--started-from-file` or MPC-HC `/add`, player path in settings); clipboard send to the PC; sleep / lock /
   display-off buttons; JSON-defined macro buttons edited from the PC window.
 
-Done 2026-12-30 (phases 1-5; NOT released). Differences from the plan:
+Done 2026-12-30 (phases 1-5; released the same day as phone build 158 and PC app 0.5.7, before any phone check). Differences from the plan:
 - media.ps1 is asked once a second while the pad is open (no WinRT events in PowerShell 5.1); it also holds the volume mixer.
 - No seek command: the pad's position bar is read-only, so nothing would call it.
 - No SoundSwitch (owner: it was only an example). media.ps1 lists the playback devices and sets the default itself, through
