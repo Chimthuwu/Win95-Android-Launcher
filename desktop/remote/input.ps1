@@ -1,6 +1,7 @@
 # Moves the mouse and types for the phone remote. Reads one command per line on stdin (see
 # protocol.js): M x y | B button 1/0 | W dx dy | T base64(utf16) | K vk 1/0 | N (minimize)
 # | P (print pointer) | C (is the pointer the text I-beam? prints C 1 or C 0)
+# | Y (put the browser window showing YouTube in front and full screen; prints Y 1, or Y 0 to be asked again)
 # Uses Windows' own SendInput, so there is nothing to compile or install.
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -37,6 +38,63 @@ public static class W95Input {
         CURSORINFO c = new CURSORINFO();
         c.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
         return GetCursorInfo(ref c) && c.cursor == LoadCursor(IntPtr.Zero, (IntPtr)32513); // IDC_IBEAM
+    }
+
+    delegate bool Visit(IntPtr window, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit visit, IntPtr extra);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int size);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window, int index);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT monitor, work; public int flags; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out RECT rect);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, int flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+    /// The frontmost window whose title is a browser showing YouTube ("cats - YouTube - Helium").
+    static IntPtr YouTubeWindow() {
+        var title = new System.Text.RegularExpressions.Regex(@"(^|- |\) )YouTube( - | \u2014 |$)");
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, extra) => {
+            var text = new System.Text.StringBuilder(512);
+            if (!IsWindowVisible(window) || GetWindowText(window, text, text.Capacity) == 0 || !title.IsMatch(text.ToString())) return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    /// No title bar and the whole monitor: F11 again would undo it.
+    static bool FullScreen(IntPtr window) {
+        RECT r;
+        MONITORINFO m = new MONITORINFO();
+        m.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        if (!GetWindowRect(window, out r) || !GetMonitorInfo(MonitorFromWindow(window, 2), ref m)) return false;
+        return (GetWindowLong(window, -16) & 0x00C00000) != 0x00C00000
+            && r.left <= m.monitor.left && r.top <= m.monitor.top && r.right >= m.monitor.right && r.bottom >= m.monitor.bottom;
+    }
+
+    /// False while there's no such window yet, or Windows won't bring it forward.
+    public static bool ShowYouTube() {
+        IntPtr window = YouTubeWindow();
+        if (window == IntPtr.Zero) return false;
+        if (IsIconic(window)) ShowWindowAsync(window, 9); // SW_RESTORE
+        if (GetForegroundWindow() != window) {
+            // Windows only lets whoever last pressed a key move the focus: tap Alt, then ask.
+            Key(18, true);
+            SetForegroundWindow(window);
+            Key(18, false);
+            System.Threading.Thread.Sleep(150);
+            if (GetForegroundWindow() != window) return false;
+        }
+        if (FullScreen(window)) return true;
+        ShowWindowAsync(window, 3); // SW_MAXIMIZE, so leaving full screen leaves it maximized
+        System.Threading.Thread.Sleep(300);
+        Key(122, true); // F11
+        Key(122, false);
+        return true;
     }
 
     static bool Send(INPUT i) { return SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT))) == 1; }
@@ -97,6 +155,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 if (-not $ok) { [Console]::Error.WriteLine('SendInput refused a key') }
             }
             'C' { [Console]::Out.WriteLine("C $([int][W95Input]::OverText())") }
+            'Y' { [Console]::Out.WriteLine("Y $([int][W95Input]::ShowYouTube())") }
             'N' { [void][W95Input]::ShowWindowAsync([W95Input]::GetForegroundWindow(), 6) } # SW_MINIMIZE
             'P' {
                 $p = New-Object W95Input+POINT

@@ -346,6 +346,16 @@ function createAgent({ input = createInput(), media = createMedia(), open = (url
     }, 180); // the app under the pointer needs a moment to change it
   }
 
+  // A link alone opens in the window as it was, maybe small and behind: once the page is up, bring
+  // the browser forward and full screen.
+  let showing = null;
+  function fullScreenYouTube(tries = 15) {
+    clearTimeout(showing);
+    showing = setTimeout(async () => {
+      if (await input.showYouTube() === false && tries > 1 && server) fullScreenYouTube(tries - 1);
+    }, 800);
+  }
+
   // ---- the phone's remote pad: what's playing, each program's volume, the audio devices
 
   const tell = (msg) => { if (host) host.window.webContents.send('tell', msg); };
@@ -375,7 +385,7 @@ function createAgent({ input = createInput(), media = createMedia(), open = (url
     if (remotePad(msg)) return;
     if (msg && msg.t === 'youtube') {
       const url = p.youtubeUrl(msg);
-      if (url) Promise.resolve(open(url)).catch((err) => console.error('youtube:', err.message));
+      if (url) Promise.resolve(open(url)).then(() => fullScreenYouTube(), (err) => console.error('youtube:', err.message));
       return;
     }
     input.handle(msg, where());

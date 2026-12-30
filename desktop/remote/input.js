@@ -26,11 +26,11 @@ function createInput(write) {
   let child = null;
   const held = new Map(); // "B left" / "K 17" -> the line that releases it
 
-  const asked = []; // waiting for an answer to "C"
+  const asked = { C: [], Y: [] }; // waiting for an answer, by question
 
   function reply(line) {
-    const m = /^C ([01])$/.exec(line);
-    if (m && asked.length) asked.shift()(m[1] === '1');
+    const m = /^([CY]) ([01])$/.exec(line);
+    if (m && asked[m[1]].length) asked[m[1]].shift()(m[2] === '1');
   }
 
   const send = write || ((line) => {
@@ -47,17 +47,22 @@ function createInput(write) {
     send(line);
   }
 
+  function ask(question) {
+    return new Promise((resolve) => {
+      const waiting = asked[question];
+      const done = (value) => { clearTimeout(timer); resolve(value); };
+      const timer = setTimeout(() => { waiting.splice(waiting.indexOf(done), 1); resolve(null); }, 3000);
+      waiting.push(done);
+      send(question);
+    });
+  }
+
   return {
     handle(msg, on) { commands(msg, on).forEach(run); },
     /** Is the pointer over text? true or false, or null if the helper didn't say. */
-    probe() {
-      return new Promise((resolve) => {
-        const done = (value) => { clearTimeout(timer); resolve(value); };
-        const timer = setTimeout(() => { asked.splice(asked.indexOf(done), 1); resolve(null); }, 2000);
-        asked.push(done);
-        send('C');
-      });
-    },
+    probe: () => ask('C'),
+    /** Puts the browser showing YouTube in front and full screen; false while there's none yet. */
+    showYouTube: () => ask('Y'),
     reply,
     releaseAll() { [...held.values()].forEach(run); },
     stop() {
