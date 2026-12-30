@@ -339,7 +339,10 @@ class FilesController(private val vm: LauncherViewModel, private val ctx: Contex
 
     fun purgeFromBin(item: RecycleBin.Item) = binAction { recycleBin.purge(item.id) }
 
-    fun emptyRecycleBin() = binAction { recycleBin.empty() }
+    fun emptyRecycleBin() {
+        vm.sounds.play(dev.win95.launcher.sound.SoundEvent.Recycle)
+        binAction { recycleBin.empty() }
+    }
 
     private fun binAction(block: () -> Unit) {
         closeMenus()

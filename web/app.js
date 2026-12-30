@@ -321,6 +321,10 @@ function edit(change, { panel = true } = {}) {
 }
 
 const slotOf = (id) => S.config.desktop.find((s) => s.id === id);
+/** The desktop's pages; a slot without one is on the first. */
+const pageOf = (slot) => slot.page || 0;
+const pageCount = () => Math.max(1, ...S.config.desktop.map((s) => pageOf(s) + 1));
+const shownPage = () => Math.min(S.page || 0, pageCount() - 1);
 const onDesktop = (id) => !!slotOf(id) && slotOf(id).col >= 0;
 
 function nearestFree(col, row, taken) {
@@ -339,18 +343,20 @@ function nearestFree(col, row, taken) {
 
 /** Same rules as the phone: free cell -> move there; occupied -> nearest free; app onto bin -> delete. */
 function dropOnCell(id, col, row) {
+  const page = shownPage();
   edit((cfg) => {
     let me = cfg.desktop.find((s) => s.id === id);
     if (!me) { me = { id, col: -1, row: -1 }; cfg.desktop.push(me); }
-    const occupant = cfg.desktop.find((s) => s.id !== id && s.col === col && s.row === row);
+    const occupant = cfg.desktop.find((s) => s.id !== id && pageOf(s) === page && s.col === col && s.row === row);
     if (occupant && occupant.id === 'sys:bin' && id.startsWith('app:')) {
       cfg.desktop = cfg.desktop.filter((s) => s.id !== id);
       return;
     }
-    const taken = new Set(cfg.desktop.filter((s) => s.id !== id && s.col >= 0).map((s) => s.col + ',' + s.row));
+    const taken = new Set(cfg.desktop.filter((s) => s.id !== id && pageOf(s) === page && s.col >= 0).map((s) => s.col + ',' + s.row));
     const [c, r] = taken.has(col + ',' + row) ? nearestFree(col, row, taken) : [col, row];
     me.col = c;
     me.row = r;
+    me.page = page;
   });
 }
 
@@ -359,7 +365,7 @@ function removeFromDesktop(id) {
 }
 
 function addToDesktop(id) {
-  const taken = new Set(S.config.desktop.filter((s) => s.col >= 0).map((s) => s.col + ',' + s.row));
+  const taken = new Set(S.config.desktop.filter((s) => pageOf(s) === shownPage() && s.col >= 0).map((s) => s.col + ',' + s.row));
   const L = layout();
   if (taken.size >= L.cols * L.rows) { alert('The desktop is full. Remove something first.'); return; }
   const [c, r] = nearestFree(0, 0, taken);
@@ -452,8 +458,19 @@ function renderPhone() {
   const hint = h('div', { class: 'p-cell-hint', style: `width:${L.cellW}px;height:${L.cellH}px` });
   desk.append(hint);
 
+  if (pageCount() > 1) {
+    const tabs = h('div', { style: 'position:absolute;bottom:2px;left:0;right:0;display:flex;justify-content:center;gap:4px;z-index:5' });
+    for (let p = 0; p < pageCount(); p++) {
+      tabs.append(h('button', {
+        class: 'small', text: `Page ${p + 1}`, style: p === shownPage() ? 'font-weight:bold' : '',
+        onclick: () => { S.page = p; renderPhone(); },
+      }));
+    }
+    desk.append(tabs);
+  }
+
   for (const slot of S.config.desktop) {
-    if (slot.col < 0 || slot.row < 0 || slot.col >= L.cols || slot.row >= L.rows) continue;
+    if (pageOf(slot) !== shownPage() || slot.col < 0 || slot.row < 0 || slot.col >= L.cols || slot.row >= L.rows) continue;
     if (!S.items.has(slot.id)) continue;
     const selected = S.selected === slot.id;
     const left = L.padX + slot.col * L.cellW;

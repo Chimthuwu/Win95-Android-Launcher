@@ -305,6 +305,17 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
+                W95Checkbox(vm.badgesOn, "Notification badges on icons", { vm.toggleBadges(it) })
+                if (vm.badgesOn && !vm.badgeAccess) {
+                    W95Text("Android has to let the launcher see your notifications. It only counts them.", size = 12.sp, maxLines = 3)
+                    Spacer(Modifier.height(4.dp))
+                    W95Button(onClick = { vm.openBadgeAccess() }) { W95Text("Allow access...", size = 13.sp) }
+                }
+                Spacer(Modifier.height(6.dp))
+                W95Button(onClick = { vm.openWindow(WinKind.ScreenSaver) }, modifier = Modifier.fillMaxWidth()) { W95Text("Screen Saver...", size = 13.sp) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
                 W95Text("Desktop layout:", size = 13.sp)
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

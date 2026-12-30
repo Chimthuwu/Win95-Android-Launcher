@@ -124,7 +124,7 @@ private fun FolderItem(vm: LauncherViewModel, folderId: String, app: AppEntry) {
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        VisualIcon(vm.appVisual(app), 40.dp)
+        Badged(vm.badgeCount(app.id)) { VisualIcon(vm.appVisual(app), 40.dp) }
         Spacer(Modifier.height(4.dp))
         W95Text(app.label, size = 12.sp, maxLines = 2, align = TextAlign.Center)
     }

@@ -38,7 +38,7 @@ data class LauncherConfig(
             .put("label", theme.label.toHex())
             .put("highlight", theme.highlight.toHex())
         val d = JSONArray()
-        desktop.forEach { d.put(JSONObject().put("id", it.id).put("col", it.col).put("row", it.row)) }
+        desktop.forEach { d.put(JSONObject().put("id", it.id).put("col", it.col).put("row", it.row).apply { if (it.page > 0) put("page", it.page) }) }
         val l = JSONObject()
         labels.forEach { (k, v) -> l.put(k, v) }
         val i = JSONObject()
@@ -88,7 +88,7 @@ data class LauncherConfig(
                     val s = arr.optJSONObject(n) ?: continue
                     val id = s.optString("id")
                     if (id.isEmpty() || id.length > MAX_ID || !seen.add(id)) continue
-                    out.add(DesktopSlot(id, s.optInt("col", -1).coerceIn(-1, 99), s.optInt("row", -1).coerceIn(-1, 99)))
+                    out.add(DesktopSlot(id, s.optInt("col", -1).coerceIn(-1, 99), s.optInt("row", -1).coerceIn(-1, 99), s.optInt("page", 0).coerceIn(0, MAX_PAGES - 1)))
                 }
                 out
             } ?: base.desktop

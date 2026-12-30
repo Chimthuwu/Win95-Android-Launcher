@@ -29,6 +29,11 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 |---|---|
 | Desktop icons | Tap to open. Press-and-hold then drag to move (snaps to a grid). Hold without dragging for a menu (Open / Delete / Uninstall / Properties). Portrait and landscape each keep their own arrangement; an icon that doesn't fit a smaller grid is hidden until it does. |
 | Arrange Icons | Hold the desktop > Arrange Icons: By Name, By Type, By Date (when a program was installed; folders and work programs have no date and come last), Auto Arrange, Line Up Icons, Undo Arrange. It arranges the way the phone is held now; the other way keeps its own arrangement (Auto Arrange applies to both). |
+| Pages | Hold the desktop > New Page, and swipe sideways between pages; swiping past the last one does what it did before (Active Desktop, Programs bar). Drag an icon off the side, or hold it > Move to Page. Home returns to page 1. |
+| Widgets | Hold the desktop > Add Widget. Each sits in a little window: hold its title bar and drag to move it, or use its button for size, page and Remove. Widgets aren't part of layout backups or the PC editor. |
+| Notification badges | A count on program and folder icons. Needs "Device & app notifications" access; only the number is used. Switch off in Display Properties. |
+| Screen Saver | Display Properties > Screen Saver: Flying Windows, 3D Pipes or Starfield, while charging and left alone. Also offered to Android's own screen saver setting. |
+| Sounds | Start > Settings > Sounds: built-in sounds (made in code, not copies of Microsoft's), or your own file for each event. Quiet in silent and vibrate mode. |
 | Folders | Hold the desktop > New Folder, then drop programs on it or use Add Programs. |
 | Active Desktop | Swipe sideways on the desktop for a panel of small tools: Quick Launch, Recent Programs, Media Player (play, skip, volume, and a timeline to drag when the player allows seeking), Notepad, System Monitor, and optionally the PC, a calendar, Control Panel and games. |
 | Recycle Bin | Holds deleted files. Drop an app shortcut on it to remove the shortcut from the desktop. |
@@ -216,7 +221,7 @@ so it stops if Android kills the launcher.
 
 ## Known gaps / ideas
 
-* No notification badges, widgets, or multiple pages.
+* Widgets are resized from their menu, not by dragging their edges.
 * Windows can't be resized; there's no maximise.
 * Custom labels apply to desktop shortcuts only (not the Start menu list).
 * The browser route has no QR pairing: type the address shown on the phone.

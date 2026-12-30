@@ -4,6 +4,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -250,8 +253,10 @@ fun Desktop(
         // reported refresh happens.
         val hiddenLogged = remember { HashSet<String>() }
         Box(Modifier.matchParentSize().readerPane(null)) {
+            DesktopWidgets(vm, show.cols, show.rows, show.cellWpx, show.cellHpx, show.padX, show.topPx) { origin[0] + it }
+            PageDots(vm, Modifier.align(Alignment.BottomCenter))
             for (slot in vm.desktop.toList()) {
-                if (slot.col < 0 || slot.col >= show.cols || slot.row < 0 || slot.row >= show.rows) continue
+                if (slot.page != vm.pages.current || slot.col < 0 || slot.col >= show.cols || slot.row < 0 || slot.row >= show.rows) continue
                 val label = vm.labelOf(slot.id)
                 val visual = if (label == null) null else vm.visualOf(slot.id)
                 if (label == null || visual == null) {
@@ -271,6 +276,7 @@ fun Desktop(
                     DesktopIcon(
                         label = label,
                         visual = visual,
+                        badge = vm.badgeCount(slot.id),
                         selected = vm.selectedId == slot.id,
                         scale = scale,
                         cellWidth = iconCellW,
@@ -316,7 +322,11 @@ fun Desktop(
                                         val cy = baseY + dragDelta.y + show.cellHpx / 2f - show.topPx
                                         val col = floor(cx / show.cellWpx).toInt().coerceIn(0, show.cols - 1)
                                         val row = floor(cy / show.cellHpx).toInt().coerceIn(0, show.rows - 1)
-                                        vm.dropIcon(slot.id, col, row)
+                                        // Pushed well past the side of the screen: over to the next page there.
+                                        val past = show.cellWpx * 0.15f
+                                        val turn = if (cx < past) -1 else if (cx > show.cols * show.cellWpx - past) 1 else 0
+                                        if (turn != 0 && slot.page + turn in 0 until vm.pages.count) vm.moveToPage(slot.id, slot.page + turn)
+                                        else vm.dropIcon(slot.id, col, row)
                                     } else {
                                         // long-press without dragging -> context menu
                                         vm.showContext(
@@ -339,6 +349,7 @@ fun Desktop(
 private fun DesktopIcon(
     label: String,
     visual: Visual,
+    badge: Int,
     selected: Boolean,
     scale: Float,
     cellWidth: Dp,
@@ -352,7 +363,7 @@ private fun DesktopIcon(
             .padding(top = 6.dp, start = 2.dp, end = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        VisualIcon(visual, (48 * scale).dp, tint = if (selected) SELECTED_TINT else null)
+        Badged(badge) { VisualIcon(visual, (48 * scale).dp, tint = if (selected) SELECTED_TINT else null) }
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier
@@ -367,6 +378,30 @@ private fun DesktopIcon(
                 align = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+/** [content] with the number of waiting notifications on its top right corner; none for 0. */
+@Composable
+fun Badged(count: Int, content: @Composable () -> Unit) {
+    Box {
+        content()
+        if (count > 0) {
+            val said = if (count == 1) "1 notification" else "$count notifications"
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 8.dp, y = (-4).dp)
+                    .defaultMinSize(minWidth = 18.dp)
+                    .background(Color(0xFFD00000))
+                    .border(1.dp, Color.White)
+                    .padding(horizontal = 3.dp)
+                    .semantics { contentDescription = said },
+                contentAlignment = Alignment.Center,
+            ) {
+                W95Text(if (count > 99) "99+" else count.toString(), color = Color.White, size = 11.sp, bold = true, maxLines = 1)
+            }
         }
     }
 }

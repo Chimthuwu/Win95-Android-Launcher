@@ -4,6 +4,14 @@ import android.widget.Toast
 import android.os.Bundle
 import android.app.ActivityManager
 import android.app.Application
+import androidx.core.app.NotificationManagerCompat
+import dev.win95.launcher.media.Badges
+import dev.win95.launcher.media.MediaSessions
+import dev.win95.launcher.saver.KEY_SAVER_KIND
+import dev.win95.launcher.saver.SaverKind
+import dev.win95.launcher.saver.savedSaver
+import dev.win95.launcher.sound.SoundEvent
+import dev.win95.launcher.sound.Sounds
 import android.app.DownloadManager
 import android.Manifest
 import android.os.Environment
@@ -106,6 +114,10 @@ private const val KEY_LAYOUT_UNDO = "layout_undo"
 /** App names and components saved between runs, so the desktop never opens without its apps. */
 private const val KEY_APP_CACHE = "app_catalog_cache"
 private const val KEY_REMOTE_ADDED = "remote_added"
+private const val KEY_BADGES = "badges_on"
+private const val KEY_SAVER_WAIT = "saver_wait"
+/** The phone's boot count when the start-up sound last played. */
+private const val KEY_SOUND_BOOT = "sound_boot"
 // Active Desktop panel (see ui/ActiveDesktop.kt)
 private const val KEY_ACTIVE_MODULES = "active_modules"
 private const val KEY_ACTIVE_QUICK = "active_quick"
@@ -159,7 +171,86 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val layout = LayoutController(this, ctx)
     /** Minesweeper and Solitaire (GamesController.kt). */
     val games = GamesController(prefs)
+    /** Desktop pages and widgets (Pages.kt). */
+    val pages = Pages(this, ctx, prefs)
+    /** The columns and rows of the desktop as last drawn. */
+    val grid: Pair<Int, Int> get() = gridCols to gridRows
+    val density: Float get() = ctx.resources.displayMetrics.density
+    val packageManager: PackageManager get() = ctx.packageManager
+    /** The sound scheme (sound/Sounds.kt). */
+    val sounds = Sounds(ctx, prefs)
     // (all properties are declared before `init` on purpose: initialisers run in order)
+
+    // Notification badges (media/Badges.kt)
+    var badgesOn by mutableStateOf(prefs.getBoolean(KEY_BADGES, true))
+        private set
+    /** Whether Android lets us count notifications; looked at again each time we come to the front. */
+    var badgeAccess by mutableStateOf(false)
+        private set
+
+    fun toggleBadges(on: Boolean) {
+        badgesOn = on
+        prefs.edit().putBoolean(KEY_BADGES, on).apply()
+    }
+
+    fun refreshBadgeAccess() {
+        badgeAccess = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
+        if (!badgeAccess) Badges.clear()
+    }
+
+    fun openBadgeAccess() = MediaSessions.openSettings(ctx)
+
+    /** What the badge on [id] says: a program's notifications, or those of everything in a folder. */
+    fun badgeCount(id: String): Int {
+        if (!badgesOn) return 0
+        if (isFolderId(id)) return folderOf(id)?.items?.sumOf { badgeCount(it) } ?: 0
+        return if (id.startsWith("app:")) Badges.counts[AppIds.packageKey(id)] ?: 0 else 0
+    }
+
+    // Sounds (ui/ExtrasWindows.kt)
+    /** Set by MainActivity: Android's file picker, for a sound of your own. */
+    var pickSound: (() -> Unit)? = null
+    private var pickingFor: SoundEvent? = null
+
+    fun browseSound(e: SoundEvent) {
+        pickingFor = e
+        pickSound?.invoke()
+    }
+
+    fun soundPicked(uri: Uri?) {
+        val e = pickingFor ?: return
+        pickingFor = null
+        if (uri == null) return
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) { sounds.choose(e, uri) }
+            if (error != null) message("Sounds", error, MsgIcon.Warning) else sounds.preview(e)
+        }
+    }
+
+    // Screen saver (saver/)
+    var saverKind by mutableStateOf(savedSaver(ctx))
+        private set
+    var saverWait by mutableStateOf(prefs.getInt(KEY_SAVER_WAIT, 2))
+        private set
+    var saverShown by mutableStateOf(false)
+
+    fun changeSaver(kind: SaverKind) {
+        saverKind = kind
+        prefs.edit().putString(KEY_SAVER_KIND, kind.name).apply()
+    }
+
+    fun changeSaverWait(minutes: Int) {
+        saverWait = minutes
+        prefs.edit().putInt(KEY_SAVER_WAIT, minutes).apply()
+    }
+
+    fun previewSaver() {
+        if (saverKind != SaverKind.None) saverShown = true
+    }
+
+    fun openDreamSettings() {
+        start(Intent(Settings.ACTION_DREAM_SETTINGS), "Screen saver settings")
+    }
 
     var apps by mutableStateOf<List<AppEntry>>(emptyList())
         private set
@@ -623,6 +714,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         } catch (_: Exception) {
         }
         Diag.d("ViewModel created (process up ${Diag.uptime()}, ${desktop.size} slots, ${folders.size} folders)")
+        // The start-up sound, once after the phone itself has started.
+        val boot = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        if (prefs.getInt(KEY_SOUND_BOOT, -1) != boot) {
+            prefs.edit().putInt(KEY_SOUND_BOOT, boot).apply()
+            sounds.play(SoundEvent.Startup)
+        }
         restoreActiveDesktop()
         // The catalogue from the last run, so app shortcuts draw with their names at once instead
         // of only the system icons being visible while PackageManager is being read.
@@ -644,6 +741,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         saveNotepad()
+        sounds.stop()
         launcherApps.unregisterCallback(packageCallback)
         // Not disable(): the user's switch and the trusted network stay for the next start.
         bridgeGuard.release()
@@ -1058,13 +1156,25 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun firstFree(taken: Set<Long>): Pair<Int, Int>? = DesktopGrid.firstFree(gridCols, gridRows, taken)
 
+    private fun covered(page: Int): Set<Long> = pages.covered(page, gridCols, gridRows)
+
     private fun nearestFree(col: Int, row: Int, taken: Set<Long>): Pair<Int, Int> =
         DesktopGrid.nearestFree(col, row, gridCols, gridRows, taken)
 
-    private fun takenCells(except: String? = null): Set<Long> {
-        val out = HashSet<Long>()
-        for (s in desktop) if (s.col >= 0 && s.id != except) out.add(cellKey(s.col, s.row))
+    private fun takenCells(page: Int = 0): Set<Long> {
+        val out = HashSet<Long>(covered(page))
+        for (s in desktop) if (s.col >= 0 && s.page == page) out.add(cellKey(s.col, s.row))
         return out
+    }
+
+    /** A new icon near [near] on the page being looked at, else on the first page with room. */
+    private fun newSlot(id: String, near: Pair<Int, Int>? = null): DesktopSlot {
+        for (page in listOf(pages.current) + (0 until pages.count)) {
+            val taken = takenCells(page)
+            val cell = if (near != null && page == pages.current) nearestFree(near.first, near.second, taken) else firstFree(taken)
+            if (cell != null && cellKey(cell.first, cell.second) !in taken) return DesktopSlot(id, cell.first, cell.second, page)
+        }
+        return DesktopSlot(id, -1, -1)
     }
 
     /** Called by the desktop whenever its size (and so its grid) changes. */
@@ -1094,22 +1204,24 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 pinned = true
             }
         }
-        val taken = HashSet<Long>()
+        val taken = Array(MAX_PAGES) { HashSet<Long>(covered(it)) }
         val keep = HashMap<String, DesktopSlot>()
         for (s in desktop) {
-            if (s.col in 0 until cols && s.row in 0 until rows && taken.add(cellKey(s.col, s.row))) keep[s.id] = s
+            if (s.col in 0 until cols && s.row in 0 until rows && taken[s.page].add(cellKey(s.col, s.row))) keep[s.id] = s
         }
         var changed = false
         val result = desktop.toList().map { s ->
             keep[s.id] ?: run {
-                val free = firstFree(taken)
-                if (free != null) {
-                    taken.add(cellKey(free.first, free.second))
+                // On its own page if there is room, else on another one there already is.
+                val page = (listOf(s.page) + (0 until pages.count)).firstOrNull { firstFree(taken[it]) != null }
+                val free = page?.let { firstFree(taken[it]) }
+                if (page != null && free != null) {
+                    taken[page].add(cellKey(free.first, free.second))
                     changed = true
-                    DesktopSlot(s.id, free.first, free.second)
+                    DesktopSlot(s.id, free.first, free.second, page)
                 } else {
                     if (s.col != -1 || s.row != -1) changed = true
-                    DesktopSlot(s.id, -1, -1)
+                    s.copy(col = -1, row = -1)
                 }
             }
         }
@@ -1126,7 +1238,31 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun settleAuto(): Boolean {
         // (Before the desktop has been measured the grid is only a guess.)
         if (!autoArrange || !layoutKnown || desktop.any { it.row == ROW_BOTTOM }) return false
-        return place(DesktopGrid.compact(desktop.toList(), gridCols, gridRows))
+        return place(compacted())
+    }
+
+    private fun compacted() = DesktopGrid.perPage(desktop.toList()) { page, on -> DesktopGrid.compact(on, gridCols, gridRows, covered(page)) }
+
+    /** Widgets moved or grew: icons under them find another place. */
+    fun makeWayForWidgets() {
+        fitToGrid(gridCols, gridRows)
+        persist()
+    }
+
+    /** Page [removed] (empty) is gone: icons behind it come one page forward. */
+    fun closeUpPages(removed: Int) {
+        for (i in desktop.indices) if (desktop[i].page > removed) desktop[i] = desktop[i].copy(page = desktop[i].page - 1)
+        persist()
+    }
+
+    /** Sends an icon to another page, into its first free cell. */
+    fun moveToPage(id: String, page: Int) {
+        val i = desktop.indexOfFirst { it.id == id }
+        if (i < 0 || desktop[i].page == page) return
+        val cell = firstFree(takenCells(page)) ?: return message("Desktop", "There is no room on page ${page + 1}.")
+        desktop[i] = DesktopSlot(id, cell.first, cell.second, page)
+        pages.current = page
+        persist()
     }
 
     /** Puts the icons at [slots]; false if they all are there already. */
@@ -1164,7 +1300,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val (pc, pr) = prevKey.split("x").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return
         val layouts = loadGridLayouts()
         layouts[prevKey] = desktop.filter { it.col >= 0 }.associate { it.id to (it.col to it.row) }
-        val moved = DesktopGrid.carry(desktop.toList(), pc, pr, cols, rows, layouts["${cols}x$rows"] ?: emptyMap())
+        val moved = DesktopGrid.carry(desktop.toList(), pc, pr, cols, rows, layouts["${cols}x$rows"] ?: emptyMap()) { pages.covered(it, cols, rows) }
         for (i in desktop.indices) desktop[i] = moved[i]
         prefs.edit().putString(KEY_GRID_LAYOUTS, LayoutBackup.layoutsToJson(layouts).toString()).apply()
         persist()
@@ -1195,8 +1331,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addShortcut(id: String) {
         if (desktop.any { it.id == id }) return
-        val cell = firstFree(takenCells())
-        desktop.add(DesktopSlot(id, cell?.first ?: -1, cell?.second ?: -1))
+        desktop.add(newSlot(id))
         persist()
     }
 
@@ -1211,8 +1346,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
      * deleted (the program stays installed).
      */
     fun dropIcon(id: String, col: Int, row: Int) {
-        if (desktop.none { it.id == id }) return
-        val occupant = desktop.firstOrNull { it.id != id && it.col == col && it.row == row }
+        val from = desktop.firstOrNull { it.id == id } ?: return
+        val occupant = desktop.firstOrNull { it.id != id && it.page == from.page && it.col == col && it.row == row }
         if (occupant?.id == SYS_BIN && (id.startsWith("app:") || isFolderId(id))) {
             if (isFolderId(id)) openWindow(WinKind.FolderDelete(id)) else removeShortcut(id)
             return
@@ -1221,7 +1356,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             addToFolder(occupant.id, listOf(id))
             return
         }
-        val moved = DesktopGrid.drop(desktop.toList(), id, col, row, gridCols, gridRows)
+        val moved = DesktopGrid.drop(desktop.toList(), id, col, row, gridCols, gridRows, covered(from.page))
         desktop.clear()
         desktop.addAll(moved)
         persist()
@@ -1232,8 +1367,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
      * those have menu commands. Returns its new cell, or null at the edge.
      */
     fun moveIcon(id: String, dCol: Int, dRow: Int): Pair<Int, Int>? {
-        val from = desktop.firstOrNull { it.id == id }?.let { it.col to it.row }
-        val moved = DesktopGrid.step(desktop.toList(), id, dCol, dRow, gridCols, gridRows) ?: return null
+        val slot = desktop.firstOrNull { it.id == id } ?: return null
+        val from = slot.col to slot.row
+        val moved = DesktopGrid.step(desktop.toList(), id, dCol, dRow, gridCols, gridRows, covered(slot.page)) ?: return null
         desktop.clear()
         desktop.addAll(moved)
         persist()
@@ -1262,9 +1398,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val id = FOLDER_PREFIX + java.util.UUID.randomUUID().toString().take(8)
         val name = newFolderName(folders.map { it.name })
         folders = folders + DesktopFolder(id, name)
-        val taken = takenCells()
-        val cell = if (col != null && row != null) nearestFree(col, row, taken) else firstFree(taken)
-        desktop.add(DesktopSlot(id, cell?.first ?: -1, cell?.second ?: -1))
+        desktop.add(newSlot(id, if (col != null && row != null) col to row else null))
         persist()
         openWindow(WinKind.FolderRename(id))
     }
@@ -1300,10 +1434,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Takes an app out of a folder; with [toDesktop] it gets a desktop shortcut instead. */
     fun removeFromFolder(folderId: String, appId: String, toDesktop: Boolean) {
         folders = folders.map { f -> if (f.id == folderId) f.copy(items = f.items - appId) else f }
-        if (toDesktop && desktop.none { it.id == appId }) {
-            val cell = firstFree(takenCells())
-            desktop.add(DesktopSlot(appId, cell?.first ?: -1, cell?.second ?: -1))
-        }
+        if (toDesktop && desktop.none { it.id == appId }) desktop.add(newSlot(appId))
         persist()
     }
 
@@ -1348,7 +1479,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun arrangeIcons(order: DesktopGrid.Order) =
-        rearrange { DesktopGrid.arrange(desktop.toList(), order, gridCols, gridRows, ::sortInfo) }
+        rearrange { DesktopGrid.perPage(desktop.toList()) { page, on -> DesktopGrid.arrange(on, order, gridCols, gridRows, covered(page), ::sortInfo) } }
 
     fun toggleAutoArrange() {
         if (autoArrange) {
@@ -1358,13 +1489,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             rearrange {
                 autoArrange = true
                 prefs.edit().putBoolean(KEY_AUTO_ARRANGE, true).apply()
-                DesktopGrid.compact(desktop.toList(), gridCols, gridRows)
+                compacted()
             }
         }
     }
 
     fun lineUp() {
-        val out = DesktopGrid.lineUp(desktop.toList(), gridCols, gridRows)
+        val out = DesktopGrid.perPage(desktop.toList()) { page, on -> DesktopGrid.lineUp(on, gridCols, gridRows, covered(page)) }
         if (out == desktop.toList()) {
             message("Line Up Icons", "The icons are lined up already.\n\nTo close the gaps between them, hold the desktop and choose Arrange Icons, Auto Arrange.")
         } else rearrange { out }
@@ -1406,7 +1537,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val now = arrangement()
         val grids = parseGridLayouts(undo.optJSONObject("grids")?.toString())
         autoArrange = undo.optBoolean("auto")
-        place(DesktopGrid.carry(desktop.toList(), gridCols, gridRows, gridCols, gridRows, grids["${gridCols}x$gridRows"] ?: emptyMap()))
+        place(DesktopGrid.carry(desktop.toList(), gridCols, gridRows, gridCols, gridRows, grids["${gridCols}x$gridRows"] ?: emptyMap()) { covered(it) })
         prefs.edit()
             .putBoolean(KEY_AUTO_ARRANGE, autoArrange)
             .putString(KEY_GRID_LAYOUTS, LayoutBackup.layoutsToJson(loadGridLayouts() + grids).toString())
@@ -1520,6 +1651,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         selectedId = null
         desktop.clear()
         desktop.addAll(config.desktop)
+        if (pages.widgets.isNotEmpty()) makeWayForWidgets()
         windows.removeAll { w ->
             val id = when (val k = w.kind) {
                 is WinKind.Folder -> k.id
@@ -1890,6 +2022,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             closeMenus()
             createFolder(cell?.first, cell?.second)
         },
+        MenuItem("Add Widget...") { openWindow(WinKind.AddWidget) },
+        MenuSeparator,
+        MenuItem("New Page") {
+            closeMenus()
+            pages.add()
+        },
+        MenuItem("Remove Page", enabled = pages.count > 1 && pages.isEmpty(pages.current)) {
+            closeMenus()
+            pages.removeCurrent()
+        },
         MenuSeparator,
         MenuItem("Arrange Icons", sub = arrangeMenu()) { },
         MenuItem("Refresh") { refreshApps("desktop menu") },
@@ -1899,6 +2041,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     fun iconMenu(id: String): List<MenuEntry> {
+        val on = desktop.firstOrNull { it.id == id }?.page
+        if (on == null || pages.count < 2) return ownMenu(id)
+        return ownMenu(id) + MenuSeparator + MenuItem("Move to Page", sub = (0 until pages.count).map { p ->
+            MenuItem("Page ${p + 1}", enabled = p != on) { moveToPage(id, p) }
+        }) { }
+    }
+
+    private fun ownMenu(id: String): List<MenuEntry> {
         val open = MenuItem("Open", bold = true) { openShortcut(id) }
         return when {
             id == SYS_COMPUTER -> listOf(
@@ -2216,6 +2366,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openWindow(kind: WinKind) {
         closeMenus()
+        if (kind is WinKind.Delete || kind is WinKind.FolderDelete) sounds.play(SoundEvent.Question)
         val idx = windows.indexOfFirst { it.kind == kind }
         if (idx >= 0) {
             val w = windows.removeAt(idx)
@@ -2227,6 +2378,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun message(caption: String, text: String, icon: MsgIcon = MsgIcon.Info) {
         closeMenus() // a message box opened from the Start menu would otherwise sit behind it
+        sounds.play(
+            when (icon) {
+                MsgIcon.Info -> SoundEvent.Info
+                MsgIcon.Warning -> SoundEvent.Warning
+                MsgIcon.Error -> SoundEvent.Error
+                MsgIcon.Question -> SoundEvent.Question
+            }
+        )
         windows.add(Win(nextWinId++, WinKind.Message(caption, text, icon)))
     }
 
@@ -2276,6 +2435,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         windows.forEach { letGo(it.kind) }
         windows.clear()
         screen = ScreenMode.SafeToTurnOff
+        sounds.play(SoundEvent.Shutdown)
     }
 
     fun restart() {
@@ -2283,6 +2443,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         windows.forEach { letGo(it.kind) }
         windows.clear()
         screen = ScreenMode.Booting
+        sounds.play(SoundEvent.Startup)
         viewModelScope.launch {
             delay(2600)
             if (screen == ScreenMode.Booting) screen = ScreenMode.Desktop
@@ -2304,6 +2465,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onBack() {
         when {
+            saverShown -> saverShown = false
             contextMenu?.open != null -> openContextSub(null)
             contextMenu != null -> contextMenu = null
             programsBarShown -> programsBarShown = false
@@ -2318,8 +2480,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onHomePressed() {
         closeMenus()
+        saverShown = false
         programsBarShown = false
         activeDesktopShown = false
         selectedId = null
+        pages.current = 0
     }
 }

@@ -371,3 +371,14 @@ Release rules, every phase: node --test green; Windows tests stay 0 fail with th
 check the change on a phone from the CI artifact; never rename published APKs. Release the phone app first
 (`node tools/release.mjs --publish 0.1.<build>`), then the PC app (raise its version, `node tools/release-desktop.mjs`,
 commit `web/`, release the build of that commit; version.json must carry sha256 and size for builds after 134).
+
+## Done (2026-12-31): badges, widgets, pages, screensavers, sounds
+- Badges: `media/Badges.kt`, counted by the existing notification listener; Display Properties switch.
+- Pages: `DesktopSlot.page`, `Pages.kt`; layout files with more than one page are version 2 (older apps refuse
+  them). The web editor has page buttons (not tried in a browser).
+- Widgets: `widgets/`; per phone, not in backups. Widgets cover cells that the grid rules keep icons out of.
+- Screensavers: `saver/` (in the launcher while charging, and as an Android DreamService).
+- Sounds: `sound/Chimes.kt` synthesizes our own; each event also takes the user's own file.
+- Checked: unit tests, lint, release build, and once a throwaway Robolectric walk-through with screenshots
+  (not in the repo). NOT checked on a phone: a real widget (add, permission, settings screen, touch), badges
+  from real notifications, sounds by ear, drag between pages, swipes, the screensaver timer.

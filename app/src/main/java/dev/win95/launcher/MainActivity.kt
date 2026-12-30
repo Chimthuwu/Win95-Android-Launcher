@@ -3,14 +3,18 @@ package dev.win95.launcher
 import android.app.role.RoleManager
 import android.content.Intent
 import android.graphics.Color
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import dev.win95.launcher.saver.SaverKind
 import dev.win95.launcher.ui.LauncherApp
 
 /** Sent by the Quick Settings tile. */
@@ -33,6 +37,48 @@ class MainActivity : ComponentActivity() {
     // Add Files... in My Briefcase.
     private val addFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.files.addPicked(it) }
 
+    private val pickSound = registerForActivityResult(ActivityResultContracts.OpenDocument()) { vm.soundPicked(it) }
+
+    // Adding a widget: Android asks whether the launcher may show it.
+    private val bindWidget = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.pages.host.onBound(it.resultCode == RESULT_OK) }
+
+    // A widget's own settings screen answers here: Android offers no newer way to open it.
+    @Deprecated("needed for AppWidgetHost")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!vm.pages.host.onResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.pages.host.listen(true)
+    }
+
+    override fun onStop() {
+        vm.pages.host.listen(false)
+        super.onStop()
+    }
+
+    // The screen saver: after the desktop has been left alone while charging.
+    private val idle = Handler(Looper.getMainLooper())
+    private val showSaver = object : Runnable {
+        override fun run() {
+            val charging = getSystemService(BatteryManager::class.java)?.isCharging == true
+            if (charging && vm.saverKind != SaverKind.None && vm.screen == ScreenMode.Desktop) vm.saverShown = true
+            else waitForIdle()
+        }
+    }
+
+    private fun waitForIdle() {
+        idle.removeCallbacks(showSaver)
+        idle.postDelayed(showSaver, vm.saverWait * 60_000L)
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        waitForIdle()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
         Diag.d("MainActivity onCreate (process up ${Diag.uptime()})")
@@ -54,6 +100,9 @@ class MainActivity : ComponentActivity() {
         // Any kind of file: many apps don't know .json. What is in it is checked anyway.
         vm.layout.pickImport = { importLayout.launch(arrayOf("*/*")) }
         vm.files.pickFiles = { addFiles.launch(arrayOf("*/*")) }
+        vm.pickSound = { pickSound.launch(arrayOf("audio/*")) }
+        vm.pages.host.activity = this
+        vm.pages.host.askToBind = { bindWidget.launch(it) }
         setContent { LauncherApp(vm) }
         if (savedInstanceState == null && intent?.action == ACTION_REMOTE) vm.openRemote()
     }
@@ -65,10 +114,14 @@ class MainActivity : ComponentActivity() {
         vm.files.refreshFileAccess()
         vm.refreshLockScreen()
         vm.nudgeBridge()
+        vm.refreshBadgeAccess()
+        waitForIdle()
     }
 
     override fun onPause() {
         vm.saveNotepad()
+        idle.removeCallbacks(showSaver)
+        vm.saverShown = false
         super.onPause()
     }
 
@@ -78,6 +131,10 @@ class MainActivity : ComponentActivity() {
         vm.layout.pickExport = null
         vm.layout.pickImport = null
         vm.files.pickFiles = null
+        vm.pickSound = null
+        vm.pages.host.activity = null
+        vm.pages.host.askToBind = null
+        idle.removeCallbacks(showSaver)
         super.onDestroy()
     }
 

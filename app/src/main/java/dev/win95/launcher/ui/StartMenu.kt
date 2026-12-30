@@ -249,6 +249,7 @@ private fun SubMenu(vm: LauncherViewModel, key: String) {
                 MenuItem("Display...", Art.computer) { vm.openWindow(WinKind.Display) },
                 MenuItem("Icons...", Art.programs) { vm.openWindow(WinKind.Icons) },
                 MenuItem("Lock Screen...", Art.logonKey) { vm.openWindow(WinKind.LockScreen) },
+                MenuItem("Sounds...", Art.controlPanel) { vm.openWindow(WinKind.Sounds) },
                 MenuItem("Network...", Art.network) { vm.openWindow(WinKind.Network) },
                 MenuItem("Default Home App...", Art.flag) { vm.makeDefaultHome() },
                 MenuItem("Windows Update...", Art.computer) { vm.update.checkForUpdate(manual = true) },

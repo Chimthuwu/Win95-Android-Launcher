@@ -240,7 +240,14 @@ class MediaListener : NotificationListenerService() {
         // The panel may be open already; make the readout live.
         ContextHolder.hold(this)
         MediaSessions.refresh(this)
+        Badges.read(this)
     }
+
+    // The same access also counts waiting notifications for the badges on icons.
+    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification?) = Badges.read(this)
+    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification?) = Badges.read(this)
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = Badges.read(this)
+    override fun onListenerDisconnected() = Badges.clear()
 }
 
 /** Keeps one application context for the object, which outlives activities. */

@@ -94,6 +94,9 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Briefcase -> ResArt(R.drawable.w95_folder_briefcase)
     WinKind.RecycleBin -> Art.bin
     WinKind.LockScreen -> Art.logonKey
+    WinKind.Sounds -> Art.controlPanel
+    WinKind.ScreenSaver -> Art.computer
+    WinKind.AddWidget -> Art.programs
     WinKind.Minesweeper -> Art.mine
     WinKind.Solitaire -> Art.cards
     WinKind.Notepad -> Art.fileText
@@ -179,6 +182,9 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Briefcase -> BriefcaseContent(vm)
                             WinKind.RecycleBin -> RecycleBinContent(vm)
                             WinKind.LockScreen -> LockScreenContent(vm, close)
+                            WinKind.Sounds -> SoundsContent(vm, close)
+                            WinKind.ScreenSaver -> ScreenSaverContent(vm, close)
+                            WinKind.AddWidget -> AddWidgetContent(vm, close)
                             WinKind.Minesweeper -> MinesweeperContent(vm)
                             WinKind.Solitaire -> SolitaireContent(vm)
                             WinKind.Notepad -> NotepadWindowContent(vm, close)

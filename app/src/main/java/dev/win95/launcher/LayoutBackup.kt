@@ -58,19 +58,20 @@ data class LayoutBackup(
      */
     fun tidy(): LayoutBackup {
         val folders = folders.map { f -> f.copy(items = f.items.distinct()) }
-        val seen = HashSet<Long>()
+        val seen = HashSet<Pair<Int, Long>>()
         val placed = desktop.distinctBy { it.id }.map { s ->
-            if (s.col in 0 until cols && s.row in 0 until rows && seen.add(DesktopGrid.cellKey(s.col, s.row))) s else DesktopSlot(s.id, -1, -1)
+            if (s.col in 0 until cols && s.row in 0 until rows && seen.add(s.page to DesktopGrid.cellKey(s.col, s.row))) s else s.copy(col = -1, row = -1)
         }
         val all = placed + folders.filter { f -> placed.none { it.id == f.id } }.map { DesktopSlot(it.id, -1, -1) }
         val onDesktop = all.mapTo(HashSet()) { it.id }
         val out = copy(desktop = all, folders = folders, quickLaunch = quickLaunch.distinct())
         val known = out.ids
+        val pageOf = all.associate { it.id to it.page }
         return out.copy(
             layouts = layouts.filterKeys { it != grid && parseGrid(it) != null }.mapValues { (key, m) ->
                 val (c, r) = parseGrid(key)!!
-                val used = HashSet<Long>()
-                m.filter { (id, p) -> id in onDesktop && p.first in 0 until c && p.second in 0 until r && used.add(DesktopGrid.cellKey(p.first, p.second)) }
+                val used = HashSet<Pair<Int?, Long>>()
+                m.filter { (id, p) -> id in onDesktop && p.first in 0 until c && p.second in 0 until r && used.add(pageOf[id] to DesktopGrid.cellKey(p.first, p.second)) }
             }.filterValues { it.isNotEmpty() },
             labels = labels.filterKeys { it in known },
             icons = icons.filterKeys { it in known },
@@ -122,10 +123,11 @@ data class LayoutBackup(
 
     private fun toJson(): JSONObject = JSONObject()
         .put("format", FORMAT)
-        .put("v", VERSION)
+        // A file with more than one page is a newer kind: an older app must not put the pages on top of each other.
+        .put("v", if (desktop.any { it.page > 0 }) PAGED else VERSION)
         .put("created", created)
         .put("grid", grid)
-        .put("desktop", JSONArray().also { a -> desktop.forEach { a.put(JSONObject().put("id", it.id).put("col", it.col).put("row", it.row)) } })
+        .put("desktop", JSONArray().also { a -> desktop.forEach { a.put(JSONObject().put("id", it.id).put("col", it.col).put("row", it.row).apply { if (it.page > 0) put("page", it.page) }) } })
         .put("layouts", layoutsToJson(layouts))
         .put("folders", JSONArray().also { a ->
             folders.forEach { f ->
@@ -147,6 +149,8 @@ data class LayoutBackup(
     companion object {
         const val FORMAT = "win95-launcher-layout"
         const val VERSION = 1
+        /** The version of a file whose desktop has more than one page. */
+        const val PAGED = 2
         /** Pictures are most of a file. */
         const val MAX_BYTES = 8 * 1024 * 1024
         private const val MAX_ICONS = 300
@@ -222,25 +226,27 @@ data class LayoutBackup(
 
         /** Positions on one grid: inside it, one icon to a cell, or (-1, -1) where [hidden] is allowed. */
         private class Cells(val cols: Int, val rows: Int, val hidden: Boolean) {
-            private val taken = HashSet<Long>()
-            fun check(col: Int, row: Int) {
+            private val taken = HashSet<Pair<Int, Long>>()
+            fun check(col: Int, row: Int, page: Int = 0) {
                 if (hidden && col == -1 && row == -1) return
                 if (col !in 0 until cols || row !in 0 until rows) bad("an icon is off the grid")
-                if (!taken.add(DesktopGrid.cellKey(col, row))) bad("two icons in one place")
+                if (!taken.add(page to DesktopGrid.cellKey(col, row))) bad("two icons in one place")
             }
         }
 
         private fun parse(o: JSONObject): LayoutBackup {
             if (o.opt("format") != FORMAT) throw Unusable("it is not a layout backup.")
             val v = whole(o.opt("v"), "its version")
-            if (v > VERSION) throw Unusable("it was made by a newer version of Win95 Launcher.")
-            if (v != VERSION) bad("its version")
+            if (v > PAGED) throw Unusable("it was made by a newer version of Win95 Launcher.")
+            if (v != VERSION && v != PAGED) bad("its version")
             val (cols, rows) = parseGrid(text(o.get("grid"), "its grid", 5)) ?: bad("its grid")
 
             val cells = Cells(cols, rows, hidden = true)
             val desktop = o.getJSONArray("desktop").all(MAX_ICONS, "too many icons").map {
                 val s = it as? JSONObject ?: bad("an icon")
-                DesktopSlot(icon(s.get("id")), whole(s.get("col"), "a position"), whole(s.get("row"), "a position")).also { p -> cells.check(p.col, p.row) }
+                val page = if (s.has("page")) whole(s.get("page"), "a page") else 0
+                if (page !in 0 until MAX_PAGES) bad("a page")
+                DesktopSlot(icon(s.get("id")), whole(s.get("col"), "a position"), whole(s.get("row"), "a position"), page).also { p -> cells.check(p.col, p.row, p.page) }
             }
             val onDesktop = desktop.mapTo(HashSet()) { it.id }
             if (onDesktop.size != desktop.size) bad("an icon is there twice")
@@ -265,14 +271,15 @@ data class LayoutBackup(
 
             val saved = o.getJSONObject("layouts")
             if (saved.length() > MAX_GRIDS) bad("too many screen sizes")
+            val pageOf = desktop.associate { it.id to it.page }
             val layouts = saved.keys().asSequence().associateWith { key ->
                 val (c, r) = parseGrid(key) ?: bad("a screen size")
                 val on = Cells(c, r, hidden = false)
                 saved.getJSONObject(key).each(MAX_ICONS, "an icon in another arrangement", onDesktop) { p ->
                     val a = p as? JSONArray ?: bad("a position")
                     if (a.length() != 2) bad("a position")
-                    (whole(a.get(0), "a position") to whole(a.get(1), "a position")).also { on.check(it.first, it.second) }
-                }
+                    whole(a.get(0), "a position") to whole(a.get(1), "a position")
+                }.also { m -> m.forEach { (id, at) -> on.check(at.first, at.second, pageOf.getValue(id)) } }
             }
             val scale = (o.get("iconScale") as? Number)?.toFloat() ?: bad("the icon size")
             return LayoutBackup(

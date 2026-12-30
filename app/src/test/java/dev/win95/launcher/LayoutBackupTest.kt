@@ -78,7 +78,7 @@ class LayoutBackupTest {
     @Test fun otherFilesAndVersionsAreRefused() {
         for (t in listOf("", "hello", "[]", "{}", "{\"format\":\"win95-launcher-layout\"", "[".repeat(50_000))) refused(t)
         refused(LauncherConfig().toJson().toString())
-        assertTrue(refused(changed { put("v", 2) }).contains("newer"))
+        assertTrue(refused(changed { put("v", 3) }).contains("newer"))
         refused(changed { put("v", 0) })
         refused(changed { put("v", "1") })
         assertTrue(refused(" ".repeat(LayoutBackup.MAX_BYTES + 1)).contains("too big"))

@@ -71,6 +71,8 @@ fun LauncherApp(vm: LauncherViewModel) {
         W95Theme(Color(t.titleStart), Color(t.titleEnd), Color(t.label), Color(t.highlight))
     }
     CompositionLocalProvider(LocalW95Theme provides uiTheme) {
+        // Over everything, so it is drawn last.
+        Box(Modifier.fillMaxSize()) {
         when (vm.screen) {
             ScreenMode.Desktop -> ProvideScreenReader(
                 Layer.top(vm.contextMenu != null, vm.startOpen, vm.startSub, vm.focusedId, vm.activeDesktopShown, vm.programsBarShown, vm.contextMenu?.open != null)
@@ -78,6 +80,8 @@ fun LauncherApp(vm: LauncherViewModel) {
             ScreenMode.SafeToTurnOff -> SafeToTurnOffScreen(vm)
             ScreenMode.Booting -> BootScreen()
             ScreenMode.Dos -> DosScreen(vm)
+        }
+        SaverLayer(vm)
         }
     }
 }
@@ -96,7 +100,7 @@ private fun DesktopScreen(vm: LauncherViewModel) {
             val swipes = swipePlan(vm)
             Row(Modifier.fillMaxSize().unread(covered || dialog || vm.activeDesktopShown || vm.programsBarShown).readerPane(null, order = 2f)) {
                 if (docked && vm.programsBar == ProgramsBar.Left) ProgramsBarStrip(vm, statusTop)
-                Desktop(vm, Modifier.weight(1f).fillMaxHeight().then(desktopSwipes(vm, swipes)), swipeActions(vm, swipes))
+                Desktop(vm, Modifier.weight(1f).fillMaxHeight().then(desktopSwipes(vm, swipes)), pageActions(vm) + swipeActions(vm, swipes))
                 if (docked && vm.programsBar == ProgramsBar.Right) ProgramsBarStrip(vm, statusTop)
             }
             Box(Modifier.fillMaxSize().unread(covered || dialog).readerPane(null, order = 1f)) {
@@ -157,7 +161,14 @@ private fun desktopSwipes(vm: LauncherViewModel, plan: SwipePlan): Modifier {
             onHorizontalDrag = { change, amount ->
                 total += amount
                 if (fired) return@detectHorizontalDragGestures
+                val page = vm.pages.current
                 when {
+                    (total < -threshold && page < vm.pages.count - 1) || (total > threshold && page > 0) -> {
+                        change.consume()
+                        vm.closeMenus()
+                        vm.pages.current = if (total < 0) page + 1 else page - 1
+                        fired = true
+                    }
                     total < -threshold && plan.drawerLeftward -> {
                         change.consume()
                         vm.closeMenus()
@@ -197,6 +208,11 @@ private fun swipeActions(vm: LauncherViewModel, plan: SwipePlan): List<Pair<Stri
     if (plan.drawerLeftward || plan.drawerRightward) {
         add("Open Programs bar" to { vm.closeMenus(); vm.programsBarShown = true })
     }
+}
+
+private fun pageActions(vm: LauncherViewModel): List<Pair<String, () -> Unit>> = buildList {
+    if (vm.pages.current < vm.pages.count - 1) add("Next page" to { vm.pages.current++ })
+    if (vm.pages.current > 0) add("Previous page" to { vm.pages.current-- })
 }
 
 /** Swipe mode: the bar slides over the desktop; picking an app (or tapping away) puts it back. */

@@ -114,6 +114,19 @@
             </intent-filter>
         </service>
 
+        <!-- The screen savers, for Android's own "Screen saver" setting. -->
+        <service
+            android:name=".saver.SaverDream"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <!-- Remote PC: the remote-controlled computer's screen. Rotating keeps the connection. -->
         <activity
             android:name=".remote.RemoteActivity"

@@ -52,8 +52,11 @@ data class AppEntry(
     val pkg: String get() = component.packageName
 }
 
-/** A shortcut on the desktop, pinned to a grid cell. col/row of -1 means "hidden, no room". */
-data class DesktopSlot(val id: String, val col: Int, val row: Int)
+/** A shortcut on the desktop, pinned to a grid cell of a page. col/row of -1 means "hidden, no room". */
+data class DesktopSlot(val id: String, val col: Int, val row: Int, val page: Int = 0)
+
+/** How many desktop pages there can be. */
+const val MAX_PAGES = 9
 
 sealed interface Visual {
     data class Art(val art: PixelArt) : Visual
@@ -93,6 +96,9 @@ sealed class WinKind(val title: String) {
     data object Explorer : WinKind("Exploring")
     data object Briefcase : WinKind("My Briefcase")
     data object LockScreen : WinKind("Lock Screen Properties")
+    data object Sounds : WinKind("Sounds Properties")
+    data object ScreenSaver : WinKind("Screen Saver Properties")
+    data object AddWidget : WinKind("Add Widget")
     data class Message(val caption: String, val text: String, val icon: MsgIcon) : WinKind(caption)
     data class Rename(val path: String) : WinKind("Rename")
     data class Delete(val path: String) : WinKind("Confirm File Delete")
