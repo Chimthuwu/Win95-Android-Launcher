@@ -94,7 +94,7 @@ fun Desktop(
     val view = LocalView.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val statusTop = if (Skins.mac) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topPad = statusTop + 6.dp
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -120,7 +120,7 @@ fun Desktop(
     BoxWithConstraints(
         modifier
             .onGloballyPositioned { origin[0] = it.positionInRoot() }
-            .background(if (Skins.soft) Color.Transparent else vm.wallpaper)
+            .background(vm.wallpaper)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
@@ -376,7 +376,6 @@ private fun DesktopIcon(
                 size = (12 * scale).sp,
                 maxLines = 2,
                 align = TextAlign.Center,
-                shadow = Skins.soft,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

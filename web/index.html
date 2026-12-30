@@ -37,44 +37,67 @@
       <div class="titlebar drag"><span class="title">Connect to Phone</span></div>
       <!-- Desktop app: one pairing, typed on the phone; this window then edits the phone by itself -->
       <div id="pair" class="body hidden">
-        <label class="check"><input type="checkbox" id="pairOn"> Allow my phone to connect to this PC</label>
-        <div id="pairDetails" class="hidden">
-          <details id="pairHow" open><summary>Set up another phone</summary>
-          <p>On the phone, open <b>Network Neighborhood</b>, press <b>Scan QR code</b> and point it here:</p>
-          <div class="qr sunken"><img id="pairQr" alt="QR code that connects your phone to this PC" width="180" height="180"></div>
-          <p class="hint">No camera? Pick <b id="pairName"></b> on the phone, type this code and press <b>Connect</b>:</p>
-          <div id="pairCode" class="paircode sunken"></div>
-          <p class="hint">Same Wi-Fi only (this PC is <span id="pairAddress"></span>). Windows must have
-             that network set to <b>Private</b>.</p>
-          </details>
-        </div>
-        <div id="pairAnywhere" class="hidden">
-          <label class="check"><input type="checkbox" id="anywhereOn"> Also allow from anywhere (internet)</label>
-          <p class="hint" id="anywhereState"></p>
-          <ul id="pairedList" class="paired"></ul>
-          <p class="hint">Removing a phone also changes the code, so the others need the new one on Wi-Fi.</p>
-        </div>
-        <div id="pairWarning" class="status hidden"></div>
-        <div id="pairStatus" class="status ok"></div>
-        <div id="suitcaseSettings" class="hidden">
-          <h4>My Suitcase &amp; sign-in</h4>
-          <label class="check"><input type="checkbox" id="suitcaseOn"> Create <b>My Suitcase</b> on my desktop</label>
-          <div id="suitcaseStatus" class="hint"></div>
-          <div class="buttons left">
-            <button id="suitcaseCreate" type="button">Create shortcut</button>
-            <button id="suitcaseRemove" type="button">Remove shortcut</button>
-            <button id="suitcaseAlt" type="button" class="hidden">Create as “My Suitcase (Win95)”</button>
+        <div class="hero">
+          <img src="favicon.png" alt="">
+          <div>
+            <h2 id="pairHeadline">Set up your phone</h2>
+            <div id="pairStatus" class="status ok"></div>
           </div>
-          <label class="check"><input type="checkbox" id="startupOn"> Start Win95 Launcher Bridge when I sign in to Windows</label>
-          <p class="hint" id="bcPairStatus"></p>
-          <div class="buttons left">
-            <button id="bcFolder" type="button">Open My Briefcase folder</button>
-            <button id="bcForget" type="button">Forget this phone</button>
+        </div>
+        <div id="pairWarning" class="status banner hidden"></div>
+        <div class="cols">
+          <fieldset>
+            <legend>Phone</legend>
+            <label class="check"><input type="checkbox" id="pairOn"> Allow my phone to connect to this PC</label>
+            <ul id="pairedList" class="paired sunken hidden"></ul>
+            <div id="pairDetails" class="hidden">
+              <details id="pairHow" open><summary>Set up another phone</summary>
+                <ol class="steps">
+                  <li>On the phone, open <b>Network Neighborhood</b>.</li>
+                  <li>Press <b>Scan QR code</b> and point it here:</li>
+                </ol>
+                <div class="qr sunken"><img id="pairQr" alt="QR code that connects your phone to this PC" width="180" height="180"></div>
+                <p class="hint">No camera? Pick <b id="pairName"></b> on the phone, type this code and press <b>Connect</b>:</p>
+                <div id="pairCode" class="paircode sunken"></div>
+                <p class="hint">Same Wi-Fi only (this PC is <span id="pairAddress"></span>). Windows must have
+                   that network set to <b>Private</b>.</p>
+              </details>
+              <div class="buttons left">
+                <button id="pairNew" type="button" title="Every paired phone has to type the new code">New code</button>
+              </div>
+            </div>
+          </fieldset>
+          <div>
+            <fieldset id="pairAnywhere" class="hidden">
+              <legend>Away from home</legend>
+              <label class="check"><input type="checkbox" id="anywhereOn"> Also allow from anywhere (internet)</label>
+              <p class="hint" id="anywhereState"></p>
+            </fieldset>
+            <div id="suitcaseSettings" class="hidden">
+              <fieldset>
+                <legend>My Briefcase</legend>
+                <p class="hint" id="bcPairStatus"></p>
+                <div class="buttons left">
+                  <button id="bcFolder" type="button">Open folder</button>
+                  <button id="bcForget" type="button">Forget this phone</button>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>This PC</legend>
+                <label class="check"><input type="checkbox" id="startupOn"> Start when I sign in to Windows</label>
+                <label class="check"><input type="checkbox" id="suitcaseOn"> <span><b>My Suitcase</b> on my desktop</span></label>
+                <div id="suitcaseStatus" class="hint"></div>
+                <div class="buttons left">
+                  <button id="suitcaseCreate" type="button">Create shortcut</button>
+                  <button id="suitcaseRemove" type="button">Remove shortcut</button>
+                  <button id="suitcaseAlt" type="button" class="hidden">Create as “My Suitcase (Win95)”</button>
+                </div>
+              </fieldset>
+            </div>
           </div>
         </div>
         <div class="buttons">
           <button class="controlPhone hidden" type="button">Control Phone...</button>
-          <button id="pairNew" type="button" title="Every paired phone has to type the new code">New code</button>
         </div>
       </div>
       <div id="phoneForm" class="body">

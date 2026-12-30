@@ -11,9 +11,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -58,9 +55,8 @@ fun Taskbar(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     Column(
         modifier
             .fillMaxWidth()
-            .then(if (Skins.xp) Modifier.background(Brush.verticalGradient(colorStops = XP.taskbar)) else Modifier.background(W95.Face))
+            .background(W95.Face)
             .drawBehind {
-                if (Skins.xp) return@drawBehind
                 val t = 1.dp.toPx()
                 drawRect(W95.Light, Offset.Zero, Size(size.width, t))
                 drawRect(W95.White, Offset(0f, t), Size(size.width, t))
@@ -71,12 +67,12 @@ fun Taskbar(vm: LauncherViewModel, modifier: Modifier = Modifier) {
             Modifier
                 .fillMaxWidth()
                 .height(TASKBAR_DP.dp)
-                .padding(start = if (Skins.xp) 0.dp else 4.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                .padding(horizontal = 4.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StartButton(open = vm.startOpen, onClick = { vm.toggleStart() })
             Spacer(Modifier.width(6.dp))
-            if (!Skins.xp) Grip()
+            Grip()
             Spacer(Modifier.width(6.dp))
 
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
@@ -104,27 +100,6 @@ private fun StartButton(open: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val down = open || pressed
-    if (Skins.xp) {
-        val round = RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp)
-        Box(
-            Modifier
-                .height(40.dp)
-                .press(source, onClick = onClick)
-                .semantics { stateDescription = if (open) "Menu open" else "Menu closed" }
-                .clip(round)
-                .background(Brush.verticalGradient(colorStops = XP.start))
-                .background(if (down) Color(0x44000000) else Color.Transparent)
-                .padding(start = 10.dp, end = 18.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PixelIcon(Art.flag, 22.dp)
-                Spacer(Modifier.width(6.dp))
-                W95Text("start", color = W95.White, bold = true, italic = true, size = 19.sp, shadow = true)
-            }
-        }
-        return
-    }
     Box(
         Modifier
             .height(40.dp)
@@ -167,22 +142,14 @@ private fun TaskButton(win: Win, title: String, active: Boolean, width: Dp, onCl
                 stateDescription = taskState(win.minimized, active)
                 customActions = listOf(CustomAccessibilityAction("Close window") { onClose(); true })
             }
-            .then(
-                if (Skins.xp) {
-                    Modifier.clip(RoundedCornerShape(3.dp))
-                        .background(if (active) Color(0xFF1A4F9E) else XP.BlueLight)
-                        .border(1.dp, Color(0xFF6CA6E8), RoundedCornerShape(3.dp))
-                } else {
-                    Modifier.bevel(raised = !active, fill = if (active) W95.Light else W95.Face)
-                }
-            )
+            .bevel(raised = !active, fill = if (active) W95.Light else W95.Face)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PixelIcon(win.kind.art(), 18.dp)
             Spacer(Modifier.width(5.dp))
-            W95Text(title, bold = active, size = 13.sp, color = if (Skins.xp) W95.White else W95.Black)
+            W95Text(title, bold = active, size = 13.sp)
         }
     }
 }
@@ -219,7 +186,7 @@ private fun formatTime(ctx: Context): String = android.text.format.DateFormat.ge
 
 /** Sunken system tray: battery and clock. Tapping it opens Date/Time Properties. */
 @Composable
-internal fun Tray(connected: Boolean, onClick: () -> Unit) {
+private fun Tray(connected: Boolean, onClick: () -> Unit) {
     val ctx = LocalContext.current
     var timeText by remember { mutableStateOf(formatTime(ctx)) }
     var battery by remember { mutableStateOf(BatteryInfo(-1, false)) }
@@ -252,10 +219,10 @@ internal fun Tray(connected: Boolean, onClick: () -> Unit) {
 
     Row(
         Modifier
-            .height(if (Skins.mac) 30.dp else 38.dp)
+            .height(38.dp)
             .press(clickLabel = "Open Date/Time", onClick = onClick)
             .semantics { contentDescription = trayWords(timeText, battery.percent, battery.charging, connected) }
-            .then(if (Skins.xp) Modifier.background(Color(0xFF1290E8)) else if (Skins.mac) Modifier else Modifier.bevel(raised = false, thin = true))
+            .bevel(raised = false, thin = true)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -267,10 +234,10 @@ internal fun Tray(connected: Boolean, onClick: () -> Unit) {
             if (battery.percent >= 0) {
                 BatteryGlyph(battery.percent, battery.charging)
                 Spacer(Modifier.width(3.dp))
-                W95Text("${battery.percent}%", size = 13.sp, color = if (Skins.xp) W95.White else W95.Black)
+                W95Text("${battery.percent}%", size = 13.sp)
                 Spacer(Modifier.width(8.dp))
             }
-            W95Text(timeText, size = 14.sp, color = if (Skins.xp) W95.White else W95.Black)
+            W95Text(timeText, size = 14.sp)
         }
     }
 }

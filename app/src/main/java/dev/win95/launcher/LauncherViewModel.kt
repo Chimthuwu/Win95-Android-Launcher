@@ -1,7 +1,6 @@
 package dev.win95.launcher
 
-import dev.win95.launcher.ui.Skin
-import dev.win95.launcher.ui.Skins
+import dev.win95.launcher.ui.CrtMode
 import android.widget.Toast
 import android.os.Bundle
 import android.app.ActivityManager
@@ -182,17 +181,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** The sound scheme (sound/Sounds.kt). */
     val sounds = Sounds(ctx, prefs)
 
-    init { Skins.load(prefs) }
+    init { CrtMode.load(prefs) }
 
-    fun chooseSkin(skin: Skin) = Skins.choose(prefs, skin)
-    /** The Dock's Applications: the Apple menu, already open at the programs. */
-    fun openPrograms() {
-        if (!startOpen) toggleStart()
-        startSub = "programs"
-    }
-
-    fun setCrt(on: Boolean) = Skins.setCrt(prefs, on)
-    fun setCrtFlicker(on: Boolean) = Skins.setFlicker(prefs, on)
+    fun setCrt(on: Boolean) = CrtMode.set(prefs, on)
+    fun setCrtFlicker(on: Boolean) = CrtMode.setFlicker(prefs, on)
     // (all properties are declared before `init` on purpose: initialisers run in order)
 
     // Notification badges (media/Badges.kt)

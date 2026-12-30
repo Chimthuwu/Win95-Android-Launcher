@@ -302,3 +302,23 @@ button.link {
 .paircode { font: bold 21px "Courier New", monospace; text-align: center; padding: 8px; margin-bottom: 8px; user-select: text; }
 .paired { list-style: none; margin: 0 0 8px; padding: 0; }
 .paired li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+
+/* ---------- desktop app: Connect to Phone ---------- */
+#connectWin:has(#pair:not(.hidden)) { width: 720px !important; }
+.stack:has(#pair:not(.hidden)) { width: 720px; }
+.hero { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.hero img { width: 40px; height: 40px; image-rendering: pixelated; }
+.hero h2 { margin: 0; font-size: 18px; }
+.hero .status { margin: 2px 0 0; min-height: 0; }
+.banner { background: #ffffe1; border: 1px solid #000; padding: 8px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+@media (max-width: 700px) { .cols { grid-template-columns: 1fr; } }
+#pair fieldset { margin: 0 0 10px; padding: 6px 12px 12px; border: 2px groove #fff; min-width: 0; }
+#pair legend { font-weight: bold; padding: 0 4px; }
+#pair .check { margin: 8px 0; }
+#pair .hint { margin: 6px 0; }
+#pair .hint.alert { color: #000; background: #ffffe1; border: 1px solid #000; padding: 8px; }
+#pair .buttons.left { flex-wrap: wrap; justify-content: flex-start; margin-top: 8px; }
+#pair .paired { padding: 6px 8px; }
+#pair .paired li { margin: 0; }
+.steps { margin: 6px 0; padding-left: 20px; }

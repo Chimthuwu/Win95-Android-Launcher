@@ -1422,20 +1422,27 @@ function setupPair() {
     $('#anywhereOn').checked = s.anywhere;
     $('#anywhereState').textContent = !s.anywhere ? 'Phones paired here can only connect on this Wi-Fi.'
       : {
-        online: 'This PC can be reached from anywhere by the phones below.',
+        online: s.devices.length
+          ? 'This PC can be reached from anywhere by your phone.'
+          : 'No phone can reach this PC from away yet. At home, on the same Wi-Fi, open Network Neighborhood on the phone and press Connect once.',
         connecting: 'Connecting to the service…',
         refused: 'The service refused this PC. Its setup secret is wrong.',
         offline: "Can't reach the service. Trying again…",
       }[s.cloudState];
+    $('#anywhereState').classList.toggle('alert', s.anywhere && s.cloudState === 'online' && !s.devices.length);
+    $('#pairHeadline').textContent = !s.enabled ? 'Phone connection is off'
+      : s.devices.length ? `Ready for ${s.devices.map((d) => d.name).join(', ')}` : 'Set up your phone';
+    $('#pairedList').classList.toggle('hidden', !s.devices.length);
     $('#pairedList').replaceChildren(...s.devices.map((d) => h('li', {},
       h('span', { text: d.name }),
-      h('button', { type: 'button', class: 'small', text: 'Remove', onclick: () => remote.removeDevice(d.id) }))));
+      h('button', { type: 'button', class: 'small', text: 'Remove', title: 'Also changes the code: other phones need the new one', onclick: () => remote.removeDevice(d.id) }))));
     $('#pairWarning').classList.toggle('hidden', !s.publicNetwork);
     $('#pairWarning').textContent = s.publicNetwork
       ? `Your phone is blocked: Windows has "${s.publicNetwork}" set to Public. Open Windows Settings > ` +
         'Network & Internet > Wi-Fi, click the network and choose Private.'
       : '';
-    $('#pairStatus').textContent = s.error || (s.enabled ? 'Waiting for your phone…' : '');
+    $('#pairStatus').classList.toggle('ok', !s.error);
+    $('#pairStatus').textContent = s.error || (s.enabled ? 'Waiting for your phone…' : 'Tick the box below to let your phone connect.');
   };
   const link = (phone) => {
     if (!phone) return;

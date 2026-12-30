@@ -41,7 +41,7 @@ half4 main(float2 at) {
 
 @Composable
 fun Modifier.crtFringe(): Modifier {
-    if (!Skins.crt || Build.VERSION.SDK_INT < 33) return this
+    if (!CrtMode.crt || Build.VERSION.SDK_INT < 33) return this
     val shader = remember { RuntimeShader(FRINGE) }
     return graphicsLayer {
         shader.setFloatUniform("size", size.width, size.height)
@@ -52,7 +52,7 @@ fun Modifier.crtFringe(): Modifier {
 /** Scanlines and dark corners over everything. It takes no touches. */
 @Composable
 fun CrtLayer(screen: ScreenMode) {
-    if (!Skins.crt) return
+    if (!CrtMode.crt) return
     Canvas(Modifier.fillMaxSize()) {
         val line = maxOf(1f, density.toInt().toFloat())
         var y = 0f
@@ -67,7 +67,7 @@ fun CrtLayer(screen: ScreenMode) {
             )
         )
     }
-    if (Skins.flicker) Flicker()
+    if (CrtMode.flicker) Flicker()
     if (screen == ScreenMode.SafeToTurnOff) PowerOff()
 }
 

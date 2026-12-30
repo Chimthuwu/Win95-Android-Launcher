@@ -33,7 +33,7 @@ nothing (see [Checking and releasing](#checking-and-releasing)).
 | Widgets | Hold the desktop > Add Widget. Each sits in a little window: hold its title bar and drag to move it, or use its button for size, page and Remove. Widgets aren't part of layout backups or the PC editor. |
 | Notification badges | A count on program and folder icons. Needs "Device & app notifications" access; only the number is used. Switch off in Display Properties. |
 | Screen Saver | Display Properties > Screen Saver: Flying Windows, 3D Pipes or Starfield, while charging and left alone. Also offered to Android's own screen saver setting. |
-| Themes | Display Properties > Theme: Windows 95, Windows XP or Mac OS X (menu bar and Dock), plus a CRT screen switch. The XP wallpaper (`res/drawable-nodpi/xp_bliss.jpg`) and the Apple mark belong to Microsoft and Apple. |
+| CRT screen | Display Properties: scanlines and dark corners, optional rolling flicker, a colour fringe on Android 13+, and a power-off effect. |
 | Sounds | Start > Settings > Sounds: built-in sounds (made in code, not copies of Microsoft's), or your own file for each event. Quiet in silent and vibrate mode. |
 | Folders | Hold the desktop > New Folder, then drop programs on it or use Add Programs. |
 | Active Desktop | Swipe sideways on the desktop for a panel of small tools: Quick Launch, Recent Programs, Media Player (play, skip, volume, and a timeline to drag when the player allows seeking), Notepad, System Monitor, and optionally the PC, a calendar, Control Panel and games. |

@@ -47,8 +47,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -74,11 +72,9 @@ import dev.win95.launcher.MenuSeparator
 
 /** The Windows 95 system colours. */
 object W95 {
-    val Face: Color get() = if (Skins.xp) XP.Face else if (Skins.mac) Color(0xFFECECEC) else Color(0xFFC0C0C0)
-    val Light: Color get() = if (Skins.xp) Color(0xFFF6F4EA) else if (Skins.mac) Color(0xFFF8F8F8) else Color(0xFFDFDFDF)
-    val Shadow: Color get() = if (Skins.xp) Color(0xFF8A8778) else if (Skins.mac) Color(0xFF8F8F8F) else Color(0xFF808080)
-    /** The background of menus: XP made them white. */
-    val Menu: Color get() = if (Skins.soft) Color(0xFFFFFFFF) else Color(0xFFC0C0C0)
+    val Face = Color(0xFFC0C0C0)
+    val Light = Color(0xFFDFDFDF)
+    val Shadow = Color(0xFF808080)
     val White = Color(0xFFFFFFFF)
     val Black = Color(0xFF000000)
     val Navy = Color(0xFF000080)
@@ -113,16 +109,6 @@ fun DrawScope.drawBevel(raised: Boolean, thin: Boolean = false) {
     val t = 1.dp.toPx()
     val w = size.width
     val h = size.height
-    if (Skins.soft) {
-        // One soft line, rounded; a raised thing also catches the light along its top.
-        val corner = androidx.compose.ui.geometry.CornerRadius((if (Skins.mac) 7.dp else 3.dp).toPx())
-        drawRoundRect(
-            if (Skins.mac) W95.Shadow else XP.Edge, Offset(t / 2, t / 2), Size(w - t, h - t), corner,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(t),
-        )
-        if (raised && !thin) drawRect(W95.White.copy(alpha = 0.8f), Offset(6 * t, t), Size(w - 12 * t, t))
-        return
-    }
     if (thin) {
         val tl = if (raised) W95.White else W95.Shadow
         val br = if (raised) W95.Shadow else W95.White
@@ -152,11 +138,7 @@ fun DrawScope.drawBevel(raised: Boolean, thin: Boolean = false) {
 fun Modifier.bevel(raised: Boolean = true, thin: Boolean = false, fill: Color? = W95.Face): Modifier =
     this
         .drawBehind {
-            if (fill != null) {
-                drawRect(fill)
-                // XP's buttons shade from light to face colour.
-                if (Skins.soft && raised && fill == W95.Face) drawRect(Brush.verticalGradient(listOf(W95.White, W95.Face)))
-            }
+            if (fill != null) drawRect(fill)
             drawBevel(raised, thin)
         }
         .padding(if (thin) 1.dp else 2.dp)
@@ -186,10 +168,7 @@ fun W95Text(
     size: TextUnit = 14.sp,
     bold: Boolean = false,
     maxLines: Int = 1,
-    italic: Boolean = false,
     align: TextAlign = TextAlign.Start,
-    /** A dark drop shadow, for writing on a picture. */
-    shadow: Boolean = false,
 ) {
     BasicText(
         text = text,
@@ -199,9 +178,7 @@ fun W95Text(
             fontSize = size,
             fontFamily = W95.Font,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            fontStyle = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
             textAlign = align,
-            shadow = if (shadow) androidx.compose.ui.graphics.Shadow(W95.Black, Offset(2f, 2f), 4f) else null,
         ),
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
@@ -358,29 +335,15 @@ fun W95Window(
 ) {
     val currentDrag by rememberUpdatedState(onTitleDrag)
     val theme = LocalW95Theme.current
-    val xp = Skins.xp
-    val mac = Skins.mac
-    val frame = if (mac) {
-        Modifier.clip(RoundedCornerShape(8.dp)).background(W95.Face).border(1.dp, Color(0x55000000), RoundedCornerShape(8.dp)).padding(1.dp)
-    } else if (xp) {
-        Modifier.clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-            .background(if (active) XP.Blue else Color(0xFF7A96DF)).padding(start = 3.dp, end = 3.dp, bottom = 3.dp)
-    } else {
-        Modifier.bevel(raised = true).padding(1.dp)
-    }
-    Column(modifier.readerPane(title, order = if (active) 0f else 1f).then(frame)) {
+    Column(modifier.readerPane(title, order = if (active) 0f else 1f).bevel(raised = true).padding(1.dp)) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(32.dp)
                 .background(
-                    when {
-                        mac -> Brush.verticalGradient(listOf(Color(0xFFF4F4F4), Color(0xFFD2D2D2), if (active) Color(0xFFBDBDBD) else Color(0xFFE4E4E4)))
-                        xp && active -> Brush.verticalGradient(colorStops = XP.title)
-                        xp -> Brush.verticalGradient(listOf(Color(0xFF9DB9EB), Color(0xFF7A96DF)))
-                        active -> Brush.horizontalGradient(listOf(theme.titleStart, theme.titleEnd))
-                        else -> Brush.horizontalGradient(listOf(W95.Shadow, Color(0xFFB5B5B5)))
-                    }
+                    Brush.horizontalGradient(
+                        if (active) listOf(theme.titleStart, theme.titleEnd) else listOf(W95.Shadow, Color(0xFFB5B5B5))
+                    )
                 )
                 .pointerInput(Unit) {
                     detectDragGestures { change, drag ->
@@ -391,62 +354,36 @@ fun W95Window(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // A Mac's buttons are on the left: close, then minimise.
-            if (mac) {
-                TrafficLight("Close", Color(0xFFFF5F57), active, onClose)
-                TrafficLight("Minimize", Color(0xFFFEBC2E), active, onMinimize)
-                Spacer(Modifier.width(6.dp))
-            }
             PixelIcon(icon, 20.dp)
             Spacer(Modifier.width(6.dp))
             W95Text(
                 title,
-                color = if (!mac) W95.White else if (active) Color(0xFF2B2B2B) else Color(0xFF6D6D6D),
+                color = W95.White,
                 bold = true,
                 modifier = Modifier.weight(1f).readerStart(startAt).semantics {
                     heading()
                     if (!active) onClick("Bring to front") { onRaise(); true }
                 },
             )
-            if (!mac) {
             TitleButton("Minimize", onMinimize) {
-                Box(Modifier.offset(y = 4.dp).size(width = 10.dp, height = 3.dp).background(if (Skins.xp) W95.White else W95.Black))
+                Box(Modifier.offset(y = 4.dp).size(width = 10.dp, height = 3.dp).background(W95.Black))
             }
             Spacer(Modifier.width(2.dp))
-            TitleButton("Close", onClose, red = true) {
+            TitleButton("Close", onClose) {
                 Canvas(Modifier.size(10.dp)) {
                     val s = 2.dp.toPx()
-                    val ink = if (Skins.xp) W95.White else W95.Black
-                    drawLine(ink, Offset(0f, 0f), Offset(size.width, size.height), s)
-                    drawLine(ink, Offset(size.width, 0f), Offset(0f, size.height), s)
+                    drawLine(W95.Black, Offset(0f, 0f), Offset(size.width, size.height), s)
+                    drawLine(W95.Black, Offset(size.width, 0f), Offset(0f, size.height), s)
                 }
-            }
             }
         }
         // Only the window in front is read past its title: the others are mostly covered by it.
-        Column(Modifier.unread(!active).then(if (xp) Modifier.background(XP.Face) else Modifier).padding(8.dp), content = content)
-    }
-}
-
-/** One of Aqua's glass buttons; the whole tap area is bigger than the bead. */
-@Composable
-private fun TrafficLight(name: String, color: Color, active: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        Modifier.size(width = 26.dp, height = 30.dp).press(source, onClick = onClick).semantics { contentDescription = name },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(16.dp)) {
-            val bead = if (active) color else Color(0xFFCECECE)
-            drawCircle(bead)
-            drawCircle(Color(0x55000000), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-            drawOval(Color.White.copy(alpha = 0.65f), Offset(size.width * 0.22f, size.height * 0.08f), Size(size.width * 0.56f, size.height * 0.34f))
-        }
+        Column(Modifier.unread(!active).padding(8.dp), content = content)
     }
 }
 
 @Composable
-private fun TitleButton(name: String, onClick: () -> Unit, red: Boolean = false, glyph: @Composable () -> Unit) {
+private fun TitleButton(name: String, onClick: () -> Unit, glyph: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Box(
@@ -454,16 +391,7 @@ private fun TitleButton(name: String, onClick: () -> Unit, red: Boolean = false,
             .size(width = 30.dp, height = 26.dp)
             .press(source, onClick = onClick)
             .semantics { contentDescription = name }
-            .then(
-                if (Skins.xp) {
-                    val colours = if (red) listOf(Color(0xFFF28B73), Color(0xFFD83621)) else listOf(Color(0xFF74B8F5), Color(0xFF2873C9))
-                    Modifier.clip(RoundedCornerShape(4.dp))
-                        .background(Brush.verticalGradient(if (pressed) colours.reversed() else colours))
-                        .border(1.dp, Color(0xFFE9F5FF), RoundedCornerShape(4.dp))
-                } else {
-                    Modifier.bevel(raised = !pressed)
-                }
-            ),
+            .bevel(raised = !pressed),
         contentAlignment = Alignment.Center,
     ) { glyph() }
 }
@@ -514,8 +442,6 @@ fun MenuRow(
     state: String? = null,
     /** The [Layer] that starts here. */
     start: String? = null,
-    /** The row's background, where it isn't the menu's. */
-    fill: Color? = null,
     onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -531,7 +457,7 @@ fun MenuRow(
         modifier
             .fillMaxWidth()
             .height(rowHeight)
-            .background(if (hot) highlightColor else fill ?: W95.Menu)
+            .background(if (hot) highlightColor else W95.Face)
             .press(source, enabled, start = start, onClick = onClick)
             .semantics {
                 if (name != null) contentDescription = name
@@ -572,7 +498,7 @@ fun W95MenuList(
 ) {
     val first = entries.firstOrNull { it is MenuItem && it.enabled }
     val ticks = entries.any { it is MenuItem && it.checked != null }
-    Column(modifier.readerPane("Menu", order = -1f).width(IntrinsicSize.Max).defaultMinSize(minWidth = 190.dp).bevel(raised = true, fill = W95.Menu)) {
+    Column(modifier.readerPane("Menu", order = -1f).width(IntrinsicSize.Max).defaultMinSize(minWidth = 190.dp).bevel(raised = true)) {
         for (e in entries) {
             when (e) {
                 is MenuItem -> MenuRow(

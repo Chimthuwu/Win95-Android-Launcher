@@ -383,8 +383,6 @@ commit `web/`, release the build of that commit; version.json must carry sha256 
   (not in the repo). NOT checked on a phone: a real widget (add, permission, settings screen, touch), badges
   from real notifications, sounds by ear, drag between pages, swipes, the screensaver timer.
 
-## Done (2026-12-31): Windows XP and Mac OS X themes, CRT mode
-- `ui/Skin.kt` (choice and colours), `ui/Mac.kt` (menu bar, Dock, wallpaper), `ui/Crt.kt`. Looks follow
-  Desktop_Time_Machine's skins. Kept in its own commit so it can be reverted (a rebrand is possible).
-- Checked: unit tests, release build, screenshots in a simulator (not in the repo). NOT checked on a phone:
-  touch targets, status bar icons on the Mac menu bar, CRT colour fringing (Android 13+ only), shut-down animation.
+## Done (2026-12-31): CRT mode
+- `ui/Crt.kt`. XP and Mac themes were tried and removed: the launcher stays Windows 95 only.
+- Seen on a phone: scanlines and colour fringe. NOT checked there: rolling flicker, shut-down animation.
