@@ -33,6 +33,8 @@ test("a player's app id finds its program in the volume mixer", () => {
   assert.strictEqual(p.appOf('SomethingElse', apps), null);
   assert.strictEqual(p.appOf('6F940AC27A98DD61', [{ name: 'Discord' }, { name: 'waterfox' }]), 'waterfox');
   assert.strictEqual(p.appOf(null, apps), null);
+  const helium = [{ name: 'chrome', label: 'Helium' }, { name: 'Discord', label: null }];
+  assert.strictEqual(p.appOf('Helium.G5SWQASBOORR632UUITYUWLJ5A', helium), 'chrome');
 });
 
 test('a YouTube request can only ever open youtube.com', () => {

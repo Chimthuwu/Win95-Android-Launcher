@@ -41,29 +41,44 @@ body.typing #nav { display: none; }
 body.remoting #nav { display: none; }
 #pad { display: flex; flex-direction: column; gap: 3px; padding: 3px; background: #c0c0c0; flex: none; max-height: 70%; overflow-y: auto; }
 #pad .row { display: flex; gap: 3px; align-items: center; }
-#pad button { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 2px; }
-#pad .big button { height: 60px; font-size: 16px; font-weight: bold; }
+#pad button { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 2px; font-size: 16px; font-weight: bold; }
+#pad .big button { height: 54px; font-size: 18px; }
+#pad svg { width: 26px; height: 26px; fill: #000; vertical-align: middle; }
+/* Arrows as a cross with OK in the middle, and the keys that leave things beside it. */
+#dpad { display: grid; grid-template-columns: repeat(3, 1fr) 1.35fr; grid-template-areas: ". up . esc" "left ok right back" ". down . full"; gap: 3px; flex: none; }
+#pad #dpad button { height: 46px; }
+#dpad .up { grid-area: up; }
+#dpad .left { grid-area: left; }
+#dpad .ok { grid-area: ok; }
+#dpad .right { grid-area: right; }
+#dpad .down { grid-area: down; }
+#dpad .esc { grid-area: esc; }
+#dpad #back { grid-area: back; }
+#dpad .full { grid-area: full; }
 #pad button.wide { flex-grow: 1.7; }
 #youtube { margin: 0; }
 #youtube button { flex: none; min-width: 86px; font-weight: bold; }
 #query { flex: 1; min-width: 0; height: 44px; border: 0; border-radius: 0; margin: 0; padding: 0 8px; font: 16px sans-serif; user-select: text; background: #fff; color: #000; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf, inset 2px 2px #000; }
-#lcd { background: #000; color: #0f0; font: 13px/1.35 monospace; padding: 5px 8px; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
+#lcd { flex: none; background: #000; color: #0f0; font: 14px/1.35 monospace; padding: 5px 8px; box-shadow: inset -1px -1px #fff, inset 1px 1px #808080; }
 #lcd div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#track { font-size: 16px; font-weight: bold; }
+#now { display: flex; justify-content: space-between; gap: 8px; }
+#time { flex: none; }
 #progress { height: 6px; margin-top: 3px; background: #030; }
 #progress i { display: block; height: 100%; background: #0f0; }
-#appPick { flex: 2 1 0; min-width: 0; height: 34px; font: inherit; background: #fff; }
-#appVol { flex: none; height: 36px; margin: 0 8px; }
-#audioRow label { padding: 0 4px; }
-#devicePick { flex: 1; min-width: 0; height: 34px; font: inherit; background: #fff; }
+#appVol { flex: none; height: 32px; margin: 0 8px; accent-color: #000080; }
+#appRow label, #audioRow label { flex: none; width: 74px; padding-left: 4px; }
+#appPick, #devicePick { flex: 1; min-width: 0; height: 36px; font: 14px sans-serif; background: #fff; color: #000; }
 /* Sideways the pad stands to the right of the picture. */
 @media (orientation: landscape) {
   body.remoting { grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto minmax(0, 1fr); }
   body.remoting #bar { grid-column: 1 / -1; }
   body.remoting #stage { grid-column: 1; grid-row: 2; }
   body.remoting #pad { grid-column: 2; grid-row: 2; max-height: none; min-height: 0; }
-  #pad button, #pad .big button { height: 36px; flex-shrink: 0; }
-  #pad .big button { height: 44px; }
-  #appVol { height: 28px; }
+  #pad button, #pad .big button, #pad #dpad button { height: 36px; flex-shrink: 0; }
+  #pad .big button { height: 40px; }
+  #query { height: 36px; }
+  #appVol { display: none; } /* no room: the Vol keys do it */
 }
 
 /* What you're about to send, big enough to check. */

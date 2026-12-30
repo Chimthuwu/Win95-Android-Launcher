@@ -73,7 +73,7 @@ async function run() {
     if (l === 'Q') setImmediate(() => media.reply('NP ' + JSON.stringify({
       current: 'Chrome',
       sessions: [{ id: 'Chrome', title: 'A rather long video title that has to be cut off', artist: 'Somebody', playing: true, pos: 65000, dur: 600000 }],
-      apps: [{ name: 'chrome', volume: 70, muted: false }, { name: 'Discord', volume: 100, muted: false }],
+      apps: [{ name: 'chrome', label: 'Helium', volume: 70, muted: false }, { name: 'Discord', volume: 100, muted: false }],
       devices: [{ id: 'a', name: 'Speakers' }, { id: 'b', name: 'Headphones' }], device: 'a',
     })));
   }, 200);
@@ -198,7 +198,7 @@ async function run() {
   const textOf = (id) => js(`document.getElementById("${id}").textContent`);
   await press('#remote');
   await until('now playing', async () => (await textOf('time')) === '1:05 of 10:00');
-  assert.strictEqual(await textOf('by'), 'Somebody \u00b7 chrome');
+  assert.strictEqual(await textOf('by'), 'Somebody \u00b7 Helium');
   await until('the audio devices', () => js('document.getElementById("devicePick").value === "a"'));
   await js('(() => { const d = document.getElementById("devicePick"); d.value = "b"; d.dispatchEvent(new Event("change")); })()');
   await until('the other device', () => mediaLines.includes('D Yg=='));
@@ -229,7 +229,8 @@ async function run() {
   await js('window.onSpoken("cat videos")'); // what Android's speech box hands back
   await until('YouTube', () => opened.length === 1);
   assert.strictEqual(opened[0], 'https://www.youtube.com/results?search_query=cat%20videos');
-  assert.strictEqual(await js('document.getElementById("pad").hidden'), true, 'the picture gets the room back');
+  assert.strictEqual(await js('document.getElementById("pad").hidden'), false, 'the pad stays');
+  await press('#remote'); // put it away: the taps below want the whole picture
   await sleep(500);
   lines.length = 0;
 

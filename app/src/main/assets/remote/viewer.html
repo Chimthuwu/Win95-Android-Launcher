@@ -66,8 +66,7 @@
     <div id="lcd">
       <div id="track">No track information</div>
       <div id="by"></div>
-      <div id="level"></div>
-      <div id="time"></div>
+      <div id="now"><div id="level"></div><div id="time"></div></div>
       <div id="progress" role="progressbar" aria-label="Track position" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
     </div>
     <form id="youtube" class="row" action="#">
@@ -82,24 +81,25 @@
     </div>
     <input id="appVol" type="range" min="0" max="100" aria-label="Program volume" hidden>
     <div class="row big">
-      <button data-media="prev" aria-label="Previous track">|&lt;</button>
+      <button data-media="prev" aria-label="Previous track"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h3v14H4zM20 5v14L8 12z"/></svg></button>
       <button data-seek="-10" aria-label="Back 10 seconds">-10s</button>
-      <button data-media="toggle" class="wide" aria-label="Play or pause">&gt; ||</button>
+      <button data-media="toggle" class="wide" aria-label="Play or pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4l11 8-11 8zM15 5h3v14h-3zM20 5h3v14h-3z"/></svg></button>
       <button data-seek="10" aria-label="Forward 10 seconds">+10s</button>
-      <button data-media="next" aria-label="Next track">&gt;|</button>
+      <button data-media="next" aria-label="Next track"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l12 7-12 7zM17 5h3v14h-3z"/></svg></button>
     </div>
-    <div class="row">
-      <button data-send="ArrowLeft" aria-label="Left">&#8592;</button>
-      <button data-send="ArrowUp" aria-label="Up">&#8593;</button>
-      <button data-send="ArrowDown" aria-label="Down">&#8595;</button>
-      <button data-send="ArrowRight" aria-label="Right">&#8594;</button>
-      <button data-send="Enter">Enter</button>
-    </div>
-    <div class="row">
-      <button data-send="Escape" aria-label="Escape">Esc</button>
+    <div id="dpad">
+      <button data-send="ArrowUp" class="up" aria-label="Up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l9 13H3z"/></svg></button>
+      <button data-send="ArrowLeft" class="left" aria-label="Left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l13-9v18z"/></svg></button>
+      <button data-send="Enter" class="ok" aria-label="Enter">OK</button>
+      <button data-send="ArrowRight" class="right" aria-label="Right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12L6 21V3z"/></svg></button>
+      <button data-send="ArrowDown" class="down" aria-label="Down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19L3 6h18z"/></svg></button>
+      <button data-send="Escape" class="esc" aria-label="Escape">Esc</button>
       <button id="back" aria-label="Back (Alt and Left)">Back</button>
-      <button data-send="F" aria-label="Full screen video (F key)">Full</button>
-      <select id="appPick" aria-label="Program whose volume changes" hidden></select>
+      <button data-send="F" class="full" aria-label="Full screen video (F key)">Full screen</button>
+    </div>
+    <div id="appRow" class="row" hidden>
+      <label for="appPick">Volume of</label>
+      <select id="appPick" aria-label="Program whose volume changes"></select>
     </div>
     <div id="audioRow" class="row" hidden>
       <label for="devicePick">Output</label>

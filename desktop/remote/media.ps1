@@ -132,10 +132,20 @@ public static class W95Mixer {
         for (int role = 0; role < 2; role++) Marshal.ThrowExceptionForHR(policy.SetDefaultEndpoint(id, role));
     }
 
-    public class App { public string name; public int volume; public bool muted; }
+    public class App { public string name; public string label; public int volume; public bool muted; }
+
+    static readonly Dictionary<uint, string> labels = new Dictionary<uint, string>();
+
+    /// The product's own name, which a file name may not give away: Helium is chrome.exe.
+    static string Label(uint pid) {
+        string label;
+        if (labels.TryGetValue(pid, out label)) return label;
+        try { label = Process.GetProcessById((int)pid).MainModule.FileVersionInfo.FileDescription; } catch { label = null; }
+        return labels[pid] = string.IsNullOrWhiteSpace(label) ? null : label.Trim();
+    }
 
     /// Calls [each] for every program sound on the default playback device.
-    static void Walk(Action<string, IVolume> each) {
+    static void Walk(Action<string, uint, IVolume> each) {
         IDeviceEnumerator devices = (IDeviceEnumerator)new Enumerator();
         IDevice device;
         if (devices.GetDefaultAudioEndpoint(0, 1, out device) != 0) return; // nothing to play on
@@ -154,31 +164,31 @@ public static class W95Mixer {
             if (control.IsSystemSoundsSession() == 0 || control.GetProcessId(out pid) != 0 || pid == 0) continue;
             string name;
             try { name = Process.GetProcessById((int)pid).ProcessName; } catch { continue; }
-            each(name, (IVolume)session);
+            each(name, pid, (IVolume)session);
         }
     }
 
     /// One entry per program, however many sounds it has open.
     public static App[] List() {
         SortedDictionary<string, App> apps = new SortedDictionary<string, App>(StringComparer.OrdinalIgnoreCase);
-        Walk((name, sound) => {
+        Walk((name, pid, sound) => {
             if (apps.ContainsKey(name)) return;
             float level; bool muted;
             sound.GetMasterVolume(out level);
             sound.GetMute(out muted);
-            apps[name] = new App { name = name, volume = (int)Math.Round(level * 100), muted = muted };
+            apps[name] = new App { name = name, label = Label(pid), volume = (int)Math.Round(level * 100), muted = muted };
         });
         return new List<App>(apps.Values).ToArray();
     }
 
     public static void Volume(string app, int percent) {
         Guid none = Guid.Empty;
-        Walk((name, sound) => { if (string.Equals(name, app, StringComparison.OrdinalIgnoreCase)) sound.SetMasterVolume(percent / 100f, ref none); });
+        Walk((name, pid, sound) => { if (string.Equals(name, app, StringComparison.OrdinalIgnoreCase)) sound.SetMasterVolume(percent / 100f, ref none); });
     }
 
     public static void Mute(string app, bool on) {
         Guid none = Guid.Empty;
-        Walk((name, sound) => { if (string.Equals(name, app, StringComparison.OrdinalIgnoreCase)) sound.SetMute(on, ref none); });
+        Walk((name, pid, sound) => { if (string.Equals(name, app, StringComparison.OrdinalIgnoreCase)) sound.SetMute(on, ref none); });
     }
 }
 '@

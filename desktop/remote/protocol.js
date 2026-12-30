@@ -161,8 +161,9 @@ function appOf(id, apps) {
   let key = String(id).split('!').pop().split('\\').pop().toLowerCase().replace(/\.exe$/, '');
   const family = String(id).split('_')[0].toLowerCase();
   key = ALIASES[key] || ALIASES[family] || key;
-  const names = apps.map((a) => [a.name, a.name.toLowerCase()]);
-  const hit = names.find(([, n]) => n === key)
+  // By file name, then by product name: Helium's file is chrome.exe, but Windows calls the player "Helium.<something>".
+  const names = apps.flatMap((a) => [a.name, a.label].filter(Boolean).map((n) => [a.name, n.toLowerCase()]));
+  const hit = names.find(([, n]) => n === key || key.startsWith(`${n}.`))
     || names.find(([, n]) => n.length > 3 && (key.includes(n) || n.includes(key)))
     // Firefox and its relatives (Waterfox...) go by a number made from where they are installed.
     || (/^[0-9a-f]{16}$/.test(key) && names.find(([, n]) => ['firefox', 'waterfox', 'librewolf', 'zen'].includes(n)));

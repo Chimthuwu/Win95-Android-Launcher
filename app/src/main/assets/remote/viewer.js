@@ -516,8 +516,9 @@ $('live').addEventListener('click', () => {
 });
 
 function setKeys(open) {
-  if (open) setPad(false);
   const was = !$('keys').hidden;
+  if (open && !was) resume = !$('pad').hidden;
+  if (open) setPad(false);
   $('keys').hidden = $('compose').hidden = !open;
   $('kbd').classList.toggle('on', open);
   document.body.classList.toggle('typing', open);
@@ -535,6 +536,10 @@ function setKeys(open) {
   if (before) ({ zoom, panX, panY } = before);
   before = null;
   requestAnimationFrame(place);
+  if (was && resume) {
+    resume = false;
+    setPad(true);
+  }
 }
 
 $('kbd').addEventListener('click', () => {
@@ -565,6 +570,10 @@ let chosen = null; // the program picked for the volume fader; null follows the 
 let shownApp = null;
 let touched = 0; // when the volume was last changed here
 let fader = null; // pending volume send
+let resume = false; // the keyboard took the pad's place
+
+/** A program's product name ("Helium"), where its file is called something else (chrome). */
+const label = (name) => apps.find((a) => a.name === name)?.label || name;
 
 function setPad(open) {
   if (open === !$('pad').hidden) return;
@@ -594,7 +603,7 @@ function onPlaying(info) {
   playing = info.sessions.find((s) => s.id === info.current) || null;
   apps = info.apps;
   $('track').textContent = playing ? playing.title || 'Unknown title' : 'Nothing is playing';
-  $('by').textContent = playing ? [playing.artist, info.app].filter(Boolean).join(' · ') : '';
+  $('by').textContent = playing ? [playing.artist, label(info.app)].filter(Boolean).join(' · ') : '';
   const timed = !!(playing && playing.dur > 0);
   $('time').textContent = timed ? `${clock(playing.pos)} of ${clock(playing.dur)}` : '';
   $('progress').hidden = !timed;
@@ -615,13 +624,13 @@ const current = () => apps.find((a) => a.name === shownApp);
 
 function showApp(player) {
   const names = apps.map((a) => a.name);
-  $('appVol').hidden = $('appPick').hidden = !apps.length;
+  $('appVol').hidden = $('appRow').hidden = !apps.length;
   if (!apps.length) return;
   if (chosen && !names.includes(chosen)) chosen = null;
   shownApp = chosen || player || (names.includes(shownApp) ? shownApp : usual(names));
   const pick = $('appPick');
   if ([...pick.options].map((o) => o.value).join('\n') !== names.join('\n')) {
-    pick.replaceChildren(...names.map((n) => new Option(n, n)));
+    pick.replaceChildren(...names.map((n) => new Option(label(n), n)));
   }
   pick.value = shownApp;
   showLevel();
@@ -630,7 +639,7 @@ function showApp(player) {
 function showLevel() {
   const app = current();
   if (!app) return;
-  $('level').textContent = `${app.name} volume ${app.muted ? 'muted' : `${app.volume}%`}`;
+  $('level').textContent = `${label(app.name)} volume ${app.muted ? 'muted' : `${app.volume}%`}`;
   $('appVol').value = app.volume;
   $('appMute').classList.toggle('on', app.muted);
   $('appMute').setAttribute('aria-pressed', app.muted);
@@ -701,12 +710,11 @@ window.onVolumeKey = (direction) => step(direction * 5); // the phone's own volu
 document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => step(Number(b.dataset.step))));
 $('appVol').addEventListener('input', () => setVolume(Number($('appVol').value)));
 $('appMute').addEventListener('click', () => (current() ? setMute(!current().muted) : tapKey('VolumeMute')));
-// YouTube on the PC: say or type it, then tap a video on the picture, which gets the room back.
+// YouTube on the PC: say or type it, then tap a video on the picture. The pad stays where it is.
 function youtube(q) {
   send({ t: 'youtube', q: q.trim().slice(0, 200) });
   $('query').value = '';
   $('query').blur();
-  setPad(false);
   fit();
 }
 $('youtube').addEventListener('submit', (e) => {
