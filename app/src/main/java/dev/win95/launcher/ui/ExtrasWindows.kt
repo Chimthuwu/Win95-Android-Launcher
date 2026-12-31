@@ -35,17 +35,20 @@ internal fun SoundsContent(vm: LauncherViewModel, close: () -> Unit) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             W95Checkbox(sounds.on, "Play sounds", { sounds.turnOn(it) })
             W95Text("Silent and vibrate mode keep them quiet.", size = 12.sp, color = W95.Shadow, maxLines = 2)
-            SoundEvent.entries.forEach { e ->
-                Spacer(Modifier.height(6.dp))
-                Column(Modifier.fillMaxWidth().bevel(raised = true).padding(8.dp)) {
-                    W95Checkbox(sounds.muted[e] != true, e.label, { sounds.setEnabled(e, it) })
-                    W95Text(sounds.own[e] ?: "Built-in", size = 12.sp, maxLines = 1)
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        W95Button(onClick = { sounds.preview(e) }, minWidth = 0.dp, name = "Play ${e.label}") { W95Text("Play", size = 13.sp) }
-                        W95Button(onClick = { vm.browseSound(e) }, minWidth = 0.dp, name = "Choose a file for ${e.label}") { W95Text("Browse...", size = 13.sp) }
+            Spacer(Modifier.height(6.dp))
+            Column(Modifier.fillMaxWidth().bevel(raised = false, fill = W95.White).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                SoundEvent.entries.forEach { e ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            W95Checkbox(sounds.muted[e] != true, e.label, { sounds.setEnabled(e, it) })
+                            sounds.own[e]?.let { W95Text(it, size = 11.sp, color = W95.Shadow, maxLines = 1) }
+                        }
+                        W95Button(onClick = { sounds.preview(e) }, minWidth = 40.dp, name = "Play ${e.label}") { W95Text("\u25B6", size = 13.sp) }
+                        Spacer(Modifier.width(4.dp))
+                        W95Button(onClick = { vm.browseSound(e) }, minWidth = 40.dp, name = "Choose a file for ${e.label}") { W95Text("...", size = 13.sp, bold = true) }
                         if (sounds.own[e] != null) {
-                            W95Button(onClick = { sounds.useBuiltIn(e) }, minWidth = 0.dp, name = "Built-in sound for ${e.label}") { W95Text("Built-in", size = 13.sp) }
+                            Spacer(Modifier.width(4.dp))
+                            W95Button(onClick = { sounds.useBuiltIn(e) }, minWidth = 40.dp, name = "Built-in sound for ${e.label}") { W95Text("\u21BA", size = 13.sp) }
                         }
                     }
                 }

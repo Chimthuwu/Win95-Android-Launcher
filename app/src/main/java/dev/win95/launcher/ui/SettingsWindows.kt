@@ -206,11 +206,6 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
     // On its side the phone is too low for all of it: the buttons stay, the rest scrolls.
     Column {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
-                W95Checkbox(CrtMode.crt, "CRT screen (scanlines, dark corners)", { vm.setCrt(it) })
-                if (CrtMode.crt) W95Checkbox(CrtMode.flicker, "Rolling flicker", { vm.setCrtFlicker(it) })
-            }
-            Spacer(Modifier.height(8.dp))
             Box(Modifier.padding(start = 6.dp).bevel(raised = true).padding(horizontal = 10.dp, vertical = 4.dp)) {
                 W95Text("Background", size = 13.sp)
             }
@@ -310,6 +305,8 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp)) {
+                W95Checkbox(CrtMode.crt, "CRT screen (scanlines, dark corners)", { vm.setCrt(it) })
+                if (CrtMode.crt) W95Checkbox(CrtMode.flicker, "Rolling flicker", { vm.setCrtFlicker(it) })
                 W95Checkbox(vm.badgesOn, "Notification badges on icons", { vm.toggleBadges(it) })
                 if (vm.badgesOn && !vm.badgeAccess) {
                     W95Text("Android has to let the launcher see your notifications. It only counts them.", size = 12.sp, maxLines = 3)

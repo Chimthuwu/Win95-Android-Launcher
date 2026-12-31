@@ -360,7 +360,7 @@ private fun DesktopIcon(
         modifier
             .width(cellWidth)
             .height((CELL_H_DP * scale).dp)
-            .padding(top = 6.dp, start = 2.dp, end = 2.dp),
+            .padding(top = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Badged(badge) { VisualIcon(visual, (48 * scale).dp, tint = if (selected) SELECTED_TINT else null) }
@@ -368,7 +368,7 @@ private fun DesktopIcon(
         Box(
             Modifier
                 .background(if (selected) theme.highlight else Color.Transparent)
-                .padding(horizontal = 3.dp, vertical = 1.dp)
+                .padding(horizontal = 1.dp, vertical = 1.dp)
         ) {
             W95Text(
                 label,

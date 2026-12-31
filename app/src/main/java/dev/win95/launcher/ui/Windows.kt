@@ -129,7 +129,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
             key(win.id) {
                 // lives outside the `if` so a window keeps its position across minimise/restore
                 // (These are as big as the screen lets them be: no room for stepping aside)
-                var offset by remember { mutableStateOf(if (win.kind == WinKind.FindFiles || win.kind == WinKind.CharMap || win.kind == WinKind.Calculator) IntOffset.Zero else IntOffset((win.id % 4) * 22, (win.id % 4) * 26 - 30)) }
+                var offset by remember { mutableStateOf(if (win.kind == WinKind.FindFiles || win.kind == WinKind.CharMap || win.kind == WinKind.Calculator) IntOffset.Zero else IntOffset((win.id % 3 - 1) * 10, (win.id % 4) * 26 - 30)) }
                 if (!win.minimized) {
                     val close = { vm.closeWindow(win.id) }
                     W95Window(

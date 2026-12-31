@@ -21,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -208,6 +209,7 @@ private fun PickPc(vm: LauncherViewModel) {
     var address by remember { mutableStateOf(vm.pcAddress) }
     var code by remember { mutableStateOf(PcLink.typedCode(vm.pcCode)) }
     var scanError by remember { mutableStateOf<String?>(null) }
+    var typing by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
     LaunchedEffect(search) {
@@ -241,6 +243,7 @@ private fun PickPc(vm: LauncherViewModel) {
             }
             .addOnFailureListener {
                 scanError = "Couldn't open the scanner. Try again in a minute, or type the code below."
+                typing = true
             }
     }
 
@@ -254,7 +257,12 @@ private fun PickPc(vm: LauncherViewModel) {
         Spacer(Modifier.height(4.dp))
         W95Text(it, size = 13.sp, color = Color(0xFFB00000), maxLines = 3)
     }
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(6.dp))
+    // A failed try from the scan has to show its way out too.
+    if (!typing && vm.linkError == null) {
+        W95Button(onClick = { typing = true }, modifier = Modifier.fillMaxWidth()) { W95Text("No camera? Type the code") }
+        return
+    }
 
     W95Text("Or pick it from this Wi-Fi:", size = 13.sp)
     Spacer(Modifier.height(4.dp))
