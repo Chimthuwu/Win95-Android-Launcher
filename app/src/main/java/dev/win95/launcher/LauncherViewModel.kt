@@ -552,6 +552,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         IconStyle.Win95 -> app.win95Art?.let { Visual.Art(it) } ?: Visual.Img(app.pixelIcon)
         IconStyle.Pixel -> Visual.Img(app.pixelIcon)
         IconStyle.Original -> Visual.Img(app.originalIcon, smooth = true)
+        IconStyle.Pastel -> (app.pastelArt ?: app.win95Art)?.let { Visual.Art(it) } ?: Visual.Img(app.pixelIcon)
     }
 
     private fun appImage(app: AppEntry): ImageBitmap = when (val v = appVisual(app)) {
@@ -910,6 +911,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val cached = AppCatalog.fromJson(prefs.getString(KEY_APP_CACHE, null))
         if (cached.isEmpty()) return
         val overrides = appIconOverrides(ctx)
+        val pastel = appPastelOverrides(ctx)
         val um = ctx.getSystemService(UserManager::class.java)
         val placeholder = Art.programs.image
         val entries = cached.mapNotNull { c ->
@@ -921,6 +923,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 pixelIcon = placeholder,
                 originalIcon = placeholder,
                 win95Art = overrides[comp.packageName],
+                pastelArt = pastel[comp.packageName],
                 user = userForSerial(um, c.userSerial),
                 installed = c.installed,
             )
@@ -1061,7 +1064,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun standInEntry(id: String, user: UserHandle?, overrides: Map<String, PixelArt>): AppEntry? {
         val comp = ComponentName.unflattenFromString(id.removePrefix("app:").substringBefore('@')) ?: return null
         val icon = Art.programs.image
-        return AppEntry(id, comp.packageName, comp, icon, icon, overrides[comp.packageName], user)
+        return AppEntry(id, comp.packageName, comp, icon, icon, overrides[comp.packageName], user, pastelArt = appPastelOverrides(ctx)[comp.packageName])
     }
 
     /**
@@ -1073,6 +1076,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun readProfiles(reads: MutableMap<Long, ProfileRead>): List<AppEntry> {
         val fallbackIcon = ctx.packageManager.defaultActivityIcon
         val overrides = appIconOverrides(ctx)
+        val pastel = appPastelOverrides(ctx)
         val me = Process.myUserHandle()
         val profiles = try {
             launcherApps.profiles
@@ -1105,6 +1109,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     originalIcon = drawable.toPixelBitmap(ORIGINAL_ICON_PX),
                     // Work apps keep their own (badged) icon, so they can be told apart.
                     win95Art = if (own) overrides[info.componentName.packageName] else null,
+                    pastelArt = if (own) pastel[info.componentName.packageName] else null,
                     user = if (own) null else user,
                     // (For a work app Android may answer with the date of your own copy.)
                     installed = if (own) info.firstInstallTime.coerceAtLeast(0) else 0,

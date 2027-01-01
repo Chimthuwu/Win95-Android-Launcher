@@ -88,6 +88,9 @@ MAP = {
     "file_blank": CAT / "Sheets" / "Blank sheet.ico",
 }
 
+# The pastel set (Icons/Pastel/): the "Pastel" icon style and extra folder icons.
+MAP.update({f"pastel_{p.stem}": p for p in sorted((ROOT / "Icons" / "Pastel").glob("*.png"))})
+
 
 def best_frame(path: Path) -> Image.Image:
     if path.suffix.lower() == ".png":

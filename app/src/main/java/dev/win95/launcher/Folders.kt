@@ -54,7 +54,7 @@ val FOLDER_ICONS: List<Pair<String, PixelArt>> by lazy {
         "network" to Art.network,
         "store" to Art.appStore,
         "find" to Art.find,
-    )
+    ) + PastelArt.all
 }
 
 fun folderArt(key: String): PixelArt = FOLDER_ICONS.firstOrNull { it.first == key }?.second ?: Art.folder

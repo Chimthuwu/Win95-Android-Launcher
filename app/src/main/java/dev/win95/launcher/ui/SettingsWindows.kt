@@ -95,7 +95,7 @@ internal fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
         items(vm.apps, key = { it.id }) { app ->
             val own = vm.appIconStyles[app.id]
             // Cycle: follow the general style -> each style in turn (Windows 95 only if the app has one)
-            val choices = listOf<IconStyle?>(null) + IconStyle.entries.filter { it != IconStyle.Win95 || app.win95Art != null }
+            val choices = listOf<IconStyle?>(null) + IconStyle.entries.filter { (it != IconStyle.Win95 || app.win95Art != null) && (it != IconStyle.Pastel || app.pastelArt != null) }
             Row(
                 Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -32,6 +32,8 @@ enum class IconStyle(val label: String) {
     Pixel("Pixelated"),
     /** The app's own icon, smooth. */
     Original("Original"),
+    /** A pastel icon where there is one, else as Windows 95. */
+    Pastel("Pastel"),
 }
 
 data class AppEntry(
@@ -48,6 +50,8 @@ data class AppEntry(
     val user: android.os.UserHandle? = null,
     /** When it was installed (your own apps only); 0 if not known. */
     val installed: Long = 0,
+    /** A pastel icon, for apps that have one. */
+    val pastelArt: PixelArt? = null,
 ) {
     val pkg: String get() = component.packageName
 }
