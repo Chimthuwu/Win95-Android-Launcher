@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
         vm.refreshLockScreen()
         vm.nudgeBridge()
         vm.refreshBadgeAccess()
+        vm.checkStillPaired()
         waitForIdle()
     }
 

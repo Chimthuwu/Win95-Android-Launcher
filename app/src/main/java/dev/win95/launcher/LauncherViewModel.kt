@@ -87,6 +87,8 @@ private const val KEY_PC_NAME = "pc_name"
 private const val KEY_PC_KEY = "pc_key"
 private const val KEY_PC_CLOUD = "pc_cloud"
 private const val KEY_PC_MACS = "pc_macs"
+private const val KEY_PC_FORGOT = "pc_forgot"
+private const val PAIR_CHECK_MS = 60 * 60 * 1000L
 private const val KEY_BRIDGE_ON = "bridge_enabled"
 private const val KEY_BRIDGE_TOKEN = "bridge_token"
 /** The connection the PC connection is trusted on (LocalNetwork; kept with the secrets). */
@@ -1873,6 +1875,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         awayPc = if (key.isEmpty() || cloud.isEmpty()) null else AwayPc(secrets.getString(KEY_PC_NAME, null) ?: "PC", key, cloud)
     }
 
+    /** The PC has dropped this phone from its list: only pairing again on its Wi-Fi puts it back. */
+    var pcForgot by mutableStateOf(secrets.getBoolean(KEY_PC_FORGOT, false))
+        private set
+
+    private var pairCheckedAt: Long? = null
+
+    /** Asked now and then from the desktop, so it's found out at home and not when the remote fails. */
+    fun checkStillPaired() {
+        loadAwayPc()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (awayPc == null || pcForgot || pairCheckedAt?.let { now - it < PAIR_CHECK_MS } == true) return
+        pairCheckedAt = now
+        checkAwayPc()
+    }
+
+    private fun notePcForgot(forgot: Boolean) {
+        if (forgot == pcForgot) return
+        pcForgot = forgot
+        secrets.edit().putBoolean(KEY_PC_FORGOT, forgot).apply()
+        if (forgot) message(
+            "Network Neighborhood",
+            "${awayPc?.name ?: "Your PC"} has forgotten this phone.\n\nOn the same Wi-Fi as the PC, open Network Neighborhood and press Connect. Until then the remote won't work away from home.",
+            MsgIcon.Warning,
+        )
+    }
+
     fun checkAwayPc() {
         val pc = awayPc ?: return
         awayOnline = null
@@ -1882,8 +1910,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 awayOnline = withContext(Dispatchers.IO) {
                     dev.win95.launcher.remote.Anywhere(pc.cloud, pc.pcKey, dev.win95.launcher.remote.DeviceKey).status().online
                 }
+                // An offline PC can't say who it allows, so only "online" clears the warning.
+                if (awayOnline == true) notePcForgot(false)
             } catch (e: Exception) {
                 awayOnline = false
+                // Refused for good: the service doesn't find this phone on the PC's list.
+                if (e is dev.win95.launcher.remote.PcLink.Refused && !e.retry) notePcForgot(true)
                 awayError = if (e is dev.win95.launcher.remote.PcLink.Refused) e.message else "No internet connection, or the service is down."
             }
         }
@@ -1926,6 +1958,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** Drops this phone's memory of the PC. To stop the phone being allowed at all, remove it on the PC. */
     fun forgetPc() {
         secrets.edit().remove(KEY_PC_CODE).remove(KEY_PC_KEY).remove(KEY_PC_CLOUD).remove(KEY_PC_NAME).remove(KEY_PC_MACS).apply()
+        notePcForgot(false)
         awayPc = null
         wakeName = null
         unlinkPc()
@@ -1961,6 +1994,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     .apply()
                 loadAwayPc()
                 loadWake()
+                notePcForgot(false)
                 if (bridge === b) linkedPc = LinkedPc(name, host, port, code)
             } catch (e: Exception) {
                 linkError = if (e is dev.win95.launcher.remote.PcLink.Refused) e.message else

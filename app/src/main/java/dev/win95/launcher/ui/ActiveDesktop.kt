@@ -769,6 +769,7 @@ private fun PcLinkBody(vm: LauncherViewModel, onPicked: () -> Unit) {
                 vm.bridgeState == BridgeState.RECONNECTING -> "Reconnecting..."
                 vm.bridgeState != BridgeState.OFF && vm.bridgeState != BridgeState.ON -> "Disconnected"
                 pc != null -> "Paired"
+                vm.pcForgot -> "Reconnect on Wi-Fi"
                 vm.awayOnline == true -> "Online (away)"
                 vm.awayOnline == false -> "Offline (away)"
                 else -> "Checking..."

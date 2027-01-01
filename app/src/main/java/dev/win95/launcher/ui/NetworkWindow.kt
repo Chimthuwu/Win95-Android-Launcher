@@ -165,7 +165,8 @@ private fun AwayContent(vm: LauncherViewModel, pc: LauncherViewModel.AwayPc) {
         PixelIcon(Art.remotePc, 32.dp)
         Spacer(Modifier.width(10.dp))
         W95Text(
-            "${pc.name}: " + when (online) {
+            if (vm.pcForgot) "${pc.name}: reconnect on Wi-Fi\nIt has forgotten this phone. Press Connect below."
+            else "${pc.name}: " + when (online) {
                 null -> "checking..."
                 true -> "online"
                 false -> "offline"
