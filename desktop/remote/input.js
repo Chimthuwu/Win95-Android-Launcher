@@ -49,7 +49,7 @@ function createInput(write) {
 
   function ask(question) {
     return new Promise((resolve) => {
-      const waiting = asked[question];
+      const waiting = asked[question[0]];
       const done = (value) => { clearTimeout(timer); resolve(value); };
       const timer = setTimeout(() => { waiting.splice(waiting.indexOf(done), 1); resolve(null); }, 3000);
       waiting.push(done);
@@ -61,8 +61,8 @@ function createInput(write) {
     handle(msg, on) { commands(msg, on).forEach(run); },
     /** Is the pointer over text? true or false, or null if the helper didn't say. */
     probe: () => ask('C'),
-    /** Puts the browser showing YouTube in front and full screen; false while there's none yet. */
-    showYouTube: () => ask('Y'),
+    /** Puts the browser showing YouTube in front and full screen, on the monitor at pixel [at]; false while there's none yet. */
+    showYouTube: (at) => ask(at ? `Y ${Math.round(at.x)} ${Math.round(at.y)}` : 'Y'),
     reply,
     releaseAll() { [...held.values()].forEach(run); },
     stop() {

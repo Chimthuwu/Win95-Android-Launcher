@@ -229,7 +229,7 @@ async function run() {
   await js('window.onSpoken("cat videos")'); // what Android's speech box hands back
   await until('YouTube', () => opened.length === 1);
   assert.strictEqual(opened[0], 'https://www.youtube.com/results?search_query=cat%20videos');
-  await until('the browser to be brought up full screen', () => lines.includes('Y'));
+  await until('the browser to be brought up full screen', () => lines.some((l) => /^Y -?\d+ -?\d+$/.test(l)));
   assert.strictEqual(await js('document.getElementById("pad").hidden'), false, 'the pad stays');
   await press('#remote'); // put it away: the taps below want the whole picture
   await sleep(500);

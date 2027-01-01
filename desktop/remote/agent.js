@@ -352,7 +352,9 @@ function createAgent({ input = createInput(), media = createMedia(), open = (url
   function fullScreenYouTube(tries = 15) {
     clearTimeout(showing);
     showing = setTimeout(async () => {
-      if (await input.showYouTube() === false && tries > 1 && server) fullScreenYouTube(tries - 1);
+      // On the monitor the phone is looking at.
+      const r = pixels(current());
+      if (await input.showYouTube({ x: r.x + r.width / 2, y: r.y + r.height / 2 }) === false && tries > 1 && server) fullScreenYouTube(tries - 1);
     }, 800);
   }
 

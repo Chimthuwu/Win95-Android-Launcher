@@ -157,8 +157,8 @@ test('asks the helper whether the pointer is over text', async () => {
   input.reply('READY'); // anything else the helper prints is ignored
   input.reply('C 1');
   assert.strictEqual(await answer, true);
-  const shown = input.showYouTube();
-  assert.strictEqual(lines[1], 'Y');
+  const shown = input.showYouTube({ x: -960.5, y: 540 });
+  assert.strictEqual(lines[1], 'Y -960 540');
   input.reply('Y 0'); // no YouTube window yet
   assert.strictEqual(await shown, false);
 });

@@ -1,7 +1,8 @@
 # Moves the mouse and types for the phone remote. Reads one command per line on stdin (see
 # protocol.js): M x y | B button 1/0 | W dx dy | T base64(utf16) | K vk 1/0 | N (minimize)
 # | P (print pointer) | C (is the pointer the text I-beam? prints C 1 or C 0)
-# | Y (put the browser window showing YouTube in front and full screen; prints Y 1, or Y 0 to be asked again)
+# | Y x y (put the browser window showing YouTube in front and full screen, on the monitor holding pixel x,y;
+# prints Y 1, or Y 0 to be asked again)
 # Uses Windows' own SendInput, so there is nothing to compile or install.
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -76,8 +77,32 @@ public static class W95Input {
             && r.left <= m.monitor.left && r.top <= m.monitor.top && r.right >= m.monitor.right && r.bottom >= m.monitor.bottom;
     }
 
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT point, int flags);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, int flags);
+
+    /// Puts the window on the monitor holding x,y. It has to leave full screen and maximized to move.
+    static void MoveTo(IntPtr window, int x, int y) {
+        POINT at = new POINT();
+        at.x = x; at.y = y;
+        IntPtr monitor = MonitorFromPoint(at, 2);
+        if (MonitorFromWindow(window, 2) == monitor) return;
+        MONITORINFO m = new MONITORINFO();
+        m.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        if (!GetMonitorInfo(monitor, ref m)) return;
+        if (FullScreen(window)) {
+            Key(122, true); // F11
+            Key(122, false);
+            System.Threading.Thread.Sleep(500);
+        }
+        ShowWindowAsync(window, 9); // SW_RESTORE
+        System.Threading.Thread.Sleep(300);
+        SetWindowPos(window, IntPtr.Zero, m.work.left + 40, m.work.top + 40,
+            m.work.right - m.work.left - 80, m.work.bottom - m.work.top - 80, 0x0004); // SWP_NOZORDER
+        System.Threading.Thread.Sleep(300);
+    }
+
     /// False while there's no such window yet, or Windows won't bring it forward.
-    public static bool ShowYouTube() {
+    public static bool ShowYouTube(bool move, int x, int y) {
         IntPtr window = YouTubeWindow();
         if (window == IntPtr.Zero) return false;
         if (IsIconic(window)) ShowWindowAsync(window, 9); // SW_RESTORE
@@ -89,6 +114,7 @@ public static class W95Input {
             System.Threading.Thread.Sleep(150);
             if (GetForegroundWindow() != window) return false;
         }
+        if (move) MoveTo(window, x, y);
         if (FullScreen(window)) return true;
         ShowWindowAsync(window, 3); // SW_MAXIMIZE, so leaving full screen leaves it maximized
         System.Threading.Thread.Sleep(300);
@@ -155,7 +181,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 if (-not $ok) { [Console]::Error.WriteLine('SendInput refused a key') }
             }
             'C' { [Console]::Out.WriteLine("C $([int][W95Input]::OverText())") }
-            'Y' { [Console]::Out.WriteLine("Y $([int][W95Input]::ShowYouTube())") }
+            'Y' { [Console]::Out.WriteLine("Y $([int][W95Input]::ShowYouTube($a.Count -eq 3, [int]$a[1], [int]$a[2]))") }
             'N' { [void][W95Input]::ShowWindowAsync([W95Input]::GetForegroundWindow(), 6) } # SW_MINIMIZE
             'P' {
                 $p = New-Object W95Input+POINT
