@@ -16,7 +16,11 @@ object PastelSkin {
     /** Set by the view model from the general icon style. Compose redraws icons when it changes. */
     var on by mutableStateOf(false)
 
+    /** Whether apps with no pastel drawing show their logo in a little window. */
+    var windows by mutableStateOf(true)
+
     private val cache = WeakHashMap<ImageBitmap, ImageBitmap>()
+    private val framed = WeakHashMap<ImageBitmap, ImageBitmap>()
 
     /** Built-in icons the pastel set has its own drawing of. */
     private val twins: Map<PixelArt, PixelArt> by lazy {
@@ -61,5 +65,18 @@ object PastelSkin {
         }
     }
 
+    /** An app's own icon as a logo in a pastel window. */
+    fun window(source: ImageBitmap): ImageBitmap = synchronized(framed) {
+        framed.getOrPut(source) {
+            var bmp = source.asAndroidBitmap()
+            if (bmp.config == Bitmap.Config.HARDWARE) bmp = bmp.copy(Bitmap.Config.ARGB_8888, false)
+            bmp = Bitmap.createScaledBitmap(bmp, LOGO_SIDE, LOGO_SIDE, true)
+            val pixels = IntArray(LOGO_SIDE * LOGO_SIDE)
+            bmp.getPixels(pixels, 0, LOGO_SIDE, 0, 0, LOGO_SIDE, LOGO_SIDE)
+            Bitmap.createBitmap(PastelPaint.window(pixels, LOGO_SIDE), PastelPaint.WINDOW_SIDE, PastelPaint.WINDOW_SIDE, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+    }
+
     private const val SIDE = 32
+    private const val LOGO_SIDE = 96
 }

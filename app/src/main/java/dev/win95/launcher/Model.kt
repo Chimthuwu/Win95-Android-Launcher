@@ -152,4 +152,10 @@ val WALLPAPERS: List<Pair<String, Long>> = listOf(
     "Maroon" to 0xFF800000,
     "Olive" to 0xFF808000,
     "Gray" to 0xFF808080,
+    "Midnight" to 0xFF24225C,
+    "Pack Blue" to 0xFF1C65BE,
+    "Periwinkle" to 0xFF6470C4,
 )
+
+/** The desktop colour the Pastel icon style starts with. */
+const val PASTEL_WALLPAPER = 0xFF24225C

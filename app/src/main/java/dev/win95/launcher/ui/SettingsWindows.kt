@@ -89,6 +89,9 @@ internal fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
         }
     }
     Spacer(Modifier.height(8.dp))
+    if (vm.iconStyle == IconStyle.Pastel) {
+        W95Checkbox(vm.pastelWindows, "Put app logos in little windows", { vm.togglePastelWindows(it) })
+    }
     W95Text(if (vm.iconStyle == IconStyle.Pastel) "Pastel covers every program." else "Tap a program's button to give it its own style.", size = 12.sp, maxLines = 2)
     Spacer(Modifier.height(4.dp))
     LazyColumn(Modifier.fillMaxWidth().height(320.dp).bevel(raised = false, fill = W95.White)) {

@@ -27,3 +27,31 @@ class PastelPaintTest {
         assertEquals(0xFFF6DDE1.toInt(), out[4])
     }
 }
+
+class PastelWindowTest {
+    private fun icon(side: Int, plate: Int, logo: (Int, Int) -> Boolean) = IntArray(side * side) {
+        val x = it % side
+        val y = it / side
+        val dx = x - side / 2
+        val dy = y - side / 2
+        when {
+            dx * dx + dy * dy > side * side / 4 -> 0
+            logo(x, y) -> -1
+            else -> plate
+        }
+    }
+
+    @Test fun thePlateIsDroppedAndAPaleLogoStaysVisible() {
+        val out = PastelPaint.window(icon(96, 0xFFD97757.toInt()) { x, y -> x in 40..55 && y in 24..71 }, 96)
+        // The white logo takes the plate's orange family; beside it the cream shows, not the plate.
+        val logo = out[40 * 64 + 30]
+        assertTrue(((logo shr 16) and 255) > (logo and 255))
+        assertEquals(0xFFF6DDE1.toInt(), out[34 * 64 + 10])
+    }
+
+    @Test fun anEmptyIconGivesAnEmptyWindow() {
+        val out = PastelPaint.window(IntArray(96 * 96), 96)
+        assertEquals(PastelPaint.INK, out[2 * 64])
+        assertEquals(0xFFF6DDE1.toInt(), out[34 * 64 + 30])
+    }
+}

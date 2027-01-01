@@ -119,6 +119,8 @@ private const val KEY_LAYOUT_UNDO = "layout_undo"
 private const val KEY_APP_CACHE = "app_catalog_cache"
 private const val KEY_REMOTE_ADDED = "remote_added"
 private const val KEY_BADGES = "badges_on"
+private const val KEY_PASTEL_WALLPAPER = "pastel_wallpaper"
+private const val KEY_PASTEL_WINDOWS = "pastel_windows"
 private const val KEY_SAVER_WAIT = "saver_wait"
 /** The phone's boot count when the start-up sound last played. */
 private const val KEY_SOUND_BOOT = "sound_boot"
@@ -278,7 +280,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var iconBitmaps by mutableStateOf<Map<String, ImageBitmap>>(emptyMap())
     private val iconCache = HashMap<String, ImageBitmap>()
 
-    val wallpaper: Color get() = Color(theme.wallpaper)
+    /** The Pastel icon style keeps its own desktop colour, so leaving it brings yours back. */
+    private var pastelWallpaper by mutableStateOf(prefs.getInt(KEY_PASTEL_WALLPAPER, PASTEL_WALLPAPER.toInt()))
+    val wallpaper: Color get() = Color(if (iconStyle == IconStyle.Pastel) pastelWallpaper else theme.wallpaper)
+
+    var pastelWindows by mutableStateOf(prefs.getBoolean(KEY_PASTEL_WINDOWS, true).also { PastelSkin.windows = it })
+        private set
+
+    fun togglePastelWindows(on: Boolean) {
+        pastelWindows = on
+        PastelSkin.windows = on
+        prefs.edit().putBoolean(KEY_PASTEL_WINDOWS, on).apply()
+        bridge?.broadcastItems(bridgeItems())
+    }
 
     var screen by mutableStateOf(ScreenMode.Desktop)
         private set
@@ -556,7 +570,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         IconStyle.Original -> Visual.Img(app.originalIcon, smooth = true)
         // Its own pastel drawing, else the Windows 95 or the app's icon repainted.
         IconStyle.Pastel -> app.pastelArt?.let { Visual.Art(it) }
-            ?: Visual.Img(app.win95Art?.let { PastelSkin.art(it) } ?: PastelSkin.image(app.pixelIcon))
+            ?: Visual.Img(
+                app.win95Art?.let { PastelSkin.art(it) }
+                    ?: if (pastelWindows) PastelSkin.window(app.originalIcon) else PastelSkin.image(app.pixelIcon),
+            )
     }
 
     private fun appImage(app: AppEntry): ImageBitmap = when (val v = appVisual(app)) {
@@ -803,6 +820,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A config pushed from the PC: apply, normalise to the grid, save, and echo the result back. */
     private fun applyRemoteConfig(cfg: LauncherConfig) {
+        // A colour picked on the PC has to show, whichever style is on.
+        if (cfg.theme.wallpaper != theme.wallpaper && iconStyle == IconStyle.Pastel) keepPastelWallpaper(cfg.theme.wallpaper)
         theme = cfg.theme
         labels = cfg.labels
         setIcons(cfg.icons)
@@ -830,7 +849,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         persist()
     }
 
-    fun setWallpaper(color: Color) = updateTheme { it.copy(wallpaper = color.toArgb()) }
+    fun setWallpaper(color: Color) {
+        if (iconStyle == IconStyle.Pastel) keepPastelWallpaper(color.toArgb())
+        else updateTheme { it.copy(wallpaper = color.toArgb()) }
+    }
+
+    private fun keepPastelWallpaper(argb: Int) {
+        pastelWallpaper = argb
+        prefs.edit().putInt(KEY_PASTEL_WALLPAPER, argb).apply()
+    }
 
     private fun setIcons(map: Map<String, String>) {
         iconB64 = map
