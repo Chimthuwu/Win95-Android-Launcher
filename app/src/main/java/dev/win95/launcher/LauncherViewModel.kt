@@ -1,5 +1,6 @@
 package dev.win95.launcher
 
+import dev.win95.launcher.ui.PastelSkin
 import dev.win95.launcher.ui.CrtMode
 import android.widget.Toast
 import android.os.Bundle
@@ -545,14 +546,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     val appIconStyles = mutableStateMapOf<String, IconStyle>()
 
-    fun styleOf(app: AppEntry): IconStyle = appIconStyles[app.id] ?: iconStyle
+    fun styleOf(app: AppEntry): IconStyle =
+        if (iconStyle == IconStyle.Pastel) IconStyle.Pastel else appIconStyles[app.id] ?: iconStyle
 
     /** How a program's icon is drawn everywhere: desktop, menus, My Computer, Find. */
     fun appVisual(app: AppEntry): Visual = when (styleOf(app)) {
         IconStyle.Win95 -> app.win95Art?.let { Visual.Art(it) } ?: Visual.Img(app.pixelIcon)
         IconStyle.Pixel -> Visual.Img(app.pixelIcon)
         IconStyle.Original -> Visual.Img(app.originalIcon, smooth = true)
-        IconStyle.Pastel -> (app.pastelArt ?: app.win95Art)?.let { Visual.Art(it) } ?: Visual.Img(app.pixelIcon)
+        // Its own pastel drawing, else the Windows 95 or the app's icon repainted.
+        IconStyle.Pastel -> app.pastelArt?.let { Visual.Art(it) }
+            ?: Visual.Img(app.win95Art?.let { PastelSkin.art(it) } ?: PastelSkin.image(app.pixelIcon))
     }
 
     private fun appImage(app: AppEntry): ImageBitmap = when (val v = appVisual(app)) {
@@ -562,6 +566,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun changeIconStyle(style: IconStyle) {
         iconStyle = style
+        PastelSkin.on = style == IconStyle.Pastel
         prefs.edit().putString(KEY_ICON_STYLE, style.name).apply()
         bridge?.broadcastItems(bridgeItems())
     }
@@ -717,6 +722,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         programsMenuStyle = ProgramsMenuStyle.entries.firstOrNull { it.name == prefs.getString(KEY_PROGRAMS_MENU, null) }
             ?: if (prefs.getBoolean(KEY_NARROW_SUBMENUS, false)) ProgramsMenuStyle.Narrow else ProgramsMenuStyle.Wide
         iconStyle = IconStyle.entries.firstOrNull { it.name == prefs.getString(KEY_ICON_STYLE, null) } ?: IconStyle.Win95
+        PastelSkin.on = iconStyle == IconStyle.Pastel
         try {
             val j = JSONObject(prefs.getString(KEY_APP_ICON_STYLES, null) ?: "{}")
             j.keys().forEach { id -> IconStyle.entries.firstOrNull { it.name == j.optString(id) }?.let { appIconStyles[id] = it } }
@@ -913,7 +919,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val overrides = appIconOverrides(ctx)
         val pastel = appPastelOverrides(ctx)
         val um = ctx.getSystemService(UserManager::class.java)
-        val placeholder = Art.programs.image
+        val placeholder = Art.programs.base
         val entries = cached.mapNotNull { c ->
             val comp = ComponentName.unflattenFromString(c.componentFlat) ?: return@mapNotNull null
             AppEntry(
@@ -1063,7 +1069,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     /** For a shortcut whose app was never listed: something to see, and to delete by hand. */
     private fun standInEntry(id: String, user: UserHandle?, overrides: Map<String, PixelArt>): AppEntry? {
         val comp = ComponentName.unflattenFromString(id.removePrefix("app:").substringBefore('@')) ?: return null
-        val icon = Art.programs.image
+        val icon = Art.programs.base
         return AppEntry(id, comp.packageName, comp, icon, icon, overrides[comp.packageName], user, pastelArt = appPastelOverrides(ctx)[comp.packageName])
     }
 
@@ -1148,7 +1154,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun labelOf(id: String): String? = baseLabel(id)?.let { labels[id] ?: it }
 
     fun visualOf(id: String): Visual? {
-        iconBitmaps[id]?.let { return Visual.Img(it) }
+        iconBitmaps[id]?.let { return Visual.Img(if (PastelSkin.on) PastelSkin.image(it) else it) }
         return when (id) {
             in SYSTEM_IDS -> Visual.Art(baseArt(id))
             else -> if (isFolderId(id)) folderOf(id)?.let { Visual.Art(folderArt(it.icon)) } else apps.firstOrNull { it.id == id }?.let { appVisual(it) }
@@ -1657,6 +1663,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         autoArrange = b.autoArrange
         iconScale = b.iconScale
         iconStyle = b.iconStyle
+        PastelSkin.on = iconStyle == IconStyle.Pastel
         appIconStyles.clear()
         appIconStyles.putAll(styles)
         quickLaunch = b.quickLaunch

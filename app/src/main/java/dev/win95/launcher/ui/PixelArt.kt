@@ -26,7 +26,11 @@ import kotlin.math.roundToInt
  *   r red    m maroon e green  f dark green  p purple
  */
 open class PixelArt(private val rows: List<String>) {
-    open val image: ImageBitmap by lazy {
+    /** What to draw: [base], or its pastel version while that icon style is on. */
+    val image: ImageBitmap get() = if (PastelSkin.on) PastelSkin.art(this) else base
+
+    /** The drawing itself. */
+    open val base: ImageBitmap by lazy {
         val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
         for (y in 0 until 16) {
             for (x in 0 until 16) {
@@ -76,7 +80,7 @@ fun PixelIcon(art: PixelArt, iconSize: Dp, modifier: Modifier = Modifier, tint: 
 
 /** A bundled 32x32 PNG (res/drawable-nodpi), decoded once at its native size. */
 class ResArt(@DrawableRes private val res: Int) : PixelArt(emptyList()) {
-    override val image: ImageBitmap by lazy {
+    override val base: ImageBitmap by lazy {
         val opts = BitmapFactory.Options().apply { inScaled = false }
         BitmapFactory.decodeResource(IconRes.resources, res, opts).asImageBitmap()
     }

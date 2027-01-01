@@ -89,11 +89,11 @@ internal fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
         }
     }
     Spacer(Modifier.height(8.dp))
-    W95Text("Tap a program's button to give it its own style.", size = 12.sp, maxLines = 2)
+    W95Text(if (vm.iconStyle == IconStyle.Pastel) "Pastel covers every program." else "Tap a program's button to give it its own style.", size = 12.sp, maxLines = 2)
     Spacer(Modifier.height(4.dp))
     LazyColumn(Modifier.fillMaxWidth().height(320.dp).bevel(raised = false, fill = W95.White)) {
         items(vm.apps, key = { it.id }) { app ->
-            val own = vm.appIconStyles[app.id]
+            val own = if (vm.iconStyle == IconStyle.Pastel) IconStyle.Pastel else vm.appIconStyles[app.id]
             // Cycle: follow the general style -> each style in turn (Windows 95 only if the app has one)
             val choices = listOf<IconStyle?>(null) + IconStyle.entries.filter { (it != IconStyle.Win95 || app.win95Art != null) && (it != IconStyle.Pastel || app.pastelArt != null) }
             Row(
@@ -104,7 +104,7 @@ internal fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 W95Text(app.label, size = 14.sp, modifier = Modifier.weight(1f))
                 W95Button(
-                    onClick = { vm.changeAppIconStyle(app, choices[(choices.indexOf(own) + 1) % choices.size]) },
+                    onClick = { if (vm.iconStyle != IconStyle.Pastel) vm.changeAppIconStyle(app, choices[(choices.indexOf(own) + 1) % choices.size]) },
                     minWidth = 96.dp,
                     name = "Icon style of ${app.label}: ${own?.label ?: "Default"}",
                 ) { W95Text(own?.label ?: "Default", size = 12.sp, bold = own != null, maxLines = 1) }
