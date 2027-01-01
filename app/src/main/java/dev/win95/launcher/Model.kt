@@ -81,6 +81,7 @@ sealed class WinKind(val title: String) {
 
     data object MyComputer : WinKind("My Computer")
     data object Display : WinKind("Display Properties")
+    data object Notifications : WinKind("Notifications")
     data object Run : WinKind("Run")
     data object Find : WinKind("Find: Programs")
     data object FindFiles : WinKind("Find: All Files")

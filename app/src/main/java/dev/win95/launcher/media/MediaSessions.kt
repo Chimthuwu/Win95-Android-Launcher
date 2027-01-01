@@ -241,13 +241,22 @@ class MediaListener : NotificationListenerService() {
         ContextHolder.hold(this)
         MediaSessions.refresh(this)
         Badges.read(this)
+        Notices.connect(this)
     }
 
     // The same access also counts waiting notifications for the badges on icons.
-    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification?) = Badges.read(this)
-    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification?) = Badges.read(this)
+    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification?) = changed()
+    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification?) = changed()
     override fun onNotificationRankingUpdate(rankingMap: RankingMap?) = Badges.read(this)
-    override fun onListenerDisconnected() = Badges.clear()
+    override fun onListenerDisconnected() {
+        Badges.clear()
+        Notices.disconnect()
+    }
+
+    private fun changed() {
+        Badges.read(this)
+        Notices.refresh()
+    }
 }
 
 /** Keeps one application context for the object, which outlives activities. */

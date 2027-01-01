@@ -92,13 +92,13 @@ internal fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
     if (vm.iconStyle == IconStyle.Pastel) {
         W95Checkbox(vm.pastelWindows, "Put app logos in little windows", { vm.togglePastelWindows(it) })
     }
-    W95Text(if (vm.iconStyle == IconStyle.Pastel) "Pastel covers every program." else "Tap a program's button to give it its own style.", size = 12.sp, maxLines = 2)
+    W95Text("Tap a program's button to give it its own style.", size = 12.sp, maxLines = 2)
     Spacer(Modifier.height(4.dp))
     LazyColumn(Modifier.fillMaxWidth().height(320.dp).bevel(raised = false, fill = W95.White)) {
         items(vm.apps, key = { it.id }) { app ->
-            val own = if (vm.iconStyle == IconStyle.Pastel) IconStyle.Pastel else vm.appIconStyles[app.id]
+            val own = vm.appIconStyles[app.id]
             // Cycle: follow the general style -> each style in turn (Windows 95 only if the app has one)
-            val choices = listOf<IconStyle?>(null) + IconStyle.entries.filter { (it != IconStyle.Win95 || app.win95Art != null) && (it != IconStyle.Pastel || app.pastelArt != null) }
+            val choices = listOf<IconStyle?>(null) + IconStyle.entries.filter { it != IconStyle.Win95 || app.win95Art != null }
             Row(
                 Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -107,7 +107,7 @@ internal fun IconsContent(vm: LauncherViewModel, close: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 W95Text(app.label, size = 14.sp, modifier = Modifier.weight(1f))
                 W95Button(
-                    onClick = { if (vm.iconStyle != IconStyle.Pastel) vm.changeAppIconStyle(app, choices[(choices.indexOf(own) + 1) % choices.size]) },
+                    onClick = { vm.changeAppIconStyle(app, choices[(choices.indexOf(own) + 1) % choices.size]) },
                     minWidth = 96.dp,
                     name = "Icon style of ${app.label}: ${own?.label ?: "Default"}",
                 ) { W95Text(own?.label ?: "Default", size = 12.sp, bold = own != null, maxLines = 1) }
@@ -206,12 +206,28 @@ internal fun LayoutRestoreContent(vm: LauncherViewModel, layer: String, close: (
 internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
     var pending by remember { mutableStateOf(vm.wallpaper) }
 
+    var tab by remember { mutableStateOf(0) }
+    Row(Modifier.padding(start = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        listOf("Background", "Icons").forEachIndexed { i, name ->
+            Box(
+                Modifier
+                    .press(role = Role.Tab) { tab = i }
+                    .semantics { selected = tab == i }
+                    .bevel(raised = true)
+                    .padding(horizontal = 12.dp, vertical = if (tab == i) 6.dp else 4.dp),
+            ) { W95Text(name, size = 13.sp, bold = tab == i) }
+        }
+    }
+    if (tab == 1) {
+        Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp).verticalScroll(rememberScrollState())) {
+            IconsContent(vm, close)
+        }
+        return
+    }
+
     // On its side the phone is too low for all of it: the buttons stay, the rest scrolls.
     Column {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            Box(Modifier.padding(start = 6.dp).bevel(raised = true).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                W95Text("Background", size = 13.sp)
-            }
             Column(Modifier.fillMaxWidth().bevel(raised = true).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 // little monitor
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -312,7 +328,13 @@ internal fun DisplayContent(vm: LauncherViewModel, close: () -> Unit) {
                 if (CrtMode.crt) W95Checkbox(CrtMode.flicker, "Rolling flicker", { vm.setCrtFlicker(it) })
                 W95Checkbox(vm.badgesOn, "Notification badges on icons", { vm.toggleBadges(it) })
                 if (vm.badgesOn && !vm.badgeAccess) {
-                    W95Text("Android has to let the launcher see your notifications. It only counts them.", size = 12.sp, maxLines = 3)
+                    W95Text("Android has to let the launcher see your notifications. Badges only count them.", size = 12.sp, maxLines = 3)
+                    Spacer(Modifier.height(4.dp))
+                    W95Button(onClick = { vm.openBadgeAccess() }) { W95Text("Allow access...", size = 13.sp) }
+                }
+                W95Checkbox(vm.win95Notices, "Swipe down shows a Windows 95 notification window", { vm.toggleWin95Notices(it) })
+                if (vm.win95Notices && !vm.badgeAccess) {
+                    W95Text("It needs the same access as the badges; until then you get Android's shade.", size = 12.sp, maxLines = 3)
                     Spacer(Modifier.height(4.dp))
                     W95Button(onClick = { vm.openBadgeAccess() }) { W95Text("Allow access...", size = 13.sp) }
                 }

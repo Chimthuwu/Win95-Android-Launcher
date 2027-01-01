@@ -1,5 +1,6 @@
 package dev.win95.launcher
 
+import dev.win95.launcher.media.Notices
 import dev.win95.launcher.ui.PastelSkin
 import dev.win95.launcher.ui.CrtMode
 import android.widget.Toast
@@ -121,6 +122,7 @@ private const val KEY_REMOTE_ADDED = "remote_added"
 private const val KEY_BADGES = "badges_on"
 private const val KEY_PASTEL_WALLPAPER = "pastel_wallpaper"
 private const val KEY_PASTEL_WINDOWS = "pastel_windows"
+private const val KEY_WIN95_NOTICES = "win95_notices"
 private const val KEY_SAVER_WAIT = "saver_wait"
 /** The phone's boot count when the start-up sound last played. */
 private const val KEY_SOUND_BOOT = "sound_boot"
@@ -560,12 +562,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     val appIconStyles = mutableStateMapOf<String, IconStyle>()
 
-    fun styleOf(app: AppEntry): IconStyle =
-        if (iconStyle == IconStyle.Pastel) IconStyle.Pastel else appIconStyles[app.id] ?: iconStyle
+    fun styleOf(app: AppEntry): IconStyle = appIconStyles[app.id] ?: iconStyle
 
     /** How a program's icon is drawn everywhere: desktop, menus, My Computer, Find. */
     fun appVisual(app: AppEntry): Visual = when (styleOf(app)) {
-        IconStyle.Win95 -> app.win95Art?.let { Visual.Art(it) } ?: Visual.Img(app.pixelIcon)
+        IconStyle.Win95 -> app.win95Art?.let { Visual.Img(it.base) } ?: Visual.Img(app.pixelIcon)
         IconStyle.Pixel -> Visual.Img(app.pixelIcon)
         IconStyle.Original -> Visual.Img(app.originalIcon, smooth = true)
         // Its own pastel drawing, else the Windows 95 or the app's icon repainted.
@@ -2153,8 +2154,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     MenuItem("Delete") { removeShortcut(id) },
                     MenuItem("Uninstall...") { app?.let { uninstall(it) } },
                     MenuSeparator,
+                    MenuItem("Change Icon", enabled = app != null, sub = app?.let { iconChoices(it) }.orEmpty()) { },
                     MenuItem("Properties") { app?.let { appInfo(it) } },
                 )
+            }
+        }
+    }
+
+    /** The styles one program can be given, ticked where it is now; Default follows the general style. */
+    private fun iconChoices(app: AppEntry): List<MenuEntry> {
+        val own = appIconStyles[app.id]
+        val styles = listOf<IconStyle?>(null) + IconStyle.entries.filter { it != IconStyle.Win95 || app.win95Art != null }
+        return styles.map { style ->
+            MenuItem(style?.label ?: "Default (${iconStyle.label})", checked = own == style) {
+                changeAppIconStyle(app, style)
+                closeMenus()
             }
         }
     }
@@ -2187,6 +2201,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 if (folderOf(id) != null) openWindow(WinKind.Folder(id))
             } else apps.firstOrNull { it.id == id }?.let { launch(it) }
         }
+    }
+
+    /** Whether swiping down opens the launcher's notification window rather than Android's shade. */
+    var win95Notices by mutableStateOf(prefs.getBoolean(KEY_WIN95_NOTICES, true))
+        private set
+
+    fun toggleWin95Notices(on: Boolean) {
+        win95Notices = on
+        prefs.edit().putBoolean(KEY_WIN95_NOTICES, on).apply()
+    }
+
+    /** Swiping down: the launcher's window if it may read notifications, else Android's shade. */
+    fun showNotifications() {
+        refreshBadgeAccess()
+        if (win95Notices && badgeAccess && Notices.connected) openWindow(WinKind.Notifications) else expandNotifications()
     }
 
     /** Pulls down Android's notification shade, like swiping down on the stock home screen does. */

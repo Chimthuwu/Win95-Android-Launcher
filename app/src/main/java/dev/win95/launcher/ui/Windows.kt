@@ -77,6 +77,7 @@ import kotlin.math.roundToInt
 fun WinKind.art(): PixelArt = when (this) {
     WinKind.MyComputer -> Art.computer
     WinKind.Display -> Art.computer
+    WinKind.Notifications -> Art.info
     WinKind.Run -> Art.run
     WinKind.Find, WinKind.FindFiles -> Art.find
     WinKind.FindBrowse -> Art.folder
@@ -165,6 +166,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                         when (val k = win.kind) {
                             WinKind.MyComputer -> MyComputerContent(vm)
                             WinKind.Display -> DisplayContent(vm, close)
+                            WinKind.Notifications -> NotificationsContent(vm, close)
                             WinKind.Run -> RunContent(vm, close)
                             WinKind.Find -> FindContent(vm)
                             WinKind.FindFiles -> FindFilesContent(vm)

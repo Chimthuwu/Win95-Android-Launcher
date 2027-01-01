@@ -154,7 +154,7 @@ fun Desktop(
                             fired = true
                             change.consume()
                             vm.closeMenus()
-                            vm.expandNotifications()
+                            vm.showNotifications()
                         }
                     },
                 )
@@ -245,7 +245,7 @@ fun Desktop(
                         vm.selectedId = null
                         vm.showContext(origin[0] + Offset(show.cellWpx * 0.5f, show.topPx + show.cellHpx), vm.desktopMenu())
                     },
-                    actions = swipeActions + ("Open Android notifications" to { vm.closeMenus(); vm.expandNotifications() }),
+                    actions = swipeActions + ("Open notifications" to { vm.closeMenus(); vm.showNotifications() }),
                 )
             )
         )
