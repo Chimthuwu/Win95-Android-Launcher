@@ -33,7 +33,7 @@ fun NotificationsContent(vm: LauncherViewModel, close: () -> Unit) {
         onDispose { Notices.hide() }
     }
     val pastel = PastelSkin.on
-    val paper = if (pastel) Color(0xFFF6DDE1) else W95.White
+    val paper = if (pastel) Color(0xFFF6DDE1) else W95.Face
     val ink = if (pastel) Color(0xFF1E005F) else W95.Black
     val rule = if (pastel) Color(0xFFCF6CC0) else W95.Light
 
