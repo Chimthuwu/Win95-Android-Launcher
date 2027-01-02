@@ -46,6 +46,7 @@ import dev.win95.launcher.AppEntry
 import dev.win95.launcher.LauncherViewModel
 import dev.win95.launcher.MenuItem
 import dev.win95.launcher.MenuSeparator
+import dev.win95.launcher.ui.HelpContent
 import dev.win95.launcher.MsgIcon
 import dev.win95.launcher.R
 import dev.win95.launcher.WinKind
@@ -107,7 +108,7 @@ fun StartMenuLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Mo
                 StartRow(vm, itemTops, "documents", "Documents", Art.doc, hasSub = false) { vm.files.openExplorer() }
                 StartRow(vm, itemTops, "find", "Find", Art.find, hasSub = true)
                 StartRow(vm, itemTops, "help", "Help", Art.help, hasSub = false) {
-                    vm.message("Windows Help", HELP_TEXT, MsgIcon.Question)
+                    vm.openWindow(WinKind.Help)
                 }
                 StartRow(vm, itemTops, "run", "Run...", Art.run, hasSub = false) {
                     vm.openWindow(WinKind.Run)

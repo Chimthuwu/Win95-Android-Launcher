@@ -88,6 +88,7 @@ fun WinKind.art(): PixelArt = when (this) {
     WinKind.Network -> Art.network
     WinKind.SetHome -> Art.flag
     WinKind.Update -> Art.computer
+    WinKind.Help -> Art.help
     WinKind.LayoutRestore -> Art.help
     is WinKind.Copying -> if (id == Transfers.UPDATE) Art.fileApk else if (id.startsWith(Transfers.SYNC)) ResArt(R.drawable.w95_folder_briefcase) else Art.folder
     WinKind.Icons -> Art.controlPanel
@@ -118,7 +119,7 @@ fun MsgIcon.art(): PixelArt = when (this) {
 }
 
 /** A box that is all about its one message: a screen reader starts with that, not with the title. */
-private val WinKind.startsAtText get() = this is WinKind.LayoutRestore || this is WinKind.Message || this is WinKind.Delete || this is WinKind.FolderDelete
+private val WinKind.startsAtText get() = this is WinKind.LayoutRestore || this is WinKind.Message || this is WinKind.Delete || this is WinKind.FolderDelete || this is WinKind.Help
 
 /** All open windows, stacked in order (last = on top). Minimised ones are simply not drawn. */
 @Composable
@@ -151,6 +152,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                                 max = when (win.kind) {
                                     WinKind.FindFiles, WinKind.CharMap -> 760.dp
                                     WinKind.Calculator -> if (vm.calculator.machine.scientific) 620.dp else 300.dp
+                                    WinKind.Help -> 520.dp
                                     else -> 380.dp
                                 }
                             )
@@ -178,6 +180,7 @@ fun WindowsLayer(vm: LauncherViewModel, statusTop: Dp, modifier: Modifier = Modi
                             WinKind.Network -> NetworkContent(vm, close)
                             WinKind.SetHome -> SetHomeContent(vm, close)
                             WinKind.Update -> UpdateContent(vm, close)
+                            WinKind.Help -> HelpContent(vm, close)
                             WinKind.LayoutRestore -> LayoutRestoreContent(vm, Layer.window(win.id), close)
                             WinKind.Icons -> IconsContent(vm, close)
                             WinKind.Explorer -> ExplorerContent(vm)

@@ -26,7 +26,7 @@ object PastelSkin {
     private val twins: Map<PixelArt, PixelArt> by lazy {
         with(PastelArt) {
             mapOf(
-                Art.computer to pThisComputer, Art.remotePc to pThisComputer, Art.bin to pRecycleBinEmpty,
+                Art.computer to pThisComputer, Art.remotePc to pParsec, Art.bin to pRecycleBinEmpty,
                 Art.binFull to pRecycleBinFull, Art.folder to pFolderClosed, Art.doc to pTextFile,
                 Art.controlPanel to pTools, Art.find to pSearch, Art.programs to pProgram,
                 Art.network to pParsec, Art.drive to pDrive, Art.floppy to pFlopDrive, Art.cards to pGames,

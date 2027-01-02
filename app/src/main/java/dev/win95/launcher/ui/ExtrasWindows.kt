@@ -1,5 +1,6 @@
 package dev.win95.launcher.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -121,5 +122,68 @@ fun SaverLayer(vm: LauncherViewModel) {
         }
     ) {
         AndroidView(factory = { SaverView(it, vm.saverKind) }, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** Start > Help: a categorized help window like classic Windows Help. */
+@Composable
+internal fun HelpContent(vm: LauncherViewModel, close: () -> Unit) {
+    Column(Modifier.fillMaxWidth().background(W95.Face)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(12.dp)) {
+            HelpSection("Getting Started") {
+                HelpItem("Tap an icon", "Opens the app, folder, or window.")
+                HelpItem("Press and hold", "Shows the item's menu (rename, delete, properties...). Drag to move.")
+                HelpItem("Drop on Recycle Bin", "Removes a shortcut from the desktop (does not uninstall the app).")
+                HelpItem("Press and hold desktop", "Opens Display Properties for wallpaper, icons, screen saver.")
+            }
+            HelpSection("Start Menu") {
+                HelpItem("Programs", "All installed apps. Press and hold one to create a desktop shortcut.")
+                HelpItem("Settings", "Control Panel, Display, Icons, Lock Screen, Sounds, Network, Default Home, Windows Update, About.")
+                HelpItem("Documents", "Opens the file explorer at your Documents folder.")
+                HelpItem("Find", "Search for files/folders or programs by name.")
+                HelpItem("Run...", "Type a command (e.g. \"cmd\", \"calc\", \"notepad\", a URL, or a package name) and press Enter to launch it.")
+                HelpItem("Help", "Opens this help window.")
+                HelpItem("Shut Down...", "Restart, shut down, or exit the launcher.")
+            }
+            HelpSection("Network Neighborhood") {
+                HelpItem("What it is", "Shows nearby devices on your local network (PC Remote, other phones, servers).")
+                HelpItem("PC Remote", "Pair this phone with the Windows desktop app to transfer files, type on the phone from the PC, and mirror notifications.")
+                HelpItem("Pairing", "Open Network Neighborhood, tap a device, enter the code shown on the other screen.")
+            }
+            HelpSection("Desktop & Icons") {
+                HelpItem("Arrange", "Drag icons anywhere. Press and hold the background > Properties > Icons to change size or layout.")
+                HelpItem("Change Icon", "Press and hold a shortcut > Properties > Change Icon... to pick a pastel or classic icon.")
+                HelpItem("Pastel style", "Start > Settings > Icons > Icon style: Pastel gives every icon a cohesive hand-drawn look.")
+                HelpItem("CRT screen", "Display Properties > Icons > CRT screen for scanlines and dark corners.")
+            }
+            HelpSection("Tips") {
+                HelpItem("Quick Settings", "Swipe down from the status bar (or Start > Run > type \"quicksettings\").")
+                HelpItem("Screen saver", "Starts while charging after the idle timeout. Tap to dismiss.")
+                HelpItem("Briefcase", "Sync a folder with your PC over the local network.")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            W95Button(onClick = close, isDefault = true) { W95Text("OK") }
+        }
+    }
+}
+
+@Composable
+private fun HelpSection(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        W95Text(title, size = 14.sp, bold = true, color = W95.Black)
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().bevel(raised = false, fill = W95.White).padding(8.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun HelpItem(title: String, description: String) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        W95Text(title, size = 13.sp, bold = true, color = W95.Black)
+        W95Text(description, size = 12.sp, color = W95.Black, maxLines = 3)
     }
 }

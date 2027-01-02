@@ -74,7 +74,7 @@ sealed class WinKind(val title: String) {
     /** Boxes that ask or tell something: a screen reader stays in them until they are answered. */
     val isDialog: Boolean
         get() = when (this) {
-            Run, ShutDown, SetHome, Update, LayoutRestore, FindBrowse,
+            Run, ShutDown, SetHome, Update, LayoutRestore, FindBrowse, Help,
             is Message, is Rename, is Delete, is FolderRename, is FolderIcon, is FolderAdd, is FolderDelete -> true
             else -> false
         }
@@ -94,6 +94,7 @@ sealed class WinKind(val title: String) {
     data object Network : WinKind("Network Neighborhood")
     data object SetHome : WinKind("Win95 Launcher Setup")
     data object Update : WinKind("Windows Update")
+    data object Help : WinKind("Windows Help")
     /** How a copying operation (Transfer) is going. Closing it doesn't stop the copying. */
     data class Copying(val id: String) : WinKind("Copying...")
     data object LayoutRestore : WinKind("Restore Desktop Layout")
